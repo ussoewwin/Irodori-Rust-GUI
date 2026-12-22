@@ -127,9 +127,40 @@ pub fn normalize_model_id(id: &str) -> String {
     }
 }
 
+/// Map a model id or friendly alias to a canonical catalog model id (case-insensitive).
+/// Shared by the HTTP API and the MCP server.
+pub fn map_model_alias(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "irodori-tts-v5-small" | "irodori-tts-v5" | "irodori" | "v5" | "default" | "q5" | "q5_k" => {
+            DEFAULT_MODEL_ID.to_string()
+        }
+        "q8" | "q8_0" => "irodori-tts-v5:q8_0".to_string(),
+        "irodori-tts-v5-small-mf" | "v5-mf" | "mf" => "irodori-tts-v5-mf:q8_0".to_string(),
+        "pdd-4" | "pdd4" | "pdd_4" | "pdd-4step" | "pdd-4-step" | "irodori-tts-v5-small-pdd-4step" => {
+            "irodori-tts-v5-pdd4:q8_0".to_string()
+        }
+        "pdd-2" | "pdd2" | "pdd_2" | "pdd-2step" | "pdd-2-step" | "irodori-tts-v5-small-pdd-2step" => {
+            "irodori-tts-v5-pdd2:q8_0".to_string()
+        }
+        other => normalize_model_id(other),
+    }
+}
+
 pub fn find_model(id: &str) -> Option<&'static ModelSpec> {
     let id = normalize_model_id(id);
     MODELS.iter().find(|m| m.id == id)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn map_model_alias_handles_case_and_short_names() {
+        use super::map_model_alias;
+        assert_eq!(map_model_alias("IRODORI-TTS-V5:Q5_K"), "irodori-tts-v5:q5_k");
+        assert_eq!(map_model_alias("Q8"), "irodori-tts-v5:q8_0");
+        assert_eq!(map_model_alias("PDD-4Step"), "irodori-tts-v5-pdd4:q8_0");
+        assert_eq!(map_model_alias("MF"), "irodori-tts-v5-mf:q8_0");
+    }
 }
 
 pub fn default_model() -> &'static ModelSpec {

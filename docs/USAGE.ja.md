@@ -395,6 +395,7 @@ A.I.VOICE Editor と同様の調整項目を、エディタのスクロール領
 - 各カードの WAV をモノラル f32 として読み込み、順番に連結します。サンプルレートが異なる場合は先頭カードのレートに線形リサンプリングします。
 - 出力は 24bit PCM WAV（モノラル）。非常に長い音声はエラーで拒否されます。
 - `.txt` 書き出し設定は WAV まとめには適用されません（ZIP のみ）。
+- オプション設定の「まとめWAVのセリフ間の無音」（`bundle_gap_seconds`・既定 0.00 秒）が 0 より大きい場合は、各セリフの間にその秒数の無音を挿入して結合します（0.0 秒のときは従来どおり各カードの終了無音のみで結合）。
 
 ### 9.3 ZIP まとめ保存
 
@@ -432,6 +433,7 @@ A.I.VOICE Editor と同様の調整項目を、エディタのスクロール領
 | カスタム保存先 | OFF | ON で「フォルダを選ぶ…」から絶対パスを設定。WAV 書き出し先を変更 |
 | ファイル名パターン | `$連番$_$話者名$_$日付$` | カスタムパターンを ON にすると編集可能 |
 | テキスト保存 | OFF | 書き出し・ZIP に同名 `.txt` を追加 |
+| まとめWAVのセリフ間の無音 | 0.00 秒 | 0.00〜5.00 秒。GUI のまとめ WAV 保存で各セリフ間に挿入する無音の秒数。MCP `export_bundle` の `gap_seconds` 省略時の既定値にも使われます（ZIP には適用されません） |
 | ローカル HTTP API 自動開始 | OFF | GUI 起動時に `127.0.0.1` で API サーバーを自動開始 |
 | ポート | 9880 | 1024〜65535。変更後はサーバーを停止→開始（または再起動） |
 
@@ -498,7 +500,7 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 | フィールド | 既定 | 説明 |
 |---|---|---|
 | `text` / `input` | 必須 | 読み上げ文章（1〜4096 文字） |
-| `model` | `irodori-tts-v5:q5_k` | モデル ID。別名: `irodori-tts-v5-small` / `irodori-tts-v5` / `v5` / `default` / `irodori` → Q5_K、`v5-mf` / `mf` / `irodori-tts-v5-small-mf` → MF、`pdd-4` / `pdd4` / `irodori-tts-v5-small-pdd-4step` → PDD-4、`pdd-2` / `pdd2` / `irodori-tts-v5-small-pdd-2step` → PDD-2 |
+| `model` | `irodori-tts-v5:q5_k` | モデル ID（大小無視・MCP と共通の別名解決）。別名: `irodori-tts-v5-small` / `irodori-tts-v5` / `v5` / `default` / `irodori` / `q5_k` / `q5` → Q5_K、`v5-mf` / `mf` / `irodori-tts-v5-small-mf` → MF、`pdd-4` / `pdd4` / `irodori-tts-v5-small-pdd-4step` → PDD-4、`pdd-2` / `pdd2` / `irodori-tts-v5-small-pdd-2step` → PDD-2 |
 | `voice` / `voice_id` / `speaker` | なし | 登録話者の ID または名前（完全一致）。一致すると参照音声を使い、モデル未指定ならその話者のモデル、Style Caption 未指定ならその話者の話し方を使用。`none` / `default` と OpenAI の標準名（`alloy` 等）は参照なし扱い。未知の名前は 400 エラー |
 | `reference_audio` / `ref_wav` | なし | 参照 WAV のパス（文字列、または長さ 0/1 の配列）。プロジェクトルート相対または絶対。存在しないと 400 |
 | `voice_caption` | なし | 言葉からの声作成。参照音声とは併用不可（400）。v5-MF では不可（400） |
@@ -645,7 +647,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 - MCP のエラーメッセージ（エンジン・音声処理・ストレージ層を含む）は英語で返ります。台本に保存される状態文字列は固定値（`完了`・`失敗` など）を維持し、`update_settings` の `language` は次回 GUI 起動時の UI 言語を変更します（起動中の MCP プロセスの文言は英語のまま）。
 - モデル ID・別名は大文字小文字を区別しません（`Q5_K`・`q5_k`・`PDD4`・`pdd_4`・`v5-mf` 等）。`synthesize` は `out` に拡張子がないとき `.wav` を付けます。
 - `synthesize_script` は `generation`（一部項目のオブジェクト）をその実行にだけ適用できます（台本の保存済み `generation` は変わりません。上書きした `generation` で生成した結果は台本既定値のシグネチャと一致しないため、GUI のまとめ書き出しでは設定を合わせて生成し直すまで対象外です）。各カードは話者のモデルで合成します。
-- `export_bundle` は `gap_seconds`（0〜10 秒・既定 0.0）で WAV 結合時にセリフ間の無音を挿入できます（`format: "zip"` では非対応）。指定しない場合は各カード自身の終了無音のみでつながります。
+- `export_bundle` は `gap_seconds`（0〜10 秒）で WAV 結合時にセリフ間の無音を挿入できます（`format: "zip"` では非対応）。省略時は設定の `bundle_gap_seconds`（初期値 0.0 秒）を使い、`0` を明示すれば挿入なしになります。
 - `synthesize`・`design_voice`・`synthesize_script` で必要なモデルが未取得の場合は自動ダウンロードします。
 
 ---

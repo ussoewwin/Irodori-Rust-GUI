@@ -215,19 +215,7 @@ fn parse_generation(body: &Value, extra: Option<&Value>) -> Result<Generation, S
 }
 
 fn map_model_alias(raw: &str) -> String {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "irodori-tts-v5-small" | "irodori-tts-v5" | "irodori" | "v5" | "default" => {
-            models::DEFAULT_MODEL_ID.to_string()
-        }
-        "irodori-tts-v5-small-mf" | "v5-mf" | "mf" => "irodori-tts-v5-mf:q8_0".to_string(),
-        "pdd-4" | "pdd4" | "irodori-tts-v5-small-pdd-4step" => {
-            "irodori-tts-v5-pdd4:q8_0".to_string()
-        }
-        "pdd-2" | "pdd2" | "irodori-tts-v5-small-pdd-2step" => {
-            "irodori-tts-v5-pdd2:q8_0".to_string()
-        }
-        other => models::normalize_model_id(other),
-    }
+    models::map_model_alias(raw)
 }
 
 fn parse_request(root: &Path, body: &Value) -> Result<ParsedRequest, String> {
@@ -801,6 +789,8 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let ok = parse_request(&root, &json!({"text": "こんにちは"})).unwrap();
         assert_eq!(ok.model.id, models::DEFAULT_MODEL_ID);
+        let ok_case = parse_request(&root, &json!({"text": "hi", "model": "IRODORI-TTS-V5:Q8_0"})).unwrap();
+        assert_eq!(ok_case.model.id, "irodori-tts-v5:q8_0");
         assert_eq!(ok.response_format, "wav");
         assert!(!ok.stream);
         // OpenAI-style aliases.

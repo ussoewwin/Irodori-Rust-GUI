@@ -1052,7 +1052,7 @@ impl App {
                     }
                     if ui.button(t("アイコンを選ぶ…")).clicked() {
                         if let Some(path) = rfd::FileDialog::new()
-                            .add_filter(t("画像"), &["png", "jpg", "jpeg", "webp"])
+                            .add_filter(t("画像"), &["png", "jpg", "jpeg"])
                             .pick_file()
                         {
                             match self.set_voice_avatar_from_path(&path) {
@@ -1600,6 +1600,17 @@ impl App {
                 ui.label(t("テキスト保存"));
                 ui.checkbox(&mut self.settings.txt, t("書き出し時に同名の .txt（読み上げ文章）も保存する"));
                 ui.end_row();
+
+                ui.label(t("まとめWAVのセリフ間の無音"));
+                ui.add(
+                    egui::DragValue::new(&mut self.settings.bundle_gap_seconds)
+                        .range(0.0..=5.0)
+                        .speed(0.05)
+                        .fixed_decimals(2)
+                        .suffix(" s"),
+                )
+                .on_hover_text(t("まとめWAV保存時に各セリフの間へ挿入する無音の秒数（0.0 秒で挿入しません）。ZIP まとめ保存には適用されません。"));
+                ui.end_row();
             });
             ui.separator();
             ui.strong(t("ローカル HTTP API"));
@@ -1929,7 +1940,7 @@ impl App {
         let result = if zip {
             features::write_bundle_zip(&path, &items, &self.settings)
         } else {
-            features::write_bundle_wav(&path, &items)
+            features::write_bundle_wav_with_gap(&path, &items, self.settings.bundle_gap_seconds)
         };
         match result {
             Ok(()) => self.set_status(trf!("まとめ音声を保存しました: {}", path.display())),

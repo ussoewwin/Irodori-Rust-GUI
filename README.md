@@ -29,7 +29,7 @@ A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engi
   - **Reading dictionary**: add/update/delete entries in `config/reading_dictionary.json` (tag markup `[...]` / `<soft>` is preserved; spoken text inside a scoped tag `<soft>…</soft>` is still replaced)
   - **Undo / Redo**: up to 100 input snapshots (cards, generation settings, dictionary ON/OFF); each card's rendered result/status is restored by card ID. Toolbar buttons and `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`)
   - **Input data save / load**: portable `irodori-input` v1 JSON containing only inputs (never generated results or audio paths). Unknown voices are kept as missing voices so you can pick a new speaker
-  - **Bundles**: concatenated WAV of rendered lines, or a ZIP with one WAV per line (plus sidecar TXT when enabled). Saving is refused when any line is ungenerated or its inputs changed since generation
+  - **Bundles**: concatenated WAV of rendered lines, or a ZIP with one WAV per line (plus sidecar TXT when enabled). Saving is refused when any line is ungenerated or its inputs changed since generation. Settings **Gap between lines in bundle WAV** (`bundle_gap_seconds`, 0–5 s, default 0.0) inserts silence between lines in bundle WAVs (GUI and MCP share this setting)
   - **A.I.VOICE-style voice effects**: per-card vertical sliders side by side (label above, slider, value box below) for volume (0–2×), pitch (0.5–2×, FFmpeg rubberband, formant preserved), intonation (0–2×), short / long pauses (0–500 / 80–2000 ms) and joy / anger / sadness (0–1). Emotions and intonation also steer Style Caption instructions; undo/redo, input documents, signatures and CLI `synth` support them. A rabbit logo sits at the bottom of the left navigation panel
   - **Audio preview playback**: play/stop rendered results, voice reference audio and design candidates via Windows WASAPI (16-bit stereo, MCI fallback)
   - **Local HTTP API / streaming**: start/stop from the GUI (Settings) or run `irodori-rust serve` (see below)
@@ -107,7 +107,7 @@ Start/stop from **Settings → Local HTTP API** in the GUI (optional auto-start 
 | Field | Default | Description |
 |---|---|---|
 | `text` / `input` | required | Text to speak (1–4096 characters) |
-| `model` | `irodori-tts-v5:q5_k` | One of the 5 model IDs (aliases: `pdd-4`, `v5-mf`, ...) |
+| `model` | `irodori-tts-v5:q5_k` | One of the 5 model IDs (case-insensitive; aliases: `pdd-4`, `pdd_4`, `v5-mf`, `Q5_K`, `q8`, ...) |
 | `voice` / `voice_id` | none | Registered voice name or ID (uses its reference audio and style) |
 | `reference_audio` / `ref_wav` | none | Path to a reference WAV (relative to project root or absolute, max 1) |
 | `voice_caption` | none | Voice design from a caption (cannot be combined with reference audio; not supported by v5-MF) |
@@ -213,7 +213,9 @@ Notes:
 - Paths may be relative to the workspace root or absolute. `synthesize` writes a 24-bit mono WAV and applies voice effects, speed (FFmpeg `atempo`), trailing silence, optional dictionary replacement and continuation in the same order as the GUI. A missing model is downloaded automatically.
 - `synthesize` appends `.wav` when `out` has no extension.
 - `synthesize_script` renders cards sequentially like the GUI (dictionary, per-card voice/style/effects, continuation, auto-export with the configured filename pattern) and writes results/statuses back to the script JSON unless `save_results` is `false`. Pass `generation` (partial object) for a one-off override without modifying the script's saved defaults; results rendered with a different generation than the script's defaults won't match the script's bundle signature in the GUI until rendered with matching settings. Each card uses its voice's model (use `synthesize` or `update_voice` for another model).
-- `export_bundle` accepts `gap_seconds` (0–10, default 0.0) to insert silence between lines for WAV bundles (useful for dialogue; ZIP archives don't support it). Without it, lines are concatenated with only their own trailing silence.
+- `export_bundle` accepts `gap_seconds` (0–10) to insert silence between lines for WAV bundles (useful for dialogue; ZIP archives don't support it). When omitted it uses the shared `bundle_gap_seconds` setting (`settings.bundle_gap_seconds`, changeable in Settings or via `update_settings`, initial 0.0); pass `0` to override the setting with no extra gap.
+- Model IDs and aliases in `map_model_alias` are shared with the HTTP API (`models::map_model_alias`): case-insensitive and the same aliases everywhere.
+- The avatar picker filter offers PNG / JPEG only (WebP is not decodable by the bundled `image` crate).
 - `design_voice` saves candidate WAVs under `outputs/internal/<run_id>/`; register a chosen candidate with `register_voice`.
 - Destructive tools (`delete_model`, `delete_voice`, `delete_script`, `delete_dictionary_entry`, `unload_model`) carry `destructiveHint: true` in their annotations.
 
@@ -250,7 +252,7 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 
 ## Verified (Windows 11 / RTX 5060 Ti 16GB / driver 621.47)
 
-- `cargo test`: **23 passed / 0 failed** — dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation, voice effects DSP (volume, intonation envelope, pause adjustment), six-language tables (placeholder parity) and language switching, MCP protocol/tool-schema validation, workspace tools and voice lifecycle, model alias case handling, `.wav` extension auto-append and `gap_seconds` silence insertion in bundles
+- `cargo test`: **25 passed / 0 failed** — dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation, voice effects DSP (volume, intonation envelope, pause adjustment), six-language tables (placeholder parity) and language switching, MCP protocol/tool-schema validation, workspace tools and voice lifecycle, model alias case handling, `.wav` extension auto-append and `gap_seconds` silence insertion in bundles, shared model alias mapping and `bundle_gap_seconds` settings validation
 - Real synthesis (Vulkan1 / RTX 5060 Ti): standard v5 Q5_K (40 steps), reference-audio clone, continuation, PDD-4 Q8_0 (4 steps, Voice caption + Style caption)
 - Voice effects verification (PDD-4 Q8_0): processed output measured 5.68 s → 4.60 s, peak 0.999 → 0.701
 - HTTP API (`serve --port 9898`): all GET endpoints and validation errors; `/v1/irodori/synthesize` with reference audio (WAV 200); `/v1/audio/speech` (PDD-4, `voice_caption`, PCM 224,640 bytes = 1.56 s @ 48 kHz 24-bit); streaming WAV with 3 phrases (`X-TTS-Segments: 3`, chunked, RIFF/WAVE, `0xFFFFFFFF` sizes, 789,120 bytes PCM = 5.48 s, non-zero samples confirmed)

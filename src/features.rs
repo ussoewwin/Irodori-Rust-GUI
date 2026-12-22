@@ -431,15 +431,34 @@ fn resample_linear(samples: &[f32], from_sr: u32, to_sr: u32) -> Vec<f32> {
 
 /// Concatenate the rendered cards into one WAV (mono PCM24) at the first card's rate.
 pub fn write_bundle_wav(target: &Path, items: &[BundleItem]) -> Result<(), String> {
+    write_bundle_wav_with_gap(target, items, 0.0)
+}
+
+/// Concatenate the rendered cards into one WAV, inserting `gap_seconds` of silence
+/// between consecutive lines (0.0 produces the exact same output as write_bundle_wav).
+pub fn write_bundle_wav_with_gap(
+    target: &Path,
+    items: &[BundleItem],
+    gap_seconds: f32,
+) -> Result<(), String> {
     if items.is_empty() {
         return Err(t("まとめる音声がありません。").to_string());
     }
+    let gap_seconds = if gap_seconds.is_finite() {
+        gap_seconds.clamp(0.0, 10.0)
+    } else {
+        0.0
+    };
     let mut combined: Vec<f32> = Vec::new();
     let mut rate = 0u32;
-    for item in items {
+    for (i, item) in items.iter().enumerate() {
         let (samples, sr) = audio::read_wav_mono(&item.path)?;
         if rate == 0 {
             rate = sr;
+        }
+        if i > 0 && gap_seconds > 0.0 {
+            let gap_n = (gap_seconds * rate as f32).round() as usize;
+            combined.extend(std::iter::repeat(0.0f32).take(gap_n));
         }
         if sr == rate {
             combined.extend_from_slice(&samples);

@@ -597,7 +597,7 @@ fn tool_definitions() -> Vec<Value> {
                 json!({
                     "script_id": {"type": "string", "description": "Script id from list_scripts."},
                     "format": {"type": "string", "enum": ["wav", "zip"], "description": "Bundle format (default wav)."},
-                    "gap_seconds": {"type": "number", "minimum": 0.0, "maximum": 10.0, "description": "Silence inserted between lines in WAV bundles (default 0.0 = only the cards' own trailing silence). Not supported for ZIP."},
+                    "gap_seconds": {"type": "number", "minimum": 0.0, "maximum": 10.0, "description": "Silence inserted between lines in WAV bundles (default: settings bundle_gap_seconds, initially 0.0). Not supported for ZIP."},
                     "out": {"type": "string", "description": "Output path (relative to workspace root or absolute; .wav/.zip appended when omitted). Default: settings export folder."}
                 }),
                 &["script_id"],
@@ -652,6 +652,7 @@ fn tool_definitions() -> Vec<Value> {
                     "theme": {"type": "string", "enum": ["light", "dark", "system"]},
                     "language": {"type": "string", "enum": ["Japanese", "English", "ChineseSimp", "ChineseTrad", "French", "Spanish"]},
                     "ui_scale": {"type": "number", "minimum": 0.8, "maximum": 1.6},
+                    "bundle_gap_seconds": {"type": "number", "minimum": 0.0, "maximum": 5.0, "description": "Default silence (seconds) between lines for bundle WAV export (GUI and MCP when gap_seconds is omitted)."},
                     "auto_export": {"type": "boolean"},
                     "custom_output": {"type": "boolean"},
                     "output_dir": {"type": "string", "description": "Absolute output folder when custom_output is true."},
@@ -870,20 +871,7 @@ fn path_fields(value: &mut Value, root: &Path, path: &Path) {
 }
 
 fn map_model_alias(raw: &str) -> String {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "irodori-tts-v5-small" | "irodori-tts-v5" | "irodori" | "v5" | "default" | "q5" | "q5_k" => {
-            models::DEFAULT_MODEL_ID.to_string()
-        }
-        "q8" | "q8_0" => "irodori-tts-v5:q8_0".to_string(),
-        "irodori-tts-v5-small-mf" | "v5-mf" | "mf" => "irodori-tts-v5-mf:q8_0".to_string(),
-        "pdd-4" | "pdd4" | "pdd_4" | "pdd-4step" | "pdd-4-step" | "irodori-tts-v5-small-pdd-4step" => {
-            "irodori-tts-v5-pdd4:q8_0".to_string()
-        }
-        "pdd-2" | "pdd2" | "pdd_2" | "pdd-2step" | "pdd-2-step" | "irodori-tts-v5-small-pdd-2step" => {
-            "irodori-tts-v5-pdd2:q8_0".to_string()
-        }
-        other => models::normalize_model_id(other),
-    }
+    models::map_model_alias(raw)
 }
 
 fn ensure_extension(path: PathBuf, ext: &str) -> PathBuf {
@@ -892,59 +880,6 @@ fn ensure_extension(path: PathBuf, ext: &str) -> PathBuf {
     } else {
         path
     }
-}
-
-fn resample_linear_local(samples: &[f32], from_sr: u32, to_sr: u32) -> Vec<f32> {
-    if from_sr == to_sr || samples.is_empty() {
-        return samples.to_vec();
-    }
-    let ratio = to_sr as f64 / from_sr as f64;
-    let out_len = ((samples.len() as f64) * ratio).round().max(1.0) as usize;
-    let mut out = Vec::with_capacity(out_len);
-    for i in 0..out_len {
-        let src = i as f64 / ratio;
-        let i0 = src.floor() as usize;
-        let frac = src - i0 as f64;
-        let a = *samples.get(i0).unwrap_or(&0.0f32) as f64;
-        let b = *samples.get(i0 + 1).unwrap_or(&(a as f32)) as f64;
-        out.push((a + (b - a) * frac) as f32);
-    }
-    out
-}
-
-/// Write a bundle WAV with `gap_seconds` of silence between consecutive items.
-fn write_bundle_wav_with_gap(
-    target: &Path,
-    items: &[features::BundleItem],
-    gap_seconds: f64,
-) -> Result<(), String> {
-    if items.is_empty() {
-        return Err("No audio items to bundle.".to_string());
-    }
-    let mut combined: Vec<f32> = Vec::new();
-    let mut rate = 0u32;
-    for (i, item) in items.iter().enumerate() {
-        let (samples, sr) = audio::read_wav_mono(&item.path)?;
-        if rate == 0 {
-            rate = sr;
-        }
-        if i > 0 {
-            let gap_n = (gap_seconds * rate as f64).round() as usize;
-            combined.extend(std::iter::repeat(0.0f32).take(gap_n));
-        }
-        if sr == rate {
-            combined.extend_from_slice(&samples);
-        } else {
-            combined.extend_from_slice(&resample_linear_local(&samples, sr, rate));
-        }
-        if combined.len() > 48_000 * 600 * 2 {
-            return Err("Combined audio is too large (limit 600 s).".to_string());
-        }
-    }
-    if target.exists() {
-        let _ = fs::remove_file(target);
-    }
-    audio::write_wav_pcm24(target, &combined, rate)
 }
 
 fn resolve_model(raw: &str) -> Result<&'static models::ModelSpec, String> {
@@ -2384,7 +2319,10 @@ impl McpServer {
         if !matches!(format.as_str(), "wav" | "zip") {
             return Err("format must be 'wav' or 'zip'.".to_string());
         }
-        let gap_seconds = args.get("gap_seconds").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let gap_seconds = args
+            .get("gap_seconds")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(settings.bundle_gap_seconds as f64);
         if !gap_seconds.is_finite() || !(0.0..=10.0).contains(&gap_seconds) {
             return Err("gap_seconds must be between 0 and 10.".to_string());
         }
@@ -2408,7 +2346,7 @@ impl McpServer {
         if format == "zip" {
             features::write_bundle_zip(&out_path, &items, &settings)?;
         } else if gap_seconds > 0.0 {
-            write_bundle_wav_with_gap(&out_path, &items, gap_seconds)?;
+            features::write_bundle_wav_with_gap(&out_path, &items, gap_seconds as f32)?;
         } else {
             features::write_bundle_wav(&out_path, &items)?;
         }
@@ -2517,6 +2455,14 @@ impl McpServer {
                 return Err("language must be one of: Japanese, English, ChineseSimp, ChineseTrad, French, Spanish.".to_string());
             }
             s.language = crate::i18n::LANG_NAMES[crate::i18n::lang_index(v)].to_string();
+            touched = true;
+        }
+        if let Some(v) = args.get("bundle_gap_seconds").and_then(|v| v.as_f64()) {
+            let v = v as f32;
+            if !v.is_finite() || !(0.0..=5.0).contains(&v) {
+                return Err("bundle_gap_seconds must be between 0.0 and 5.0.".to_string());
+            }
+            s.bundle_gap_seconds = v;
             touched = true;
         }
         if let Some(v) = args.get("ui_scale").and_then(|v| v.as_f64()) {

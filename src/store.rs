@@ -169,6 +169,7 @@ pub struct Settings {
     pub custom_pattern: bool,
     pub pattern: String,
     pub txt: bool,
+    pub bundle_gap_seconds: f32,
     pub last_project: String,
     pub http_api_enabled: bool,
     pub http_api_port: u16,
@@ -193,6 +194,7 @@ impl Default for Settings {
             custom_pattern: false,
             pattern: "$連番$_$話者名$_$日付$".to_string(),
             txt: false,
+            bundle_gap_seconds: 0.0,
             last_project: String::new(),
             http_api_enabled: false,
             http_api_port: 9880,
@@ -218,6 +220,9 @@ impl Settings {
         }
         if !settings.ui_scale.is_finite() || !(0.8..=1.6).contains(&settings.ui_scale) {
             settings.ui_scale = 1.25;
+        }
+        if !settings.bundle_gap_seconds.is_finite() || !(0.0..=5.0).contains(&settings.bundle_gap_seconds) {
+            settings.bundle_gap_seconds = 0.0;
         }
         if settings.http_api_port == 0 {
             settings.http_api_port = 9880;
@@ -1187,5 +1192,17 @@ mod tests {
     fn safe_name_replaces_reserved_characters() {
         assert_eq!(safe_name("a/b:c*d?"), "a_b_c_d_");
         assert_eq!(safe_name("CON"), "_CON");
+    }
+
+    #[test]
+    fn bundle_gap_seconds_setting_sanitized() {
+        assert_eq!(Settings::default().bundle_gap_seconds, 0.0);
+        let dir = std::env::temp_dir().join(format!("irodori_gap_cfg_{}", uid()));
+        fs::create_dir_all(dir.join("config")).unwrap();
+        fs::write(dir.join("config/settings.json"), b"{\"bundle_gap_seconds\": 99.0}").unwrap();
+        assert_eq!(Settings::load(&dir).bundle_gap_seconds, 0.0);
+        fs::write(dir.join("config/settings.json"), b"{\"bundle_gap_seconds\": 0.45}").unwrap();
+        assert!((Settings::load(&dir).bundle_gap_seconds - 0.45).abs() < 1e-6);
+        let _ = fs::remove_dir_all(dir);
     }
 }

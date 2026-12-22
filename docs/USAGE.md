@@ -393,6 +393,7 @@ If any card fails, the app reports "Line N has no audio for the current inputs�
 - Reads each card's WAV as mono f32 and concatenates in order. Different sample rates are linearly resampled to the first card's rate.
 - Output is 24-bit PCM mono WAV. Excessively long output is rejected.
 - The `.txt` sidecar setting does not apply to bundle WAV (ZIP only).
+- **Gap between lines in bundle WAV** (`bundle_gap_seconds`, default 0.00 s) inserts the specified silence between lines; at 0.0 s lines are concatenated with only their own trailing silence.
 
 ### 9.3 Bundle ZIP
 
@@ -430,6 +431,7 @@ If any card fails, the app reports "Line N has no audio for the current inputs�
 | Custom output folder | OFF | When ON, choose an absolute folder; changes the export destination |
 | Filename pattern | `$連番$_$話者名$_$日付$` | Editable when Custom pattern is ON |
 | Save text | OFF | Write a matching `.txt` beside exported WAVs and inside ZIPs |
+| Gap between lines in bundle WAV | 0.00 s | 0.00–5.00 s. Silence (in seconds) inserted between lines in bundle WAVs saved from the GUI; also used as the default `gap_seconds` of MCP `export_bundle` (not applied to ZIPs) |
 | Auto-start local HTTP API | OFF | Start the HTTP API on `127.0.0.1` when the GUI launches |
 | Port | 9880 | 1024–65535. Stop/start the server (or restart the app) after changing |
 
@@ -496,7 +498,7 @@ Start/stop from **Settings → Local HTTP API** in the GUI, or run:
 | Field | Default | Description |
 |---|---|---|
 | `text` / `input` | required | Text to speak (1–4096 characters) |
-| `model` | `irodori-tts-v5:q5_k` | Model ID. Aliases: `irodori-tts-v5-small` / `irodori-tts-v5` / `v5` / `default` / `irodori` → Q5_K; `v5-mf` / `mf` / `irodori-tts-v5-small-mf` → MF; `pdd-4` / `pdd4` / `irodori-tts-v5-small-pdd-4step` → PDD-4; `pdd-2` / `pdd2` / `irodori-tts-v5-small-pdd-2step` → PDD-2 |
+| `model` | `irodori-tts-v5:q5_k` | Model ID (case-insensitive; shared alias resolver with MCP). Aliases: `irodori-tts-v5-small` / `irodori-tts-v5` / `v5` / `default` / `irodori` / `q5_k` / `q5` → Q5_K; `v5-mf` / `mf` / `irodori-tts-v5-small-mf` → MF; `pdd-4` / `pdd4` / `irodori-tts-v5-small-pdd-4step` → PDD-4; `pdd-2` / `pdd2` / `irodori-tts-v5-small-pdd-2step` → PDD-2 |
 | `voice` / `voice_id` / `speaker` | none | Registered voice ID or name (exact match). Uses its reference audio; if `model` is omitted uses the voice's model; if Style Caption is omitted uses the voice's style. `none` / `default` and OpenAI standard names (`alloy`, etc.) mean no reference. Unknown names → 400 |
 | `reference_audio` / `ref_wav` | none | Reference WAV path (string or array of length 0/1), relative to project root or absolute. Missing file → 400 |
 | `voice_caption` | none | Voice design from a caption. Cannot combine with reference audio (400). Not supported by v5-MF (400) |
@@ -643,7 +645,7 @@ irodori-rust play <wav>            Preview via WASAPI/MCI (waits up to 10 s, the
 - MCP error messages (engine, audio and storage errors included) are in English. Stored card statuses keep their canonical Japanese values (e.g. `完了`, `失敗`); `update_settings` `language` updates the GUI language on the next GUI launch (the running MCP process stays in English).
 - Model IDs and aliases are case-insensitive (`Q5_K`, `q5_k`, `PDD4`, `pdd_4`, `v5-mf`, etc.). `synthesize` appends `.wav` to `out` when it has no extension.
 - `synthesize_script` accepts a partial `generation` object applied only to that run (the script's saved `generation` is unchanged; results rendered with an overridden `generation` won't match the script's default signature for GUI bundles until rendered with matching settings). Each card uses its voice's model.
-- `export_bundle` accepts `gap_seconds` (0–10 s, default 0.0) to insert silence between lines for WAV bundles (not supported with `format: "zip"`). When omitted, only each card's own trailing silence separates lines.
+- `export_bundle` accepts `gap_seconds` (0–10 s) to insert silence between lines for WAV bundles (not supported with `format: "zip"`). When omitted it uses `bundle_gap_seconds` from settings (initial 0.0 s); pass `0` for no inserted gap.
 - Models needed by `synthesize`, `design_voice` or `synthesize_script` are downloaded automatically when missing.
 
 ---

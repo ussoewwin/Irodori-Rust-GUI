@@ -1967,4 +1967,20 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "Langue :",
         "Idioma:"
     ),
+    e!(
+        "まとめWAVのセリフ間の無音",
+        "Gap between lines in bundle WAV",
+        "合并 WAV 的句间静音",
+        "合併 WAV 的句間靜音",
+        "Silence entre répliques (WAV groupé)",
+        "Silencio entre líneas (WAV combinado)"
+    ),
+    e!(
+        "まとめWAV保存時に各セリフの間へ挿入する無音の秒数（0.0 秒で挿入しません）。ZIP まとめ保存には適用されません。",
+        "Silence (seconds) inserted between lines when saving a bundle WAV. 0.0 adds none. Not applied to bundle ZIP.",
+        "保存合并 WAV 时在各句之间插入的静音秒数（0.0 秒不插入）。不适用于合并 ZIP。",
+        "儲存合併 WAV 時在各句之間插入的靜音秒數（0.0 秒不插入）。不適用於合併 ZIP。",
+        "Silence (secondes) inséré entre les répliques lors de l'enregistrement du WAV groupé. 0,0 = aucun. Non appliqué au ZIP.",
+        "Silencio (segundos) insertado entre líneas al guardar el WAV combinado. 0,0 = ninguno. No se aplica al ZIP."
+    ),
 ];
