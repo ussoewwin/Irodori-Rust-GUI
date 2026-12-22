@@ -24,7 +24,6 @@
   - **まとめ音声**: 生成済みセリフを順に結合した WAV と、セリフごとの WAV（＋設定時は同名 TXT）を格納した ZIP を保存。現在の入力と一致しない（未生成・入力変更後）セリフがあれば保存を拒否
   - **音声の試聴再生**: 生成結果・登録話者の参照音声・ボイスデザイン候補を Windows MCI（winmm）で再生／停止
   - **ローカル HTTP API／ストリーミング**: GUI の設定画面から開始/停止、または `irodori-rust serve` で起動（下記）
-- 参考: Rust ネイティブ実装 [Irodori-Rust (HELPMEEADICE)](https://github.com/HELPMEEADICE/Irodori-Rust)（GPL-3.0）の CLI/サーバー設計を参考にしました。GPL コードは転記せず、本実装は Easy + speech.cpp ベースの独自 MIT 実装です。
 
 ## ビルド
 
@@ -181,12 +180,10 @@ Irodori-Rust-GUI/
 ## クレジット・ライセンス
 
 - **本プロジェクト: MIT License**（[LICENSE](../LICENSE)）
-- ベース: **Easy-Irodori-TTS v3.1.1**（MIT・Copyright (c) YuuPro / ゆうぷろ）
 - 推論エンジン: **nyosegawa / speech.cpp v0.19.0**（MIT・GGML / Vulkan / CPU）
 - モデル: **Aratako / Irodori-TTS-v5-Small・v5-Small-MF**（MIT）、**DeNA / Irodori-TTS-v5-Small-PDD-4step・PDD-2step**（MIT）、GGUF 変換 **sakasegawa**（MIT）
 - フォント: **Zen Maru Gothic**（SIL Open Font License 1.1）
 - 音声変換: **FFmpeg**（LGPL ビルドをシステムから利用）
-- 参考: [Irodori-Rust (HELPMEEADICE)](https://github.com/HELPMEEADICE/Irodori-Rust)（GPL-3.0・設計参考のみ）
 
 詳細は `licenses/THIRD-PARTY-NOTICES.md` を参照してください。
 

@@ -24,7 +24,6 @@ A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engi
   - **Bundles**: concatenated WAV of rendered lines, or a ZIP with one WAV per line (plus sidecar TXT when enabled). Saving is refused when any line is ungenerated or its inputs changed since generation
   - **Audio preview playback**: play/stop rendered results, voice reference audio and design candidates via Windows MCI (winmm)
   - **Local HTTP API / streaming**: start/stop from the GUI (Settings) or run `irodori-rust serve` (see below)
-- Reference: design inspired by the Rust-native [Irodori-Rust (HELPMEEADICE)](https://github.com/HELPMEEADICE/Irodori-Rust) (GPL-3.0). No GPL code is copied; this project is an independent MIT implementation based on Easy + speech.cpp.
 
 ## Build
 
@@ -181,12 +180,10 @@ Data formats are compatible with Easy-Irodori-TTS v3.1.1 (`voices/index.json`, `
 ## Credits & License
 
 - **This project: MIT License** ([LICENSE](LICENSE))
-- Base app: **Easy-Irodori-TTS v3.1.1** (MIT, Copyright (c) YuuPro / ゆうぷろ)
 - Inference engine: **nyosegawa / speech.cpp v0.19.0** (MIT, GGML / Vulkan / CPU)
 - Models: **Aratako / Irodori-TTS-v5-Small, v5-Small-MF** (MIT), **DeNA / Irodori-TTS-v5-Small-PDD-4step, PDD-2step** (MIT), GGUF conversion by **sakasegawa** (MIT)
 - Font: **Zen Maru Gothic** (SIL Open Font License 1.1)
 - Audio processing: **FFmpeg** (LGPL build used from the system)
-- Reference: [Irodori-Rust (HELPMEEADICE)](https://github.com/HELPMEEADICE/Irodori-Rust) (GPL-3.0, design reference only)
 
 See `licenses/THIRD-PARTY-NOTICES.md` for details.
 
