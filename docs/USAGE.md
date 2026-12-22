@@ -17,6 +17,7 @@ Irodori-Rust-GUI is a native Windows desktop app for running **Irodori-TTS v5** 
 - **Requirements**: Windows 10 / 11 (64-bit x64), Vulkan-capable GPU (NVIDIA / AMD / Intel) or CPU. Discrete GPUs are preferred automatically
 - **Network**: only needed for the initial model download; works offline afterwards
 - **FFmpeg**: used for speed changes (`atempo`), pitch shifting (`rubberband`) and non-WAV audio input. Searched on `PATH`, at `runtime/ffmpeg/bin/ffmpeg.exe`, or via `IRODORI_FFMPEG` (not needed when speed is 1.0, pitch is 1.0 and inputs are WAV)
+- **MCP server**: built-in stdio MCP server (`--mcp`) with 25 tools for AI-agent control (see 13.3)
 
 ### 1.1 Quick start
 
@@ -568,6 +569,7 @@ irodori-rust models                List models and download status
 irodori-rust pull <model_id>       Download a model (progress + SHA-256 verification)
 irodori-rust synth ...             Synthesize once and save a WAV
 irodori-rust serve [--host 127.0.0.1] [--port 9880]  Start the local HTTP API
+irodori-rust --mcp                  Start the built-in MCP server over stdio
 irodori-rust play <wav>            Preview via WASAPI/MCI (waits up to 10 s, then stops)
 ```
 
@@ -615,6 +617,30 @@ irodori-rust play <wav>            Preview via WASAPI/MCI (waits up to 10 s, the
   --seed 42 --out outputs/hello.wav
 .\irodori-rust.exe play outputs\hello.wav
 ```
+
+### 13.3 MCP server
+
+`irodori-rust.exe --mcp` starts the built-in Model Context Protocol server over stdio (newline-delimited JSON-RPC 2.0) for AI-agent control. It shares the workspace with the GUI and exposes 25 tools (see the README MCP section for the client configuration and full tool descriptions).
+
+- Status: `get_status`, `list_devices`, `unload_model`
+- Models: `list_models`, `download_model`, `delete_model`
+- Voices: `list_voices`, `register_voice`, `update_voice`, `replace_voice_audio`, `delete_voice`, `design_voice`
+- Synthesis: `synthesize`
+- Scripts & bundles: `list_scripts`, `get_script`, `create_script`, `update_script`, `delete_script`, `synthesize_script`, `export_bundle`
+- Dictionary: `list_dictionary`, `set_dictionary_entry`, `delete_dictionary_entry`
+- Settings: `get_settings`, `update_settings`
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"my-agent","version":"1.0"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"synthesize","arguments":{"text":"こんにちは。","model":"pdd-4","out":"outputs/hello.wav"}}}
+```
+
+- Results are JSON text in `result.content[0].text`; tool errors return `isError: true` with a message.
+- Arguments are validated against the JSON Schema from `tools/list` (unknown arguments, wrong types, out-of-range values and invalid enums are rejected).
+- `synthesize` applies voice effects, speed, trailing silence and optional dictionary replacement in the same order as the GUI; `synthesize_script` renders a saved script and saves results/statuses back to it.
+- Models needed by `synthesize`, `design_voice` or `synthesize_script` are downloaded automatically when missing.
 
 ---
 
@@ -700,6 +726,7 @@ When unset, the app searches up to five parent folders of the executable for `ru
 - HTTP streaming does not support `speed` other than 1.0.
 - The HTTP API does not apply per-card voice effects (volume, pitch, intonation, pauses, emotions); they apply in the GUI and CLI `synth` only.
 - Deleting models or voices has no confirmation dialog (executes immediately).
+- The built-in MCP server uses stdio transport only (newline-delimited JSON-RPC) and handles tool calls sequentially.
 - CLI help and CLI-only messages are Japanese only (the GUI supports 6 UI languages).
 - Chinese UI relies on Windows CJK fonts (Microsoft YaHei / Microsoft JhengHei); without them, some Chinese glyphs may not render (fallback to Zen Maru Gothic).
 

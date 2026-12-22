@@ -3,6 +3,7 @@ mod audio;
 mod engine;
 mod features;
 mod i18n;
+mod mcp;
 mod models;
 mod server;
 mod speech;
@@ -21,6 +22,7 @@ fn usage() {
         "Irodori-Rust v0.1.0 — Irodori-TTS v5 native Windows app (speech.cpp)\n\
          \n\
          使い方:\n\
+           irodori-rust --mcp                    MCP サーバー（stdio）を起動\n\
            irodori-rust                        GUI を起動（既定）\n\
            irodori-rust devices                利用可能な実行機器を表示\n\
            irodori-rust models                 モデル一覧と取得状況を表示\n\
@@ -47,6 +49,9 @@ fn main() {
     i18n::set_lang(i18n::lang_index(&startup_settings.language));
     if let Err(e) = store::ensure_workspace(&root) {
         fail(e);
+    }
+    if args.iter().any(|a| a == "--mcp") || args.first().map(|s| s.as_str()) == Some("mcp") {
+        std::process::exit(mcp::run(root));
     }
     let speech_dir = store::speech_dir(&root);
     match args.first().map(|s| s.as_str()) {

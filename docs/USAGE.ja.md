@@ -17,6 +17,7 @@ Irodori-Rust-GUI は、**Irodori-TTS v5** 系の音声合成モデルをロー�
 - **動作環境**: Windows 10 / 11（64bit x64）、Vulkan 対応 GPU（NVIDIA / AMD / Intel）または CPU。GPU は自動選択（外付け GPU 優先）
 - **ネットワーク**: モデルの初回ダウンロード時のみ必要。取得後はオフラインで動作
 - **FFmpeg**: 話速変更（`atempo`）・高さ変更（`rubberband`）と WAV 以外の音声読み込みで使用。`PATH` 上の `ffmpeg.exe`、`runtime/ffmpeg/bin/ffmpeg.exe`、または環境変数 `IRODORI_FFMPEG` で指定したパスを探します（話速 1.0・高さ 1.0・WAV のみなら FFmpeg 不要）
+- **MCP サーバー**: AI エージェント操作向けの組み込み stdio MCP サーバー（`--mcp`・25 ツール、13.3 参照）
 
 ### 1.1 最短の使い方
 
@@ -570,6 +571,7 @@ irodori-rust models                 モデル一覧と取得状況を表示
 irodori-rust pull <model_id>        モデルをダウンロード（進捗・SHA-256 検証）
 irodori-rust synth ...              1 回の音声合成（WAV を保存）
 irodori-rust serve [--host 127.0.0.1] [--port 9880]  ローカル HTTP API を起動
+irodori-rust --mcp                  組み込み MCP サーバー（stdio）を起動
 irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒待って停止）
 ```
 
@@ -617,6 +619,30 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
   --seed 42 --out outputs/hello.wav
 .\irodori-rust.exe play outputs\hello.wav
 ```
+
+### 13.3 MCP サーバー
+
+`irodori-rust.exe --mcp` で、AI エージェント操作向けの組み込み Model Context Protocol サーバー（stdio・改行区切り JSON-RPC 2.0）が起動します。GUI と同じワークスペースを共有し、25 ツールを公開します（クライアント設定と詳細は README の MCP 節を参照）。
+
+- 状態: `get_status`, `list_devices`, `unload_model`
+- モデル: `list_models`, `download_model`, `delete_model`
+- 声: `list_voices`, `register_voice`, `update_voice`, `replace_voice_audio`, `delete_voice`, `design_voice`
+- 音声合成: `synthesize`
+- 台本・まとめ: `list_scripts`, `get_script`, `create_script`, `update_script`, `delete_script`, `synthesize_script`, `export_bundle`
+- 読み辞書: `list_dictionary`, `set_dictionary_entry`, `delete_dictionary_entry`
+- 設定: `get_settings`, `update_settings`
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"my-agent","version":"1.0"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"synthesize","arguments":{"text":"こんにちは。","model":"pdd-4","out":"outputs/hello.wav"}}}
+```
+
+- 結果は `result.content[0].text` に JSON テキストで返ります。ツール単位の失敗は `isError: true` とメッセージになります。
+- 引数は `tools/list` の JSON Schema で検証されます（未知の引数・型違い・範囲外・不正な enum を拒否）。
+- `synthesize` は GUI と同じ順序で音声効果・話速・終了無音・任意の辞書置換を適用します。`synthesize_script` は保存済み台本を合成し、結果と状態を台本 JSON に保存します。
+- `synthesize`・`design_voice`・`synthesize_script` で必要なモデルが未取得の場合は自動ダウンロードします。
 
 ---
 
@@ -702,6 +728,7 @@ Irodori-Rust-GUI/
 - HTTP API のストリーミングでは `speed` 変更（1.0 以外）は利用できません。
 - HTTP API はカードの音声効果（音量・高さ・抑揚・ポーズ・喜び/怒り/悲しみ）を適用しません（GUI と CLI `synth` のみ）。
 - 台本・生成結果・話者を削除する操作に確認ダイアログはありません（モデル削除・話者削除は即時実行）。
+- 組み込み MCP サーバーは stdio トランスポート（改行区切り JSON-RPC）のみで、ツール呼び出しは順次処理されます。
 - CLI のヘルプ・CLI 固有メッセージは日本語のみです（GUI は 6 言語対応）。
 - 中国語 UI は Windows の CJK フォント（Microsoft YaHei / Microsoft JhengHei）に依存します。無い環境では Zen Maru Gothic にフォールバックし、一部の中国語文字が表示されない場合があります。
 

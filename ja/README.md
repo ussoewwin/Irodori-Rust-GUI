@@ -33,6 +33,7 @@
   - **A.I.VOICE 風 音声効果**: カードごとに 音量（0〜2倍）・高さ（0.5〜2倍・FFmpeg rubberband フォルマント保持）・抑揚（0〜2倍）・短/長ポーズ（0〜500 / 80〜2000 ms）・喜び/怒り/悲しみ（0〜1）のスライダー。感情と抑揚は Style Caption への指示にも反映。Undo/Redo・入力データ・生成シグネチャ・CLI `synth` にも対応
   - **音声の試聴再生**: 生成結果・登録話者の参照音声・ボイスデザイン候補を Windows WASAPI（16bit ステレオ変換・MCI フォールバック）で再生／停止
   - **ローカル HTTP API／ストリーミング**: GUI の設定画面から開始/停止、または `irodori-rust serve` で起動（下記）
+  - **MCP サーバー（エージェント操作）**: 組み込みの stdio Model Context Protocol サーバー（`irodori-rust.exe --mcp`）。モデル・声（クローン/デザイン/更新/削除）・台本・合成・まとめ書き出し・辞書・設定の 25 ツールを公開
 
 ## ビルド
 
@@ -78,6 +79,9 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 # ローカル HTTP API（127.0.0.1 のみ）
 .\irodori-rust.exe serve --port 9880
+
+# 組み込み MCP サーバー（stdio JSON-RPC・AI エージェント操作）
+.\irodori-rust.exe --mcp
 ```
 
 モデルは `models/` に保存されます。未取得のモデルは生成時に自動ダウンロードも試みます（進捗表示あり）。GUI の「モデル」タブから明示的にダウンロードするのが確実です。
@@ -144,6 +148,71 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/audio/speech `
 - 句数は最大 128。`seconds` または `continuation_wav` と複数句の組み合わせは非ストリーミングを要求します（エラー）。
 - 2 句目以降の合成に失敗した場合はストリームを終了します（初句の失敗は JSON エラーで返却）。
 
+## MCP サーバー（エージェント操作）
+
+### 概要
+
+`irodori-rust.exe` には、AI エージェントがアプリをプログラムから操作・確認するための **Model Context Protocol (MCP)** サーバー（stdio）を組み込みました。モデル、声（クローン・ボイスデザイン・更新・削除）、台本、音声合成（1 行単位および台本全体）、まとめ書き出し、読み辞書、オプション設定の 25 ツールを公開します。サーバーは独立プロセスとして動作し、GUI と同じワークスペース（`config/`・`voices/`・`projects/`・`models/`・`outputs/`）を共有します。
+
+```text
+irodori-rust.exe --mcp
+```
+
+改行区切りの JSON-RPC 2.0（`initialize`・`tools/list`・`tools/call`・`ping`）を stdin/stdout で話します（`Content-Length` 形式のフレーミングなし）。各ツールの結果は `result.content[0].text` に JSON テキストで返し、ツール単位の失敗はサーバーを落とさず `isError: true` とメッセージを返します。引数は `tools/list` が返す JSON Schema で検証されます。
+
+### クライアント設定
+
+```json
+{
+  "mcpServers": {
+    "irodori-rust": {
+      "command": "<irodori-rust.exe のパス>",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+`irodori-rust.exe` の絶対パスを指定してください（`PATH` 上にある場合は `irodori-rust.exe` でも可）。
+
+### 使い方
+
+1. 上記設定で MCP クライアントに追加する（または `irodori-rust.exe --mcp` を直接起動する）。
+2. `initialize` を送り、続けて `notifications/initialized` を送る:
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"my-agent","version":"1.0"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+```
+
+3. `tools/call` でツールを呼ぶ:
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_status","arguments":{}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_voices","arguments":{}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"synthesize","arguments":{"text":"こんにちは。","model":"pdd-4","seed":42,"out":"outputs/hello.wav"}}}
+```
+
+4. `result.content[0].text` を JSON として解析する。`result.isError` が `true` のときは本文がエラーメッセージです。
+
+### 利用可能なツール（25）
+
+- **状態**: `get_status`, `list_devices`, `unload_model`
+- **モデル**: `list_models`, `download_model`, `delete_model`
+- **声**: `list_voices`, `register_voice`, `update_voice`, `replace_voice_audio`, `delete_voice`, `design_voice`
+- **音声合成**: `synthesize`
+- **台本・まとめ**: `list_scripts`, `get_script`, `create_script`, `update_script`, `delete_script`, `synthesize_script`, `export_bundle`
+- **読み辞書**: `list_dictionary`, `set_dictionary_entry`, `delete_dictionary_entry`
+- **設定**: `get_settings`, `update_settings`
+
+補足:
+
+- パスはワークスペースルート相対または絶対です。`synthesize` は 24bit モノラル WAV を書き出し、GUI と同じ順序で音声効果・話速（FFmpeg `atempo`）・終了無音・任意の辞書置換・続き生成を適用します。未取得のモデルは自動ダウンロードします。
+- `synthesize_script` は GUI と同じくカードを順に合成し（辞書・カードごとの声/話し方/音声効果・続き生成・設定済みファイル名パターンでの自動書き出し）、`save_results` が `false` でなければ結果と状態を台本 JSON に保存します。
+- `design_voice` は候補 WAV を `outputs/internal/<run_id>/` に保存します。選んだ候補を `register_voice` の `audio_path` に渡して登録します。
+- 破壊的ツール（`delete_model`, `delete_voice`, `delete_script`, `delete_dictionary_entry`, `unload_model`）は annotations に `destructiveHint: true` を持ちます。
+
 ## 構成
 
 ```text
@@ -154,6 +223,7 @@ Irodori-Rust-GUI/
 │   ├── app.rs       # egui UI（台本・声・モデル・辞書・設定・履歴・まとめ書き出し）
 │   ├── i18n.rs      # 6 言語 UI 文字列・言語状態・ヘルパー
 │   ├── i18n/        # 翻訳テーブル（ui.rs / models.rs / backend.rs）
+│   ├── mcp.rs       # 組み込み stdio MCP サーバー（エージェント操作・25 ツール）
 │   ├── features.rs  # Undo/Redo 状態、入力データ、シグネチャ、まとめ WAV/ZIP
 │   ├── server.rs    # ローカル HTTP API・句単位ストリーミング
 │   ├── engine.rs    # speech.cpp エンジン・バックグラウンドジョブ
@@ -176,12 +246,13 @@ Irodori-Rust-GUI/
 
 ## 検証済み（Windows 11 / RTX 5060 Ti 16GB / driver 621.47）
 
-- `cargo test`: **16 passed / 0 failed** — 辞書のタグ保護、長文分割の可逆性・タグ均衡、ファイル名サニタイズ、入力データの往復・未登録話者処理、Undo スナップショットの入力・アウトカム復元、まとめ WAV の結合値・ZIP エントリ名（WAV + TXT）、生成シグネチャ不一致の拒否、句分割、API リクエスト検証、音声効果 DSP（音量・抑揚エンベロープ・ポーズ調整）、6 言語テーブル検証（プレースホルダ数一致）・言語切替
+- `cargo test`: **21 passed / 0 failed** — 辞書のタグ保護、長文分割の可逆性・タグ均衡、ファイル名サニタイズ、入力データの往復・未登録話者処理、Undo スナップショットの入力・アウトカム復元、まとめ WAV の結合値・ZIP エントリ名（WAV + TXT）、生成シグネチャ不一致の拒否、句分割、API リクエスト検証、音声効果 DSP（音量・抑揚エンベロープ・ポーズ調整）、6 言語テーブル検証（プレースホルダ数一致）・言語切替、MCP プロトコル/ツールスキーマ検証、ワークスペース系ツール、声のライフサイクル
 - 実生成（Vulkan1 / RTX 5060 Ti）: 標準 v5 Q5_K（40 steps）・参照音声クローン・続き生成・PDD-4 Q8_0（4 steps・Voice caption + Style caption）
 - 音声効果の実測（PDD-4 Q8_0）: 処理後の音声が 5.68 秒 → 4.60 秒、ピーク 0.999 → 0.701
 - HTTP API 実測（`serve --port 9898`）: GET 各エンドポイントと入力エラー、`/v1/irodori/synthesize` 参照音声付き WAV（200）、`/v1/audio/speech`（PDD-4・`voice_caption`・PCM 224,640 バイト = 1.56 秒 @48k 24bit）、ストリーミング WAV 3 句（`X-TTS-Segments: 3`・chunked・RIFF/WAVE・`0xFFFFFFFF`・PCM 789,120 バイト = 5.48 秒・非零サンプル確認）
 - 試聴再生: `play outputs\test_hello.wav` で WASAPI（16bit ステレオ）再生を実測
 - GUI（自動マウス操作）: Editor を 6 言語すべてで確認、French で全タブ（音声作成・声・モデル・辞書・クレジット・オプション設定）を確認、日本語 → 简体中文 の実切替と `config/settings.json` への保存を確認（全ボタン・全生成経路の GUI 操作は未実施）
+- MCP サーバー（`irodori-rust.exe --mcp`・stdio JSON-RPC）: initialize/tools/list（25 ツール）、get_status/list_devices/list_models/list_voices、synthesize（PDD-4・4.28 秒 WAV 616,364 バイト）、design_voice（7.04 秒候補 1 件）、register_voice、create_script → synthesize_script（続き生成を含む 2 枚・失敗 0）→ export_bundle（WAV 685,484 バイト）→ delete_script/delete_voice、テスト生成物の後片付けまで確認
 
 ## 制限
 
@@ -191,6 +262,7 @@ Irodori-Rust-GUI/
 - 旧ビルドで生成した結果（シグネチャなし）はまとめ音声の対象外です（再生成してください）
 - CLI のヘルプ・CLI 固有メッセージは日本語のみです（GUI は 6 言語対応）
 - 中国語 UI は Windows の CJK フォント（Microsoft YaHei / Microsoft JhengHei）に依存します。無い環境では Zen Maru Gothic にフォールバックし、一部の中国語文字が表示できない場合があります
+- 組み込み MCP サーバーは stdio トランスポート（改行区切り JSON-RPC）のみで、ツール呼び出しは順次処理されます
 
 ## クレジット・ライセンス
 

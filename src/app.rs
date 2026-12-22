@@ -544,45 +544,45 @@ impl App {
         let dictionary = self.dictionary.clone();
         let dict_enabled = self.project.dictionary_enabled;
 
-        egui::CollapsingHeader::new(t("音声効果（音量・高さ・抑揚・ポーズ・感情）"))
-            .default_open(true)
-            .show(ui, |ui| {
-                let gap = 6.0;
-                let group_extra = 20.0;
-                let col_w = ((ui.available_width() - 7.0 * gap - 2.0 * group_extra) / 8.0)
-                    .clamp(56.0, 108.0);
-                let row_w = 8.0 * col_w + 7.0 * gap + 2.0 * group_extra;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap;
-                    let pad = ((ui.available_width() - row_w) / 2.0).max(0.0);
-                    if pad > 0.0 {
-                        ui.add_space(pad);
-                    }
-                    effect_slider_vertical(ui, t("音量"), &mut card.effects.volume, 0.0..=2.0, 0.01, 2, t(" 倍"), col_w);
-                    effect_slider_vertical(ui, t("高さ"), &mut card.effects.pitch, 0.5..=2.0, 0.01, 2, t(" 倍"), col_w);
-                    effect_slider_vertical(ui, t("抑揚"), &mut card.effects.intonation, 0.0..=2.0, 0.01, 2, t(" 倍"), col_w);
-                    ui.add_space(group_extra);
-                    effect_slider_vertical(ui, t("短ポーズ"), &mut card.effects.short_pause_ms, 0.0..=500.0, 5.0, 0, " ms", col_w);
-                    effect_slider_vertical(ui, t("長ポーズ"), &mut card.effects.long_pause_ms, 80.0..=2000.0, 10.0, 0, " ms", col_w);
-                    ui.add_space(group_extra);
-                    effect_slider_vertical(ui, t("喜び"), &mut card.effects.joy, 0.0..=1.0, 0.01, 2, "", col_w);
-                    effect_slider_vertical(ui, t("怒り"), &mut card.effects.anger, 0.0..=1.0, 0.01, 2, "", col_w);
-                    effect_slider_vertical(ui, t("悲しみ"), &mut card.effects.sadness, 0.0..=1.0, 0.01, 2, "", col_w);
-                });
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    if ui.button(t("初期値に戻す")).clicked() {
-                        card.effects = VoiceEffects::default();
-                    }
-                });
-                ui.add_space(4.0);
-                ui.small(t("※ 喜び/怒り/悲しみ/抑揚は Style Caption 指示＋音声処理、高さはピッチ変換（rubberband）、音量・ポーズは波形処理。ポーズ初期値(150/370ms)では自然な間を維持。"));
-            });
-        ui.separator();
         let mut started_generation = false;
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                egui::CollapsingHeader::new(t("音声効果（音量・高さ・抑揚・ポーズ・感情）"))
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        let gap = 6.0;
+                        let group_extra = 20.0;
+                        let col_w = ((ui.available_width() - 7.0 * gap - 2.0 * group_extra) / 8.0)
+                            .clamp(56.0, 108.0);
+                        let row_w = 8.0 * col_w + 7.0 * gap + 2.0 * group_extra;
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                            let pad = ((ui.available_width() - row_w) / 2.0).max(0.0);
+                            if pad > 0.0 {
+                                ui.add_space(pad);
+                            }
+                            effect_slider_vertical(ui, t("音量"), &mut card.effects.volume, 0.0..=2.0, 0.01, 2, t(" 倍"), col_w);
+                            effect_slider_vertical(ui, t("高さ"), &mut card.effects.pitch, 0.5..=2.0, 0.01, 2, t(" 倍"), col_w);
+                            effect_slider_vertical(ui, t("抑揚"), &mut card.effects.intonation, 0.0..=2.0, 0.01, 2, t(" 倍"), col_w);
+                            ui.add_space(group_extra);
+                            effect_slider_vertical(ui, t("短ポーズ"), &mut card.effects.short_pause_ms, 0.0..=500.0, 5.0, 0, " ms", col_w);
+                            effect_slider_vertical(ui, t("長ポーズ"), &mut card.effects.long_pause_ms, 80.0..=2000.0, 10.0, 0, " ms", col_w);
+                            ui.add_space(group_extra);
+                            effect_slider_vertical(ui, t("喜び"), &mut card.effects.joy, 0.0..=1.0, 0.01, 2, "", col_w);
+                            effect_slider_vertical(ui, t("怒り"), &mut card.effects.anger, 0.0..=1.0, 0.01, 2, "", col_w);
+                            effect_slider_vertical(ui, t("悲しみ"), &mut card.effects.sadness, 0.0..=1.0, 0.01, 2, "", col_w);
+                        });
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            if ui.button(t("初期値に戻す")).clicked() {
+                                card.effects = VoiceEffects::default();
+                            }
+                        });
+                        ui.add_space(4.0);
+                        ui.small(t("※ 喜び/怒り/悲しみ/抑揚は Style Caption 指示＋音声処理、高さはピッチ変換（rubberband）、音量・ポーズは波形処理。ポーズ初期値(150/370ms)では自然な間を維持。"));
+                    });
+                ui.separator();
                 ui.label(t("読み上げ文章（タグ可）:"));
                 ui.add(
                     egui::TextEdit::multiline(&mut card.text)

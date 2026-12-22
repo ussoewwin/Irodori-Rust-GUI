@@ -33,6 +33,7 @@ A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engi
   - **A.I.VOICE-style voice effects**: per-card sliders for volume (0–2×), pitch (0.5–2×, FFmpeg rubberband, formant preserved), intonation (0–2×), short / long pauses (0–500 / 80–2000 ms) and joy / anger / sadness (0–1). Emotions and intonation also steer Style Caption instructions; undo/redo, input documents, signatures and CLI `synth` support them
   - **Audio preview playback**: play/stop rendered results, voice reference audio and design candidates via Windows WASAPI (16-bit stereo, MCI fallback)
   - **Local HTTP API / streaming**: start/stop from the GUI (Settings) or run `irodori-rust serve` (see below)
+  - **MCP server (agent control)**: built-in stdio Model Context Protocol server (`irodori-rust.exe --mcp`) exposing 25 tools for models, voices (clone/design/update/delete), scripts, synthesis, bundles, dictionary and settings
 
 ## Build
 
@@ -78,6 +79,9 @@ A prebuilt `irodori-rust.exe` is included at the repository root. Requirements t
 
 # Local HTTP API (127.0.0.1 only)
 .\irodori-rust.exe serve --port 9880
+
+# Built-in MCP server (stdio JSON-RPC for AI agents)
+.\irodori-rust.exe --mcp
 ```
 
 Models are stored under `models/`. If a model is missing, generation attempts to download it automatically with progress; downloading explicitly from the **Models** tab of the GUI is recommended.
@@ -144,6 +148,71 @@ With `"stream": true`, the text is split into phrases (`。！？!?；;`, newlin
 - At most 128 phrases. Combining `seconds` or `continuation_wav` with multiple phrases requires non-streaming (returns an error).
 - If synthesis of a later phrase fails, the stream ends early (first-phrase failures are returned as JSON errors).
 
+## MCP Server (Agent Control)
+
+### Overview
+
+`irodori-rust.exe` includes a built-in **Model Context Protocol (MCP)** server over stdio so AI agents can inspect and operate the app programmatically. It exposes 25 tools covering models, voices (clone, voice design, update, delete), scripts, speech synthesis (single lines and whole scripts), bundle export, the reading dictionary and settings. The server runs as a standalone process and shares the same workspace (`config/`, `voices/`, `projects/`, `models/`, `outputs/`) with the GUI.
+
+```text
+irodori-rust.exe --mcp
+```
+
+The server speaks newline-delimited JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`, `ping`) — one JSON object per line on stdin/stdout, no `Content-Length` framing. Every tool returns its result as JSON text in `result.content[0].text`; tool-level failures return `isError: true` with a message instead of crashing the server. Tool arguments are validated against the JSON Schema returned by `tools/list`.
+
+### Client configuration
+
+```json
+{
+  "mcpServers": {
+    "irodori-rust": {
+      "command": "<path-to-irodori-rust.exe>",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+Use the absolute path to `irodori-rust.exe` (or `irodori-rust.exe` when it is on `PATH`).
+
+### Usage
+
+1. Add the server to an MCP client using the configuration above (or spawn `irodori-rust.exe --mcp` directly and speak newline-delimited JSON-RPC over stdin/stdout).
+2. Send `initialize`, then `notifications/initialized`:
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"my-agent","version":"1.0"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+```
+
+3. Call a tool with `tools/call`:
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_status","arguments":{}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_voices","arguments":{}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"synthesize","arguments":{"text":"こんにちは。","model":"pdd-4","seed":42,"out":"outputs/hello.wav"}}}
+```
+
+4. Parse `result.content[0].text` as JSON. When `result.isError` is `true`, the text is an error message.
+
+### Available tools (25)
+
+- **Status**: `get_status`, `list_devices`, `unload_model`
+- **Models**: `list_models`, `download_model`, `delete_model`
+- **Voices**: `list_voices`, `register_voice`, `update_voice`, `replace_voice_audio`, `delete_voice`, `design_voice`
+- **Synthesis**: `synthesize`
+- **Scripts & bundles**: `list_scripts`, `get_script`, `create_script`, `update_script`, `delete_script`, `synthesize_script`, `export_bundle`
+- **Reading dictionary**: `list_dictionary`, `set_dictionary_entry`, `delete_dictionary_entry`
+- **Settings**: `get_settings`, `update_settings`
+
+Notes:
+
+- Paths may be relative to the workspace root or absolute. `synthesize` writes a 24-bit mono WAV and applies voice effects, speed (FFmpeg `atempo`), trailing silence, optional dictionary replacement and continuation in the same order as the GUI. A missing model is downloaded automatically.
+- `synthesize_script` renders cards sequentially like the GUI (dictionary, per-card voice/style/effects, continuation, auto-export with the configured filename pattern) and writes results/statuses back to the script JSON unless `save_results` is `false`.
+- `design_voice` saves candidate WAVs under `outputs/internal/<run_id>/`; register a chosen candidate with `register_voice`.
+- Destructive tools (`delete_model`, `delete_voice`, `delete_script`, `delete_dictionary_entry`, `unload_model`) carry `destructiveHint: true` in their annotations.
+
 ## Project layout
 
 ```text
@@ -154,6 +223,7 @@ Irodori-Rust-GUI/
 │   ├── app.rs       # egui UI (script, voices, models, dictionary, settings, history, bundles)
 │   ├── i18n.rs      # Six-language UI strings, language state and helpers
 │   ├── i18n/        # Translation tables (ui.rs, models.rs, backend.rs)
+│   ├── mcp.rs       # Built-in stdio MCP server for agent control (25 tools)
 │   ├── features.rs  # Undo/Redo state, input documents, signatures, bundle WAV/ZIP
 │   ├── server.rs    # Local HTTP API and phrase-level streaming
 │   ├── engine.rs    # speech.cpp engine and background jobs
@@ -176,12 +246,13 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 
 ## Verified (Windows 11 / RTX 5060 Ti 16GB / driver 621.47)
 
-- `cargo test`: **16 passed / 0 failed** — dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation, voice effects DSP (volume, intonation envelope, pause adjustment), six-language tables (placeholder parity) and language switching
+- `cargo test`: **21 passed / 0 failed** — dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation, voice effects DSP (volume, intonation envelope, pause adjustment), six-language tables (placeholder parity) and language switching, MCP protocol/tool-schema validation, workspace tools and voice lifecycle
 - Real synthesis (Vulkan1 / RTX 5060 Ti): standard v5 Q5_K (40 steps), reference-audio clone, continuation, PDD-4 Q8_0 (4 steps, Voice caption + Style caption)
 - Voice effects verification (PDD-4 Q8_0): processed output measured 5.68 s → 4.60 s, peak 0.999 → 0.701
 - HTTP API (`serve --port 9898`): all GET endpoints and validation errors; `/v1/irodori/synthesize` with reference audio (WAV 200); `/v1/audio/speech` (PDD-4, `voice_caption`, PCM 224,640 bytes = 1.56 s @ 48 kHz 24-bit); streaming WAV with 3 phrases (`X-TTS-Segments: 3`, chunked, RIFF/WAVE, `0xFFFFFFFF` sizes, 789,120 bytes PCM = 5.48 s, non-zero samples confirmed)
 - Preview playback: `play outputs\test_hello.wav` through WASAPI (16-bit stereo) confirmed
 - GUI (automated mouse navigation): Editor checked in all 6 languages; French tabs (Editor, Voices, Models, Dictionary, Credits, Settings) checked; live switch from Japanese to Simplified Chinese persisted to `config/settings.json`; not every control or synthesis path was exercised through the GUI
+- MCP server (`irodori-rust.exe --mcp`, stdio JSON-RPC): initialize/tools/list (25 tools); get_status/list_devices/list_models/list_voices; synthesize (PDD-4, 4.28 s WAV, 616,364 bytes); design_voice (one 7.04 s candidate); register_voice; create_script → synthesize_script (2 cards including continuation, 0 failed) → export_bundle (WAV, 685,484 bytes) → delete_script/delete_voice; test artifacts cleaned up
 
 ## Limitations
 
@@ -191,6 +262,7 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 - Results generated by older builds (no signature) are excluded from bundles; regenerate them
 - CLI help and CLI-only messages are Japanese only (the GUI supports 6 UI languages)
 - Chinese UI depends on Windows CJK fonts (Microsoft YaHei / Microsoft JhengHei); if they are unavailable, the app falls back to Zen Maru Gothic and some Chinese glyphs may not render
+- The built-in MCP server uses stdio transport only (newline-delimited JSON-RPC) and handles tool calls sequentially
 
 ## Credits & License
 
