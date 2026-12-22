@@ -1,0 +1,2032 @@
+//! egui desktop UI replicating the core workflows of Easy-Irodori-TTS v3.1.1:
+//! script cards, voice management (clone / design), model download, reading dictionary,
+//! settings and exports.
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+
+use crate::audio;
+use crate::features::{self, CardOutcome, InputState};
+use crate::server;
+use crate::engine::{
+    self, device_label, spawn_design, spawn_download, spawn_generate, Engine, GenerateCardJob,
+    JobMsg,
+};
+use crate::models::{self, ModelStatus};
+use crate::store::{
+    self, apply_dictionary_preserving_tags, estimate_seconds, plain_length, split_text, Card,
+    Dictionary, Project, Settings, Voice, MAX_PLAIN_CHARS, TARGET_SECONDS,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Editor,
+    Voices,
+    Models,
+    Dictionary,
+    Settings,
+    About,
+}
+
+pub struct App {
+    root: PathBuf,
+    engine: Arc<Mutex<Engine>>,
+    devices: Vec<crate::speech::Device>,
+    speech_version: String,
+    settings: Settings,
+    voices: Vec<Voice>,
+    dictionary: Dictionary,
+    project: Project,
+    project_json: String,
+    models: Vec<ModelStatus>,
+    models_error: Option<String>,
+    tab: Tab,
+    tx: Sender<JobMsg>,
+    rx: Receiver<JobMsg>,
+    cancel: Arc<AtomicBool>,
+    busy: Option<String>,
+    progress: f32,
+    progress_label: String,
+    status_message: String,
+    error_message: String,
+
+    // undo/redo
+    undo: Vec<InputState>,
+    redo: Vec<InputState>,
+    outcomes: HashMap<String, CardOutcome>,
+    last_input: InputState,
+    last_edit_at: Instant,
+
+    // avatars (path -> (mtime_ns, size, texture))
+    avatar_textures: HashMap<String, (u64, u64, egui::TextureHandle)>,
+
+    // local HTTP API server
+    server_cancel: Option<Arc<AtomicBool>>,
+    server_status: String,
+
+    // voice tab
+    selected_voice_id: String,
+    edit_voice_name: String,
+    edit_voice_model: String,
+    edit_voice_style: String,
+    new_voice_name: String,
+    new_voice_model: String,
+    new_voice_style: String,
+    new_voice_audio: String,
+    design_caption: String,
+    design_style: String,
+    design_candidates: i64,
+    design_paths: Vec<String>,
+
+    // dictionary tab
+    dict_word: String,
+    dict_reading: String,
+
+    // settings tab
+    settings_message: String,
+    settings_snapshot: String,
+}
+
+impl App {
+    pub fn new(root: PathBuf) -> Result<Self, String> {
+        store::ensure_workspace(&root)?;
+        let settings = Settings::load(&root);
+        let speech_dir = store::speech_dir(&root);
+        let engine = Engine::new(&speech_dir).map_err(|e| format!("speech.cpp を初期化できません: {e}"))?;
+        let devices = engine.devices.clone();
+        let speech_version = engine.library_version.clone();
+        let engine = Arc::new(Mutex::new(engine));
+        let voices = store::load_voices(&root);
+        let dictionary = store::load_dictionary(&root);
+        let mut project = store::load_project(&root, &settings.last_project).unwrap_or_else(Project::new);
+        project.normalize();
+        let (models_list, models_error) = models::all_statuses(&root);
+        let (tx, rx) = mpsc::channel();
+        let project_json = serde_json::to_string(&project).unwrap_or_default();
+        let settings_snapshot = serde_json::to_string(&settings).unwrap_or_default();
+        let default_model = models::DEFAULT_MODEL_ID.to_string();
+        let last_input = features::project_input_state(&project);
+        let mut app = Self {
+            root,
+            engine,
+            devices,
+            speech_version,
+            settings,
+            voices,
+            dictionary,
+            project,
+            project_json,
+            models: models_list,
+            models_error,
+            tab: Tab::Editor,
+            tx,
+            rx,
+            cancel: Arc::new(AtomicBool::new(false)),
+            busy: None,
+            progress: 0.0,
+            progress_label: String::new(),
+            status_message: String::new(),
+            error_message: String::new(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            outcomes: HashMap::new(),
+            last_input,
+            last_edit_at: Instant::now(),
+            avatar_textures: HashMap::new(),
+            server_cancel: None,
+            server_status: "API サーバー停止中".to_string(),
+            selected_voice_id: String::new(),
+            edit_voice_name: String::new(),
+            edit_voice_model: default_model.clone(),
+            edit_voice_style: String::new(),
+            new_voice_name: String::new(),
+            new_voice_model: default_model.clone(),
+            new_voice_style: String::new(),
+            new_voice_audio: String::new(),
+            design_caption: String::new(),
+            design_style: String::new(),
+            design_candidates: 1,
+            design_paths: Vec::new(),
+            dict_word: String::new(),
+            dict_reading: String::new(),
+            settings_message: String::new(),
+            settings_snapshot,
+        };
+        app.capture_outcomes();
+        if app.settings.http_api_enabled {
+            if let Err(e) = app.start_api_server() {
+                app.server_status = format!("API サーバー起動失敗: {e}");
+            }
+        }
+        Ok(app)
+    }
+
+    fn set_error(&mut self, message: impl Into<String>) {
+        self.error_message = message.into();
+    }
+
+    fn set_status(&mut self, message: impl Into<String>) {
+        self.status_message = message.into();
+    }
+
+    fn refresh_models(&mut self) {
+        let (list, err) = models::all_statuses(&self.root);
+        self.models = list;
+        self.models_error = err;
+    }
+
+    fn persist_settings(&mut self) {
+        if let Err(e) = self.settings.save(&self.root) {
+            self.set_error(e);
+        }
+        self.settings_snapshot = serde_json::to_string(&self.settings).unwrap_or_default();
+    }
+
+    fn autosave_project(&mut self) {
+        let current = serde_json::to_string(&self.project).unwrap_or_default();
+        if current != self.project_json {
+            self.project.revision = self.project.revision.wrapping_add(1);
+            if let Err(e) = store::save_project(&self.root, &self.project) {
+                self.set_error(e);
+            }
+            self.project_json = serde_json::to_string(&self.project).unwrap_or_default();
+            self.settings.last_project = self.project.id.clone();
+            self.persist_settings();
+        }
+    }
+
+    fn pump_messages(&mut self) {
+        while let Ok(msg) = self.rx.try_recv() {
+            match msg {
+                JobMsg::Progress { label, fraction } => {
+                    self.progress_label = label;
+                    if let Some(f) = fraction {
+                        self.progress = f;
+                    }
+                }
+                JobMsg::CardDone {
+                    card_id,
+                    result,
+                    status,
+                    error,
+                } => {
+                    if let Some(card) = self.project.cards.iter_mut().find(|c| c.id == card_id) {
+                        card.result = Some(result);
+                        card.status = status;
+                        card.error = error;
+                    }
+                }
+                JobMsg::CardError { card_id, error } => {
+                    if let Some(card) = self.project.cards.iter_mut().find(|c| c.id == card_id) {
+                        card.status = if error.contains("中止") {
+                            "停止".to_string()
+                        } else {
+                            "失敗".to_string()
+                        };
+                        card.error = error.clone();
+                    }
+                }
+                JobMsg::DesignDone { paths } => {
+                    self.design_paths = paths;
+                }
+                JobMsg::ModelProgress {
+                    model_id: _,
+                    downloaded,
+                    total,
+                } => {
+                    self.progress_label = format!("モデルをダウンロード中… {:.1} / {:.1} MB", downloaded as f64 / 1_048_576.0, total as f64 / 1_048_576.0);
+                    if total > 0 {
+                        self.progress = (downloaded as f32 / total as f32).clamp(0.0, 1.0);
+                    }
+                }
+                JobMsg::ModelDone { .. } => {
+                    self.refresh_models();
+                }
+                JobMsg::JobDone { message, error } => {
+                    self.busy = None;
+                    self.progress = 0.0;
+                    self.progress_label.clear();
+                    if !message.is_empty() {
+                        self.set_status(message);
+                    }
+                    if let Some(e) = error {
+                        self.set_error(e);
+                    }
+                }
+            }
+        }
+        self.capture_outcomes();
+    }
+
+    fn apply_theme(&self, ctx: &egui::Context) {
+        let dark = match self.settings.theme.as_str() {
+            "dark" => true,
+            "system" => matches!(ctx.system_theme(), Some(egui::Theme::Dark)),
+            _ => false,
+        };
+        ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
+    }
+
+    fn top_bar(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::top("top_bar").show(ui, |ui| {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.heading("Irodori-Rust");
+                ui.weak("v0.1.0");
+                ui.separator();
+                ui.label("実行機器:");
+                let mut device = self.settings.device.clone();
+                let current_label = match device.as_str() {
+                    "auto" => "自動（GPU優先）".to_string(),
+                    "gpu" => "GPU".to_string(),
+                    "cpu" => "CPU".to_string(),
+                    other => device_label(other, &self.devices),
+                };
+                egui::ComboBox::from_id_salt("top_device")
+                    .selected_text(current_label)
+                    .width(220.0)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut device, "auto".to_string(), "自動（GPU優先）");
+                        ui.selectable_value(&mut device, "gpu".to_string(), "GPU");
+                        ui.selectable_value(&mut device, "cpu".to_string(), "CPU");
+                        for d in &self.devices {
+                            let label = format!("{}（{}）", d.name, d.description);
+                            ui.selectable_value(&mut device, d.name.clone(), label);
+                        }
+                    });
+                if device != self.settings.device {
+                    self.settings.device = device;
+                    self.persist_settings();
+                }
+                ui.separator();
+                if let Some(busy) = &self.busy {
+                    ui.spinner();
+                    ui.label(busy.clone());
+                    if ui.button("停止").clicked() {
+                        self.cancel.store(true, Ordering::Relaxed);
+                    }
+                } else {
+                    ui.label("待機中");
+                }
+            });
+            if self.busy.is_some() {
+                ui.add(
+                    egui::ProgressBar::new(self.progress.clamp(0.0, 1.0))
+                        .show_percentage()
+                        .text(self.progress_label.clone()),
+                );
+            }
+            if !self.error_message.is_empty() {
+                ui.colored_label(egui::Color32::from_rgb(190, 40, 40), &self.error_message);
+            } else if !self.status_message.is_empty() {
+                ui.weak(&self.status_message);
+            }
+            ui.add_space(4.0);
+        });
+    }
+
+    fn nav_panel(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::left("nav")
+            .resizable(false)
+            .default_size(190.0)
+            .show(ui, |ui| {
+                ui.add_space(8.0);
+                for (tab, label) in [
+                    (Tab::Editor, "音声作成"),
+                    (Tab::Voices, "声の登録・管理"),
+                    (Tab::Models, "モデル"),
+                    (Tab::Dictionary, "読み辞書"),
+                    (Tab::Settings, "オプション設定"),
+                    (Tab::About, "クレジット"),
+                ] {
+                    let selected = self.tab == tab;
+                    if ui
+                        .add_sized([ui.available_width(), 34.0], egui::Button::new(label).selected(selected))
+                        .clicked()
+                    {
+                        self.tab = tab;
+                    }
+                }
+                ui.separator();
+                if ui.button("出力フォルダを開く").clicked() {
+                    let folder = self.settings.export_folder(&self.root);
+                    let _ = std::fs::create_dir_all(&folder);
+                    let _ = std::process::Command::new("explorer.exe").arg(&folder).spawn();
+                }
+                ui.separator();
+                ui.label(format!("話者: {} 件", self.voices.len()));
+                ui.label(format!("モデル: {} 種", self.models.len()));
+                if let Some(status) = self.error_message.lines().next() {
+                    ui.colored_label(egui::Color32::from_rgb(190, 40, 40), status);
+                }
+            });
+    }
+
+    // ------------------------------------------------------------------ editor tab
+
+    fn editor_tab(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label("台本名:");
+            ui.add(egui::TextEdit::singleline(&mut self.project.name).desired_width(260.0));
+            if ui.button("新規台本").clicked() {
+                if let Err(e) = store::save_project(&self.root, &self.project) {
+                    self.set_error(e);
+                }
+                let new_project = Project::new();
+                self.project = new_project;
+                self.settings.last_project = self.project.id.clone();
+                self.persist_settings();
+                self.reset_history();
+                self.set_status("新しい台本を作成しました。");
+            }
+            if ui.button("保存").clicked() {
+                if let Err(e) = store::save_project(&self.root, &self.project) {
+                    self.set_error(e);
+                } else {
+                    self.set_status("台本を保存しました。");
+                }
+            }
+            ui.separator();
+            if ui
+                .add_enabled(!self.undo.is_empty(), egui::Button::new("↶ 元に戻す"))
+                .clicked()
+            {
+                self.undo();
+            }
+            if ui
+                .add_enabled(!self.redo.is_empty(), egui::Button::new("↷ やり直し"))
+                .clicked()
+            {
+                self.redo();
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("入力データを保存…").clicked() {
+                self.save_input_data_dialog();
+            }
+            if ui
+                .add_enabled(self.busy.is_none(), egui::Button::new("入力データを読み込む…"))
+                .clicked()
+            {
+                self.load_input_data_dialog();
+            }
+            ui.separator();
+            if ui
+                .add_enabled(self.busy.is_none(), egui::Button::new("まとめWAV保存…"))
+                .clicked()
+            {
+                self.save_bundle_dialog(false);
+            }
+            if ui
+                .add_enabled(self.busy.is_none(), egui::Button::new("まとめZIP保存…"))
+                .clicked()
+            {
+                self.save_bundle_dialog(true);
+            }
+            ui.separator();
+            if ui.button("■ 再生停止").clicked() {
+                audio::stop_playback();
+                self.set_status("再生を停止しました。");
+            }
+        });
+        ui.separator();
+
+        // Card list
+        ui.horizontal_wrapped(|ui| {
+            ui.label("セリフ:");
+            let n = self.project.cards.len();
+            for idx in 0..n {
+                let selected = self.project.cards[idx].id == self.project.selected;
+                let preview = {
+                    let raw = &self.project.cards[idx].text;
+                    let mut s: String = raw.chars().take(18).collect();
+                    if raw.chars().count() > 18 {
+                        s.push('…');
+                    }
+                    if s.trim().is_empty() {
+                        "(空欄)".to_string()
+                    } else {
+                        s
+                    }
+                };
+                if ui
+                    .selectable_label(selected, format!("{}. {}", idx + 1, preview))
+                    .clicked()
+                {
+                    self.project.selected = self.project.cards[idx].id.clone();
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("＋ 追加").clicked() {
+                let mut c = Card::new();
+                if let Some(v) = self.voices.first() {
+                    c.voice_id = v.id.clone();
+                }
+                self.project.cards.push(c.clone());
+                self.project.selected = c.id;
+            }
+            let idx = self.project.selected_index();
+            if ui.add_enabled(idx > 0, egui::Button::new("↑ 上へ")).clicked() {
+                self.project.cards.swap(idx - 1, idx);
+            }
+            if ui.add_enabled(idx + 1 < self.project.cards.len(), egui::Button::new("↓ 下へ")).clicked() {
+                self.project.cards.swap(idx, idx + 1);
+            }
+            if ui.button("複製").clicked() {
+                let mut copy = self.project.cards[idx].clone();
+                copy.id = store::uid();
+                copy.result = None;
+                copy.status = "未生成".to_string();
+                copy.error.clear();
+                self.project.cards.insert(idx + 1, copy.clone());
+                self.project.selected = copy.id;
+            }
+            if ui
+                .add_enabled(self.project.cards.len() > 1, egui::Button::new("削除"))
+                .clicked()
+            {
+                self.project.cards.remove(idx);
+                self.project.selected = self.project.cards[idx.min(self.project.cards.len() - 1)].id.clone();
+            }
+            let can_split = !self.project.cards[idx].text.trim().is_empty();
+            if ui.add_enabled(can_split, egui::Button::new("長文を自動分割")).clicked() {
+                self.split_selected_card();
+            }
+        });
+        ui.separator();
+
+        // Selected card controls (edit a clone, then write back)
+        let idx = self.project.selected_index();
+        let mut card = self.project.cards[idx].clone();
+        let voices = self.voices.clone();
+        let dictionary = self.dictionary.clone();
+        let dict_enabled = self.project.dictionary_enabled;
+
+        let mut started_generation = false;
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.label("読み上げ文章（タグ可）:");
+                ui.add(
+                    egui::TextEdit::multiline(&mut card.text)
+                        .desired_rows(5)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("[calm, measured narration]こんにちは。"),
+                );
+                let applied = if dict_enabled {
+                    apply_dictionary_preserving_tags(&card.text, &dictionary)
+                } else {
+                    card.text.clone()
+                };
+                if applied.trim() != card.text.trim() && !card.text.trim().is_empty() {
+                    ui.small(format!("読み辞書適用後: {applied}"));
+                    let empty_dict = Dictionary::new();
+                    let est_dict = if dict_enabled { &dictionary } else { &empty_dict };
+                    let est = estimate_seconds(&card.text, est_dict, self.project.generation.duration_scale);
+                    ui.small(format!(
+                        "推定長: {est:.1} 秒 ／ タグ除外文字数: {} （目安 {:.0} 秒・{} 文字）",
+                        plain_length(&card.text),
+                        TARGET_SECONDS,
+                        MAX_PLAIN_CHARS
+                    ));
+                }
+
+                ui.horizontal(|ui| {
+                    ui.label("話者:");
+                    let current_name = voices
+                        .iter()
+                        .find(|v| v.id == card.voice_id)
+                        .map(|v| format!("{}（{}）", v.name, model_short(&v.model)))
+                        .unwrap_or_else(|| "（未選択）".to_string());
+                    egui::ComboBox::from_id_salt("card_voice")
+                        .selected_text(current_name)
+                        .width(300.0)
+                        .show_ui(ui, |ui| {
+                            if voices.is_empty() {
+                                ui.label("先に「声の登録・管理」で声を登録してください。");
+                            }
+                            for v in &voices {
+                                ui.selectable_value(
+                                    &mut card.voice_id,
+                                    v.id.clone(),
+                                    format!("{}（{}）", v.name, model_short(&v.model)),
+                                );
+                            }
+                        });
+                });
+                if card.voice_id.is_empty() && !card.missing_voice_name.is_empty() {
+                    ui.small(format!(
+                        "※ 未登録の話者「{}」です。話者を選び直してください。",
+                        card.missing_voice_name
+                    ));
+                }
+                ui.label("話し方（Style Caption・空なら話者の設定を使用）:");
+                ui.add(
+                    egui::TextEdit::multiline(&mut card.style_caption)
+                        .desired_rows(2)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("落ち着いたナレーション。一定のペースで、明瞭に語る。"),
+                );
+                ui.horizontal(|ui| {
+                    let can_cont = idx > 0;
+                    let resp = ui.add_enabled(can_cont, egui::Checkbox::new(&mut card.continuation, "前のセリフの続きとして生成"));
+                    if !can_cont && card.continuation {
+                        card.continuation = false;
+                    }
+                    let _ = resp;
+                    if card.continuation && idx > 0 {
+                        let prev_ready = self.project.cards[idx - 1]
+                            .result
+                            .as_ref()
+                            .map(|r| !r.raw_path.is_empty() && Path::new(&r.raw_path).is_file())
+                            .unwrap_or(false);
+                        if !prev_ready && self.busy.is_none() {
+                            ui.colored_label(egui::Color32::from_rgb(180, 110, 0), "（前のセリフを先に生成してください）");
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("話速:");
+                    ui.add(egui::Slider::new(&mut card.speed, 0.75..=1.5).step_by(0.01).text("倍（0.75〜1.50）"));
+                    ui.separator();
+                    ui.label("終了無音:");
+                    ui.add(egui::Slider::new(&mut card.silence, 0.0..=10.0).step_by(0.1).text("秒（0〜10）"));
+                });
+                if !card.status.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!("状態: {}", card.status));
+                        if let Some(r) = &card.result {
+                            ui.small(format!("seed={}", r.seed));
+                            ui.small(&r.path);
+                            if Path::new(&r.path).is_file() {
+                                let play_path = PathBuf::from(&r.path);
+                                if ui.button("▶ 再生").clicked() {
+                                    match audio::play_audio(&play_path) {
+                                        Ok(()) => self.set_status("音声を再生中…（■ 再生停止で停止）"),
+                                        Err(e) => self.set_error(e),
+                                    }
+                                }
+                            }
+                            if let Some(exp) = &r.exported {
+                                ui.small(format!("書き出し: {exp}"));
+                            }
+                        }
+                    });
+                }
+                if !card.error.is_empty() {
+                    ui.colored_label(egui::Color32::from_rgb(190, 40, 40), &card.error);
+                }
+                ui.add_space(6.0);
+
+                // Generation settings
+                egui::CollapsingHeader::new("生成設定（全カード共通）").show(ui, |ui| {
+                    let g = &mut self.project.generation;
+                    ui.horizontal(|ui| {
+                        ui.label("duration_scale:");
+                        ui.add(egui::DragValue::new(&mut g.duration_scale).range(0.5..=1.5).speed(0.01));
+                        ui.separator();
+                        optional_i64(ui, "計算回数 steps", &mut g.steps, 1, 120, 40);
+                        ui.separator();
+                        optional_i64(ui, "シード seed", &mut g.seed, 0, store::MAX_SEED, 0);
+                        ui.separator();
+                        optional_f64(ui, "長さ秒 seconds", &mut g.seconds, 0.5, 60.0, 10.0);
+                    });
+                    ui.collapsing("CFG（標準 v5 のみ有効・MF/PDD では無視）", |ui| {
+                        egui::Grid::new("cfg_grid").num_columns(4).show(ui, |ui| {
+                            ui.label("cfg_scale_text"); ui.add(egui::DragValue::new(&mut g.cfg_scale_text).range(0.0..=10.0).speed(0.05));
+                            ui.label("cfg_scale_speaker"); ui.add(egui::DragValue::new(&mut g.cfg_scale_speaker).range(0.0..=10.0).speed(0.05)); ui.end_row();
+                            ui.label("cfg_scale_voice"); ui.add(egui::DragValue::new(&mut g.cfg_scale_voice).range(0.0..=10.0).speed(0.05));
+                            ui.label("cfg_scale_style"); ui.add(egui::DragValue::new(&mut g.cfg_scale_style).range(0.0..=10.0).speed(0.05)); ui.end_row();
+                            ui.label("cfg_scale_tag"); ui.add(egui::DragValue::new(&mut g.cfg_scale_tag).range(0.0..=10.0).speed(0.05));
+                            ui.label("cfg_guidance_mode");
+                            egui::ComboBox::from_id_salt("cfg_mode")
+                                .selected_text(g.cfg_guidance_mode.clone())
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut g.cfg_guidance_mode, "independent".to_string(), "independent");
+                                    ui.selectable_value(&mut g.cfg_guidance_mode, "alternating".to_string(), "alternating");
+                                });
+                            ui.end_row();
+                            ui.label("cfg_min_t"); ui.add(egui::DragValue::new(&mut g.cfg_min_t).range(0.0..=1.0).speed(0.01));
+                            ui.label("cfg_max_t"); ui.add(egui::DragValue::new(&mut g.cfg_max_t).range(0.0..=1.0).speed(0.01)); ui.end_row();
+                            ui.label("cfg_min_t_voice"); ui.add(egui::DragValue::new(&mut g.cfg_min_t_voice).range(0.0..=1.0).speed(0.01));
+                            ui.label("cfg_min_t_style"); ui.add(egui::DragValue::new(&mut g.cfg_min_t_style).range(0.0..=1.0).speed(0.01)); ui.end_row();
+                            ui.label("cfg_min_t_tag"); ui.add(egui::DragValue::new(&mut g.cfg_min_t_tag).range(0.0..=1.0).speed(0.01));
+                            ui.label("sway_coeff"); ui.add(egui::DragValue::new(&mut g.sway_coeff).range(-1.0..=1.5).speed(0.05)); ui.end_row();
+                        });
+                        ui.horizontal(|ui| {
+                            optional_f64(ui, "speaker_kv_scale", &mut g.speaker_kv_scale, 0.01, 10.0, 1.0);
+                            optional_f64(ui, "truncation_factor", &mut g.truncation_factor, 0.01, 10.0, 0.9);
+                        });
+                        ui.horizontal(|ui| {
+                            optional_f64(ui, "rescale_k", &mut g.rescale_k, 0.01, 100.0, 1.0);
+                            optional_f64(ui, "rescale_sigma", &mut g.rescale_sigma, 0.01, 100.0, 1.0);
+                        });
+                    });
+                });
+                ui.add_space(6.0);
+
+                let busy = self.busy.is_some();
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(!busy && !card.text.trim().is_empty(), egui::Button::new("このセリフを生成").min_size(egui::vec2(180.0, 34.0)))
+                        .clicked()
+                    {
+                        self.project.cards[idx] = card.clone();
+                        self.start_generate(false);
+                        started_generation = true;
+                    }
+                    if ui
+                        .add_enabled(!busy, egui::Button::new("すべて生成").min_size(egui::vec2(150.0, 34.0)))
+                        .clicked()
+                    {
+                        self.project.cards[idx] = card.clone();
+                        self.start_generate(true);
+                        started_generation = true;
+                    }
+                });
+                if self.busy.is_some() {
+                    ui.small("生成中です。完了するか「停止」を押してください。");
+                }
+            });
+
+        if !started_generation {
+            self.project.cards[idx] = card;
+        }
+    }
+
+    fn split_selected_card(&mut self) {
+        let idx = self.project.selected_index();
+        let card = self.project.cards[idx].clone();
+        let dict = if self.project.dictionary_enabled {
+            self.dictionary.clone()
+        } else {
+            Dictionary::new()
+        };
+        let scale = self.project.generation.duration_scale;
+        match split_text(&card.text, &dict, scale, TARGET_SECONDS) {
+            Ok(parts) if parts.len() > 1 => {
+                let mut new_cards = Vec::new();
+                for (i, part) in parts.iter().enumerate() {
+                    let mut c = Card::new();
+                    c.text = part.clone();
+                    c.voice_id = card.voice_id.clone();
+                    c.style_caption = card.style_caption.clone();
+                    c.speed = card.speed;
+                    c.silence = card.silence;
+                    c.continuation = if i == 0 { card.continuation } else { false };
+                    new_cards.push(c);
+                }
+                let first_id = new_cards[0].id.clone();
+                self.project.cards.splice(idx..=idx, new_cards);
+                self.project.selected = first_id;
+                self.set_status(format!("{} 枚のセリフに分割しました。", parts.len()));
+            }
+            Ok(_) => self.set_status("分割は不要です（1枚に収まっています）。".to_string()),
+            Err(e) => self.set_error(e),
+        }
+    }
+
+    fn start_generate(&mut self, all: bool) {
+        if self.busy.is_some() {
+            return;
+        }
+        self.error_message.clear();
+        self.status_message.clear();
+        let mut generation = self.project.generation.clone();
+        if let Err(e) = generation.validate() {
+            self.set_error(e);
+            return;
+        }
+        let dict = if self.project.dictionary_enabled {
+            self.dictionary.clone()
+        } else {
+            Dictionary::new()
+        };
+        let selected_id = self.project.selected.clone();
+        let indices: Vec<usize> = if all {
+            (0..self.project.cards.len())
+                .filter(|i| !self.project.cards[*i].text.trim().is_empty())
+                .collect()
+        } else {
+            self.project
+                .cards
+                .iter()
+                .position(|c| c.id == selected_id && !c.text.trim().is_empty())
+                .map(|i| vec![i])
+                .unwrap_or_default()
+        };
+        if indices.is_empty() {
+            self.set_error("生成対象の文章がありません。");
+            return;
+        }
+        let selected_set: std::collections::HashSet<usize> = indices.iter().copied().collect();
+        let mut requests = Vec::new();
+        for &idx in &indices {
+            let card = &self.project.cards[idx];
+            let ordinal = idx + 1;
+            let voice = match self.voices.iter().find(|v| v.id == card.voice_id) {
+                Some(v) => v.clone(),
+                None => {
+                    self.set_error(format!("{ordinal}番のカードの話者を選んでください。"));
+                    return;
+                }
+            };
+            let spec = match models::find_model(&voice.model) {
+                Some(s) => s,
+                None => {
+                    self.set_error(format!("{ordinal}番のカードの話者モデルが未対応です。話者を選び直してください。"));
+                    return;
+                }
+            };
+            let fetched = self
+                .models
+                .iter()
+                .find(|m| m.spec.id == spec.id)
+                .map(|m| m.fetched)
+                .unwrap_or(false);
+            if !fetched {
+                self.set_error(format!(
+                    "モデル「{}」が未ダウンロードです。モデルタブからダウンロードしてください。",
+                    spec.name
+                ));
+                return;
+            }
+            let audio_path = self.root.join(&voice.audio);
+            if !audio_path.is_file() {
+                self.set_error(format!("{ordinal}番の話者「{}」のお手本音声が見つかりません。", voice.name));
+                return;
+            }
+            let condition_text = apply_dictionary_preserving_tags(&card.text, &dict);
+            let mut prev_card_id = None;
+            let mut prev_raw = None;
+            let mut prev_text = None;
+            if card.continuation {
+                if idx == 0 {
+                    self.set_error("1番のカードでは続き生成をオンにできません。".to_string());
+                    return;
+                }
+                let prev = &self.project.cards[idx - 1];
+                prev_card_id = Some(prev.id.clone());
+                prev_text = Some(apply_dictionary_preserving_tags(&prev.text, &dict));
+                if let Some(res) = &prev.result {
+                    if !res.raw_path.is_empty() && Path::new(&res.raw_path).is_file() {
+                        prev_raw = Some(PathBuf::from(&res.raw_path));
+                    } else if !res.path.is_empty() && Path::new(&res.path).is_file() {
+                        prev_raw = Some(PathBuf::from(&res.path));
+                    }
+                }
+                let prev_in_job = selected_set.contains(&(idx - 1));
+                if prev_raw.is_none() && !prev_in_job {
+                    self.set_error(format!(
+                        "{ordinal}番のカードを続き生成するには、先に前のセリフ（{}番）の音声を生成してください。",
+                        idx
+                    ));
+                    return;
+                }
+            }
+            let style_caption = if card.style_caption.trim().is_empty() {
+                voice.style().to_string()
+            } else {
+                card.style_caption.clone()
+            };
+            requests.push(GenerateCardJob {
+                card_id: card.id.clone(),
+                ordinal,
+                card_text: card.text.clone(),
+                condition_text,
+                voice_name: voice.name.clone(),
+                voice_model: voice.model.clone(),
+                voice_audio: audio_path,
+                style_caption,
+                continuation: card.continuation,
+                prev_card_id,
+                prev_raw,
+                prev_text,
+                speed: card.speed,
+                silence: card.silence,
+                generation: generation.clone(),
+                codec_decoder: self.settings.codec_decoder.clone(),
+                max_seconds: spec.max_seconds,
+                signature: crate::features::card_signature(
+                    &self.project,
+                    idx,
+                    card,
+                    &self.voices,
+                    &dict,
+                ),
+            });
+            if let Some(c) = self.project.cards.get_mut(idx) {
+                c.status = "待機中".to_string();
+                c.error.clear();
+            }
+        }
+        self.busy = Some("音声生成中…".to_string());
+        self.progress = 0.0;
+        self.progress_label = "準備中…".to_string();
+        self.cancel.store(false, Ordering::Relaxed);
+        let _ = store::save_project(&self.root, &self.project);
+        spawn_generate(
+            self.engine.clone(),
+            self.root.clone(),
+            requests,
+            self.settings.clone(),
+            self.tx.clone(),
+            self.cancel.clone(),
+        );
+    }
+
+    // ------------------------------------------------------------------ voices tab
+
+    fn voices_tab(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ui.heading("登録済みの声");
+            if self.voices.is_empty() {
+                ui.label("まだ声が登録されていません。下の「新しい声を登録する」から追加してください。");
+            }
+            let voices_snapshot = self.voices.clone();
+            let mut delete_id: Option<String> = None;
+            let mut select_id: Option<String> = None;
+            for v in &voices_snapshot {
+                let selected = v.id == self.selected_voice_id;
+                ui.horizontal(|ui| {
+                    if let Some(tex) = self.avatar_texture(ui.ctx(), &v.avatar) {
+                        ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                            tex.id(),
+                            egui::vec2(28.0, 28.0),
+                        )));
+                    }
+                    let label = format!("{} 【{}】", v.name, model_short(&v.model));
+                    if ui.selectable_label(selected, label).clicked() {
+                        select_id = Some(v.id.clone());
+                    }
+                    ui.small(v.style());
+                    if ui.button("▶ 試聴").clicked() {
+                        let p = self.root.join(&v.audio);
+                        match audio::play_audio(&p) {
+                            Ok(()) => self.set_status(format!("試聴再生中: {}", v.name)),
+                            Err(e) => self.set_error(e),
+                        }
+                    }
+                    if ui.button("削除").clicked() {
+                        delete_id = Some(v.id.clone());
+                    }
+                });
+            }
+            if let Some(id) = select_id {
+                self.selected_voice_id = id.clone();
+                if let Some(v) = self.voices.iter().find(|v| v.id == id) {
+                    self.edit_voice_name = v.name.clone();
+                    self.edit_voice_model = v.model.clone();
+                    self.edit_voice_style = v.style().to_string();
+                }
+            }
+            if let Some(id) = delete_id {
+                if let Err(e) = self.delete_voice(&id) {
+                    self.set_error(e);
+                } else {
+                    self.set_status("登録を削除しました。");
+                    if self.selected_voice_id == id {
+                        self.selected_voice_id.clear();
+                    }
+                }
+            }
+            if !self.selected_voice_id.is_empty() && self.voices.iter().any(|v| v.id == self.selected_voice_id) {
+                ui.separator();
+                ui.strong("選択中の声を編集");
+                egui::Grid::new("voice_edit").num_columns(2).show(ui, |ui| {
+                    ui.label("名前");
+                    ui.add(egui::TextEdit::singleline(&mut self.edit_voice_name).desired_width(360.0));
+                    ui.end_row();
+                    ui.label("モデル");
+                    model_combo(ui, "edit_voice_model", &mut self.edit_voice_model);
+                    ui.end_row();
+                    ui.label("話し方（Style Caption）");
+                    ui.add(egui::TextEdit::multiline(&mut self.edit_voice_style).desired_rows(2).desired_width(420.0));
+                    ui.end_row();
+                });
+                let avatar_rel = self
+                    .voices
+                    .iter()
+                    .find(|v| v.id == self.selected_voice_id)
+                    .map(|v| v.avatar.clone())
+                    .unwrap_or_default();
+                ui.horizontal(|ui| {
+                    if !avatar_rel.is_empty() {
+                        if let Some(tex) = self.avatar_texture(ui.ctx(), &avatar_rel) {
+                            ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                                tex.id(),
+                                egui::vec2(64.0, 64.0),
+                            )));
+                        }
+                    }
+                    if ui.button("アイコンを選ぶ…").clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("画像", &["png", "jpg", "jpeg", "webp"])
+                            .pick_file()
+                        {
+                            match self.set_voice_avatar_from_path(&path) {
+                                Ok(()) => self.set_status("アイコン画像を設定しました。"),
+                                Err(e) => self.set_error(e),
+                            }
+                        }
+                    }
+                    if ui
+                        .add_enabled(!avatar_rel.is_empty(), egui::Button::new("アイコンを削除"))
+                        .clicked()
+                    {
+                        match self.delete_voice_avatar() {
+                            Ok(()) => self.set_status("アイコン画像を削除しました。"),
+                            Err(e) => self.set_error(e),
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if ui.button("変更を保存").clicked() {
+                        match self.save_edited_voice() {
+                            Ok(()) => self.set_status("話者の設定を更新しました。"),
+                            Err(e) => self.set_error(e),
+                        }
+                    }
+                    if ui.button("別の音声で置き換え").clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("音声", &["wav", "mp3", "flac", "ogg", "m4a", "aac"])
+                            .pick_file()
+                        {
+                            match self.replace_voice_audio(&path) {
+                                Ok(()) => self.set_status("参照音声を置き換えました。"),
+                                Err(e) => self.set_error(e),
+                            }
+                        }
+                    }
+                });
+                ui.separator();
+            }
+
+            ui.heading("＋ 新しい声を登録する");
+            egui::Grid::new("voice_new").num_columns(2).show(ui, |ui| {
+                ui.label("名前");
+                ui.add(egui::TextEdit::singleline(&mut self.new_voice_name).desired_width(360.0).hint_text("例: 落ち着いた男性"));
+                ui.end_row();
+                ui.label("モデル");
+                model_combo(ui, "new_voice_model", &mut self.new_voice_model);
+                ui.end_row();
+                ui.label("話し方（Style Caption・任意）");
+                ui.add(egui::TextEdit::multiline(&mut self.new_voice_style).desired_rows(2).desired_width(420.0));
+                ui.end_row();
+            });
+            ui.add_space(4.0);
+            ui.collapsing("手元の音声からクローン登録（1〜120秒）", |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("音声ファイル:");
+                    ui.add(egui::TextEdit::singleline(&mut self.new_voice_audio).desired_width(420.0));
+                    if ui.button("選ぶ…").clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("音声", &["wav", "mp3", "flac", "ogg", "m4a", "aac"])
+                            .pick_file()
+                        {
+                            self.new_voice_audio = path.to_string_lossy().into_owned();
+                        }
+                    }
+                });
+                if ui
+                    .add_enabled(self.busy.is_none(), egui::Button::new("この音声で登録"))
+                    .clicked()
+                {
+                    match self.register_new_voice_from_path() {
+                        Ok(()) => {
+                            self.new_voice_audio.clear();
+                            self.set_status("話者を登録しました。");
+                        }
+                        Err(e) => self.set_error(e),
+                    }
+                }
+            });
+            ui.collapsing("言葉から声を作る（ボイスデザイン）", |ui| {
+                ui.label("声の説明（Voice Caption）:");
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.design_caption)
+                        .desired_rows(2)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("落ち着いた低めの声の男性"),
+                );
+                ui.horizontal(|ui| {
+                    ui.label("話し方（Style Caption・任意）:");
+                    ui.add(egui::TextEdit::singleline(&mut self.design_style).desired_width(420.0));
+                });
+                ui.horizontal(|ui| {
+                    ui.label("候補数:");
+                    ui.add(egui::DragValue::new(&mut self.design_candidates).range(1..=8));
+                    let spec = models::find_model(&self.new_voice_model);
+                    let supports = spec.map(|s| s.supports_voice_design).unwrap_or(false);
+                    if ui
+                        .add_enabled(
+                            self.busy.is_none() && supports && !self.design_caption.trim().is_empty(),
+                            egui::Button::new("候補を生成"),
+                        )
+                        .clicked()
+                    {
+                        self.start_design();
+                    }
+                    if !supports {
+                        ui.colored_label(egui::Color32::from_rgb(180, 110, 0), "このモデルは言葉からの声作成に非対応です（v5-MF）");
+                    }
+                });
+                if !self.design_paths.is_empty() {
+                    ui.separator();
+                    ui.strong("生成された候補（気に入ったものを選んで登録）:");
+                    let paths = self.design_paths.clone();
+                    for (i, path) in paths.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.label(format!("候補 {}: {}", i + 1, path));
+                            if ui.button("▶ 再生").clicked() {
+                                match audio::play_audio(Path::new(path)) {
+                                    Ok(()) => self.set_status(format!("候補 {} を再生中…", i + 1)),
+                                    Err(e) => self.set_error(e),
+                                }
+                            }
+                            if ui.button("この候補を声として登録").clicked() {
+                                match self.register_new_voice_from_path_str(Path::new(path)) {
+                                    Ok(()) => {
+                                        self.design_paths.clear();
+                                        self.set_status("候補を話者として登録しました。");
+                                    }
+                                    Err(e) => self.set_error(e),
+                                }
+                            }
+                        });
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            ui.small("※ お手本音声と「声の説明（Voice Caption）」は同時に指定できません。登録した声は「音声作成」の話者一覧に表示されます。");
+        });
+    }
+
+    fn delete_voice(&mut self, id: &str) -> Result<(), String> {
+        self.voices.retain(|v| v.id != id);
+        store::save_voices(&self.root, &self.voices)
+    }
+
+    fn save_edited_voice(&mut self) -> Result<(), String> {
+        let name = self.edit_voice_name.trim().to_string();
+        if name.is_empty() || name.chars().count() > 80 {
+            return Err("話者名を1～80文字で入力してください。".to_string());
+        }
+        if models::find_model(&self.edit_voice_model).is_none() {
+            return Err("モデルを選んでください。".to_string());
+        }
+        let style: String = self.edit_voice_style.trim().chars().take(2000).collect();
+        let Some(v) = self.voices.iter_mut().find(|v| v.id == self.selected_voice_id) else {
+            return Err("編集対象の話者が見つかりません。".to_string());
+        };
+        let changed_model_or_style = v.model != self.edit_voice_model || v.style() != style;
+        v.name = name;
+        v.model = self.edit_voice_model.clone();
+        v.style_caption = style.clone();
+        v.caption = style;
+        v.revision = v.revision.wrapping_add(1);
+        if changed_model_or_style {
+            v.sound_revision = v.revision;
+        }
+        store::save_voices(&self.root, &self.voices)
+    }
+
+    fn replace_voice_audio(&mut self, path: &Path) -> Result<(), String> {
+        let id = self.selected_voice_id.clone();
+        if !self.voices.iter().any(|v| v.id == id) {
+            return Err("編集対象の話者が見つかりません。".to_string());
+        }
+        let target = self.root.join("voices").join(&id).join(format!("{}.wav", &store::uid()[..12]));
+        audio::normalize_to_wav(&self.root, path, &target)?;
+        let dur = audio::wav_duration_seconds(&target)?;
+        if !(1.0..=120.0).contains(&dur) {
+            let _ = std::fs::remove_file(&target);
+            return Err("参照音声は 1～120 秒にしてください。".to_string());
+        }
+        let rel = target
+            .strip_prefix(&self.root)
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|_| target.to_string_lossy().into_owned());
+        if let Some(v) = self.voices.iter_mut().find(|v| v.id == id) {
+            v.audio = rel;
+            v.revision = v.revision.wrapping_add(1);
+            v.sound_revision = v.revision;
+        }
+        store::save_voices(&self.root, &self.voices)
+    }
+
+    fn register_new_voice_from_path(&mut self) -> Result<(), String> {
+        let path = PathBuf::from(self.new_voice_audio.trim());
+        if self.new_voice_audio.trim().is_empty() {
+            return Err("音声ファイルを選んでください。".to_string());
+        }
+        self.register_new_voice_from_path_str(&path)
+    }
+
+    fn register_new_voice_from_path_str(&mut self, path: &Path) -> Result<(), String> {
+        let style = self.new_voice_style.trim().to_string();
+        let voice = engine::register_voice_from_audio(
+            &self.root,
+            &mut self.voices,
+            &self.new_voice_name,
+            &self.new_voice_model,
+            &style,
+            path,
+        )?;
+        self.selected_voice_id = voice.id.clone();
+        self.new_voice_name.clear();
+        self.new_voice_style.clear();
+        Ok(())
+    }
+
+    fn start_design(&mut self) {
+        if self.busy.is_some() {
+            return;
+        }
+        self.error_message.clear();
+        let mut generation = self.project.generation.clone();
+        if let Err(e) = generation.validate() {
+            self.set_error(e);
+            return;
+        }
+        let spec = match models::find_model(&self.new_voice_model) {
+            Some(s) => s,
+            None => {
+                self.set_error("使用するモデルを選んでください。");
+                return;
+            }
+        };
+        let fetched = self.models.iter().find(|m| m.spec.id == spec.id).map(|m| m.fetched).unwrap_or(false);
+        if !fetched {
+            self.set_error(format!("モデル「{}」が未ダウンロードです。モデルタブからダウンロードしてください。", spec.name));
+            return;
+        }
+        if self.design_caption.trim().is_empty() {
+            self.set_error("声の説明（Voice Caption）を入力してください。");
+            return;
+        }
+        if self.new_voice_name.trim().is_empty() {
+            self.set_error("先に登録する話者名を入力してください。");
+            return;
+        }
+        self.design_paths.clear();
+        self.busy = Some("声の候補を生成中…".to_string());
+        self.progress = 0.0;
+        self.progress_label = "準備中…".to_string();
+        self.cancel.store(false, Ordering::Relaxed);
+        spawn_design(
+            self.engine.clone(),
+            self.root.clone(),
+            self.new_voice_model.clone(),
+            self.design_caption.clone(),
+            self.design_style.clone(),
+            self.design_candidates.clamp(1, 8) as usize,
+            self.settings.clone(),
+            generation,
+            self.tx.clone(),
+            self.cancel.clone(),
+        );
+    }
+
+    // ------------------------------------------------------------------ models tab
+
+    fn models_tab(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.heading("モデル（Irodori-TTS v5 系 5種・すべて MIT）");
+            if ui.button("更新").clicked() {
+                self.refresh_models();
+            }
+        });
+        if let Some(err) = &self.models_error {
+            ui.colored_label(egui::Color32::from_rgb(190, 40, 40), format!("モデルカタログの取得に失敗しました: {err}"));
+        }
+        ui.separator();
+        let statuses = self.models.clone();
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            for status in &statuses {
+                let spec = status.spec;
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.strong(spec.name);
+                        ui.label(format!("[{} / {}]", spec.quant, spec.size_label));
+                        ui.label(format!("既定 {} steps", spec.steps));
+                    });
+                    ui.small(spec.group_label);
+                    ui.label(spec.description);
+                    if spec.supports_cfg {
+                        ui.small("CFG 対応");
+                    } else {
+                        ui.small("guidance 蒸留済み（CFG 設定は無視されます）");
+                    }
+                    ui.horizontal(|ui| {
+                        if status.fetched {
+                            ui.colored_label(egui::Color32::from_rgb(20, 130, 60), "ダウンロード済み");
+                            ui.small(status.path.display().to_string());
+                            if ui
+                                .add_enabled(self.busy.is_none(), egui::Button::new("削除"))
+                                .clicked()
+                            {
+                                match models::remove_model(&self.root, spec) {
+                                    Ok(_) => {
+                                        self.refresh_models();
+                                        self.set_status(format!("「{}」を削除しました。", spec.name));
+                                    }
+                                    Err(e) => self.set_error(e),
+                                }
+                            }
+                        } else {
+                            if status.partial_bytes > 0 {
+                                ui.label(format!(
+                                    "途中: {:.1} MB / {:.1} MB",
+                                    status.partial_bytes as f64 / 1_048_576.0,
+                                    status.size_bytes as f64 / 1_048_576.0
+                                ));
+                            } else if status.size_bytes > 0 {
+                                ui.label(format!("未取得（{:.1} MB）", status.size_bytes as f64 / 1_048_576.0));
+                            } else {
+                                ui.label("未取得");
+                            }
+                            if ui
+                                .add_enabled(
+                                    self.busy.is_none(),
+                                    egui::Button::new("ダウンロード"),
+                                )
+                                .clicked()
+                            {
+                                if self.busy.is_some() {
+                                    self.set_error("現在の処理が終わるか中止してから実行してください。");
+                                } else {
+                                    self.busy = Some(format!("「{}」をダウンロード中…", spec.name));
+                                    self.progress = 0.0;
+                                    self.progress_label = "ダウンロードを準備中…".to_string();
+                                    self.cancel.store(false, Ordering::Relaxed);
+                                    spawn_download(
+                                        self.root.clone(),
+                                        spec.id.to_string(),
+                                        self.tx.clone(),
+                                        self.cancel.clone(),
+                                    );
+                                }
+                            }
+                            if let Some(err) = &status.error {
+                                ui.colored_label(egui::Color32::from_rgb(190, 40, 40), err);
+                            }
+                        }
+                    });
+                });
+                ui.add_space(4.0);
+            }
+        });
+    }
+
+    // -------------------------------------------------------------- dictionary tab
+
+    fn dictionary_tab(&mut self, ui: &mut egui::Ui) {
+        ui.heading("読み辞書");
+        ui.label("表記 → 読み方の置換。タグ（[...] と <soft>…</soft> の中身）は保護されます。元の文章は変更しません。");
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label("表記:");
+            ui.add(egui::TextEdit::singleline(&mut self.dict_word).desired_width(160.0));
+            ui.label("読み方:");
+            ui.add(egui::TextEdit::singleline(&mut self.dict_reading).desired_width(200.0));
+            if ui.button("登録 / 更新").clicked() {
+                let word = self.dict_word.trim().to_string();
+                let reading = self.dict_reading.trim().to_string();
+                if word.is_empty() || reading.is_empty() {
+                    self.set_error("「表記」と「読み方」の両方を入力してください。");
+                } else if word.chars().count() > 100 || reading.chars().count() > 200 || word.contains('\n') || reading.contains('\n') {
+                    self.set_error("1行で入力してください。表記は100文字、読み方は200文字までです。");
+                } else {
+                    let updated = self.dictionary.contains_key(&word);
+                    self.dictionary.insert(word, reading);
+                    match store::save_dictionary(&self.root, &self.dictionary) {
+                        Ok(()) => {
+                            self.dict_word.clear();
+                            self.dict_reading.clear();
+                            self.set_status(if updated { "読み方を更新しました。" } else { "読み方を登録しました。" });
+                        }
+                        Err(e) => self.set_error(e),
+                    }
+                }
+            }
+        });
+        ui.separator();
+        let entries: Vec<(String, String)> = self.dictionary.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut remove_key: Option<String> = None;
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            if entries.is_empty() {
+                ui.label("登録はありません。");
+            }
+            egui::Grid::new("dict_grid").num_columns(3).striped(true).show(ui, |ui| {
+                for (word, reading) in &entries {
+                    ui.label(word);
+                    ui.label(reading);
+                    if ui.button("削除").clicked() {
+                        remove_key = Some(word.clone());
+                    }
+                    ui.end_row();
+                }
+            });
+        });
+        if let Some(key) = remove_key {
+            if self.dictionary.remove(&key).is_some() {
+                match store::save_dictionary(&self.root, &self.dictionary) {
+                    Ok(()) => self.set_status("選んだ登録を削除しました。"),
+                    Err(e) => self.set_error(e),
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- settings tab
+
+    fn settings_tab(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ui.heading("オプション設定");
+            ui.separator();
+            egui::Grid::new("settings_grid").num_columns(2).show(ui, |ui| {
+                ui.label("実行機器");
+                ui.horizontal(|ui| {
+                    let mut device = self.settings.device.clone();
+                    let current = match device.as_str() {
+                        "auto" => "自動（GPU優先）".to_string(),
+                        "gpu" => "GPU".to_string(),
+                        "cpu" => "CPU".to_string(),
+                        other => device_label(other, &self.devices),
+                    };
+                    egui::ComboBox::from_id_salt("settings_device")
+                        .selected_text(current)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut device, "auto".to_string(), "自動（GPU優先）");
+                            ui.selectable_value(&mut device, "gpu".to_string(), "GPU");
+                            ui.selectable_value(&mut device, "cpu".to_string(), "CPU");
+                            for d in &self.devices {
+                                ui.selectable_value(&mut device, d.name.clone(), format!("{}（{}）", d.name, d.description));
+                            }
+                        });
+                    if device != self.settings.device {
+                        self.settings.device = device;
+                    }
+                });
+                ui.end_row();
+
+                ui.label("軽量デコーダ（PDD向け）");
+                egui::ComboBox::from_id_salt("codec_decoder")
+                    .selected_text(match self.settings.codec_decoder.as_str() {
+                        "w768-48k" => "高速（バランス）",
+                        "w384-48k" => "最速（超軽量）",
+                        _ => "標準（原版デコーダ）",
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.settings.codec_decoder, "original".to_string(), "標準（原版デコーダ）");
+                        ui.selectable_value(&mut self.settings.codec_decoder, "w768-48k".to_string(), "高速（バランス）");
+                        ui.selectable_value(&mut self.settings.codec_decoder, "w384-48k".to_string(), "最速（超軽量）");
+                    });
+                ui.end_row();
+
+                ui.label("画面の配色");
+                egui::ComboBox::from_id_salt("theme")
+                    .selected_text(self.settings.theme.clone())
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.settings.theme, "light".to_string(), "light");
+                        ui.selectable_value(&mut self.settings.theme, "dark".to_string(), "dark");
+                        ui.selectable_value(&mut self.settings.theme, "system".to_string(), "system");
+                    });
+                ui.end_row();
+
+                ui.label("自動書き出し");
+                ui.checkbox(&mut self.settings.auto_export, "生成後に outputs/exports へ自動保存する");
+                ui.end_row();
+
+                ui.label("保存先");
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.settings.custom_output, "カスタム保存先");
+                    if ui.button("フォルダを選ぶ…").clicked() {
+                        if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                            self.settings.output_dir = path.to_string_lossy().into_owned();
+                        }
+                    }
+                });
+                ui.end_row();
+                ui.label("");
+                ui.add(egui::TextEdit::singleline(&mut self.settings.output_dir).desired_width(480.0).hint_text("絶対パス"));
+                ui.end_row();
+
+                ui.label("ファイル名パターン");
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.settings.custom_pattern, "カスタムパターン");
+                    ui.add(egui::TextEdit::singleline(&mut self.settings.pattern).desired_width(360.0));
+                });
+                ui.end_row();
+                ui.label("");
+                ui.small("使えるトークン: $連番$ / $話者名$ / $テキスト$ / $日付$");
+                ui.end_row();
+
+                ui.label("テキスト保存");
+                ui.checkbox(&mut self.settings.txt, "書き出し時に同名の .txt（読み上げ文章）も保存する");
+                ui.end_row();
+            });
+            ui.separator();
+            ui.strong("ローカル HTTP API");
+            ui.horizontal(|ui| {
+                ui.checkbox(
+                    &mut self.settings.http_api_enabled,
+                    "GUI 起動時に API サーバーを自動開始（127.0.0.1 のみ）",
+                );
+                ui.label("ポート:");
+                ui.add(
+                    egui::DragValue::new(&mut self.settings.http_api_port).range(1024..=65535),
+                );
+            });
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(self.server_cancel.is_none(), egui::Button::new("API サーバーを開始"))
+                    .clicked()
+                {
+                    if let Err(e) = self.start_api_server() {
+                        self.set_error(e);
+                    }
+                }
+                if ui
+                    .add_enabled(self.server_cancel.is_some(), egui::Button::new("API サーバーを停止"))
+                    .clicked()
+                {
+                    self.stop_api_server();
+                    self.set_status("API サーバーを停止しました。");
+                }
+                ui.label(&self.server_status);
+            });
+            ui.small("POST /v1/irodori/synthesize ・ POST /v1/audio/speech ・ stream=true で句単位ストリーミング。詳細は GET / を参照。");
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button("設定を保存").clicked() {
+                    match self.settings.save(&self.root) {
+                        Ok(()) => {
+                            self.settings_snapshot = serde_json::to_string(&self.settings).unwrap_or_default();
+                            self.settings_message = "設定を保存しました。".to_string();
+                            apply_theme_to_ctx(ui.ctx(), &self.settings);
+                        }
+                        Err(e) => self.set_error(e),
+                    }
+                }
+                if ui.button("モデルをメモリから解放").clicked() {
+                    if self.busy.is_some() {
+                        self.set_error("生成完了後に実行してください。");
+                    } else {
+                        let outcome = match self.engine.lock() {
+                            Ok(mut eng) => {
+                                eng.unload();
+                                Ok(())
+                            }
+                            Err(e) => Err(format!("エンジンのロックに失敗しました: {e}")),
+                        };
+                        match outcome {
+                            Ok(()) => self.set_status("モデルをメモリから解放しました。"),
+                            Err(e) => self.set_error(e),
+                        }
+                    }
+                }
+            });
+            if !self.settings_message.is_empty() {
+                ui.label(&self.settings_message);
+            }
+            if !self.compute_notice().is_empty() {
+                ui.separator();
+                ui.weak(self.compute_notice());
+            }
+        });
+    }
+
+    fn compute_notice(&self) -> String {
+        "※ 実行機器・軽量デコーダは次回の生成（モデル読み込み）から反映されます。".to_string()
+    }
+
+    // ------------------------------------------------------------------- about tab
+
+    fn about_tab(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ui.heading("Irodori-Rust v0.1.0");
+            ui.label("Easy-Irodori-TTS v3.1.1 の機能を Rust で再実装した Windows 向けデスクトップ音声スタジオです。");
+            ui.separator();
+            ui.label(format!("speech.cpp: {}", self.speech_version));
+            ui.label(format!("実行機器: {}", self.devices.iter().map(|d| format!("{}（{} / {}）", d.name, d.kind, d.description.trim())).collect::<Vec<_>>().join("、")));
+            ui.separator();
+            ui.strong("クレジット・ライセンス");
+            ui.label("・Easy-Irodori-TTS v3.1.1（MIT・Copyright (c) YuuPro / ゆうぷろ）をベースに Rust で再実装");
+            ui.label("・推論エンジン: nyosegawa / speech.cpp v0.19.0（MIT・GGML / Vulkan / CPU）");
+            ui.label("・標準 v5 / v5-MF モデル: Aratako / Irodori-TTS-v5-Small（MIT）");
+            ui.label("・PDD 蒸留モデル: DeNA / Irodori-TTS-v5-Small-PDD-4step・PDD-2step（MIT）");
+            ui.label("・GGUF 変換: sakasegawa（MIT）");
+            ui.label("・フォント: Zen Maru Gothic（SIL OFL 1.1）");
+            ui.label("・FFmpeg（LGPL ビルド）をシステムまたは runtime/ffmpeg から使用");
+            ui.small("詳細は licenses/ フォルダ内の各ファイルを参照してください。");
+            ui.separator();
+            ui.label("注意: 本人の明示的な同意のない声の複製・なりすまし、人をだます音声や誤情報の拡散は禁止されています。");
+        });
+    }
+}
+
+impl App {
+    fn capture_outcomes(&mut self) {
+        for c in &self.project.cards {
+            self.outcomes.insert(
+                c.id.clone(),
+                CardOutcome {
+                    result: c.result.clone(),
+                    status: c.status.clone(),
+                    error: c.error.clone(),
+                },
+            );
+        }
+    }
+
+    fn reset_history(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+        self.outcomes.clear();
+        self.capture_outcomes();
+        self.last_input = features::project_input_state(&self.project);
+        self.last_edit_at = Instant::now();
+    }
+
+    fn detect_input_change(&mut self) {
+        let cur = features::project_input_state(&self.project);
+        if cur != self.last_input {
+            self.capture_outcomes();
+            let now = Instant::now();
+            let coalesce = now.duration_since(self.last_edit_at) < Duration::from_millis(700);
+            if !coalesce {
+                self.undo.push(self.last_input.clone());
+                if self.undo.len() > 100 {
+                    self.undo.remove(0);
+                }
+            }
+            self.redo.clear();
+            self.last_input = cur;
+            self.last_edit_at = now;
+        }
+    }
+
+    fn undo(&mut self) {
+        self.detect_input_change();
+        let Some(prev) = self.undo.pop() else {
+            return;
+        };
+        self.capture_outcomes();
+        let current = features::project_input_state(&self.project);
+        self.redo.push(current);
+        if self.redo.len() > 100 {
+            self.redo.remove(0);
+        }
+        features::apply_input_state(&mut self.project, &prev, &self.outcomes);
+        self.last_input = features::project_input_state(&self.project);
+        self.last_edit_at = Instant::now();
+        self.capture_outcomes();
+        self.set_status("元に戻しました。");
+    }
+
+    fn redo(&mut self) {
+        self.detect_input_change();
+        let Some(next) = self.redo.pop() else {
+            return;
+        };
+        self.capture_outcomes();
+        let current = features::project_input_state(&self.project);
+        self.undo.push(current);
+        if self.undo.len() > 100 {
+            self.undo.remove(0);
+        }
+        features::apply_input_state(&mut self.project, &next, &self.outcomes);
+        self.last_input = features::project_input_state(&self.project);
+        self.last_edit_at = Instant::now();
+        self.capture_outcomes();
+        self.set_status("やり直しました。");
+    }
+
+    fn save_input_data_dialog(&mut self) {
+        let date = store::today_yyyymmdd();
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("入力データ JSON", &["json"])
+            .set_file_name(format!("入力データ_{date}.json"))
+            .save_file()
+        else {
+            return;
+        };
+        let path = if path.extension().is_none() {
+            path.with_extension("json")
+        } else {
+            path
+        };
+        let doc = features::pack_input_data(&self.project, &self.voices);
+        match serde_json::to_string_pretty(&doc)
+            .map_err(|e| format!("JSON に変換できません: {e}"))
+            .and_then(|text| {
+                fs::write(&path, text).map_err(|e| format!("保存できません: {e}"))
+            }) {
+            Ok(()) => self.set_status(format!("入力データを保存しました: {}", path.display())),
+            Err(e) => self.set_error(e),
+        }
+    }
+
+    fn load_input_data_dialog(&mut self) {
+        if self.busy.is_some() {
+            self.set_error("音声の作成が終わってから呼び出してください。");
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("入力データ JSON", &["json"])
+            .pick_file()
+        else {
+            return;
+        };
+        let meta = match fs::metadata(&path) {
+            Ok(m) => m,
+            Err(e) => {
+                self.set_error(format!("入力済データを読み込めません: {e}"));
+                return;
+            }
+        };
+        if meta.len() > 8 * 1024 * 1024 {
+            self.set_error("入力済データは8MB以内にしてください。");
+            return;
+        }
+        let value: serde_json::Value = match fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .ok_or_else(|| "入力済データを読み込めません。ファイルの形式を確認してください。".to_string())
+        {
+            Ok(v) => v,
+            Err(e) => {
+                self.set_error(e);
+                return;
+            }
+        };
+        match features::unpack_input_data(&value, &self.voices) {
+            Ok((cards, generation, dictionary_enabled, missing)) => {
+                self.capture_outcomes();
+                self.undo.push(features::project_input_state(&self.project));
+                if self.undo.len() > 100 {
+                    self.undo.remove(0);
+                }
+                self.redo.clear();
+                let first_id = cards[0].id.clone();
+                self.project.cards = cards;
+                self.project.selected = first_id;
+                self.project.generation = generation;
+                self.project.dictionary_enabled = dictionary_enabled;
+                self.last_input = features::project_input_state(&self.project);
+                self.last_edit_at = Instant::now();
+                self.capture_outcomes();
+                let suffix = if missing > 0 {
+                    format!(" {missing}枚の話者を選び直してください。")
+                } else {
+                    String::new()
+                };
+                self.set_status(format!("入力済データを呼び出しました。{suffix}"));
+            }
+            Err(e) => self.set_error(e),
+        }
+    }
+
+    fn save_bundle_dialog(&mut self, zip: bool) {
+        if self.busy.is_some() {
+            self.set_error("音声の生成が終わってから実行してください。");
+            return;
+        }
+        let items = match features::ready_bundle_items(&self.project, &self.voices, &self.dictionary) {
+            Ok(items) => items,
+            Err(e) => {
+                self.set_error(e);
+                return;
+            }
+        };
+        let dialog = if zip {
+            rfd::FileDialog::new()
+                .add_filter("ZIP", &["zip"])
+                .set_file_name("まとめ音声.zip")
+        } else {
+            rfd::FileDialog::new()
+                .add_filter("WAV", &["wav"])
+                .set_file_name("まとめ音声.wav")
+        };
+        let Some(path) = dialog.save_file() else {
+            return;
+        };
+        let path = if path.extension().is_none() {
+            path.with_extension(if zip { "zip" } else { "wav" })
+        } else {
+            path
+        };
+        let result = if zip {
+            features::write_bundle_zip(&path, &items, &self.settings)
+        } else {
+            features::write_bundle_wav(&path, &items)
+        };
+        match result {
+            Ok(()) => self.set_status(format!("まとめ音声を保存しました: {}", path.display())),
+            Err(e) => self.set_error(e),
+        }
+    }
+
+    fn avatar_texture(&mut self, ctx: &egui::Context, rel: &str) -> Option<egui::TextureHandle> {
+        let rel = rel.trim();
+        if rel.is_empty() {
+            return None;
+        }
+        let path = self.root.join(rel);
+        let meta = fs::metadata(&path).ok()?;
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        let size = meta.len();
+        let key = path.to_string_lossy().into_owned();
+        if let Some((m, s, tex)) = self.avatar_textures.get(&key) {
+            if *m == mtime && *s == size {
+                return Some(tex.clone());
+            }
+        }
+        let bytes = fs::read(&path).ok()?;
+        let img = image::load_from_memory(&bytes).ok()?;
+        let rgba = img.to_rgba8();
+        let (w, h) = rgba.dimensions();
+        if w == 0 || h == 0 || w > 4096 || h > 4096 {
+            return None;
+        }
+        let color = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], rgba.as_raw());
+        let tex = ctx.load_texture(
+            format!("avatar_{}", store::uid()),
+            color,
+            egui::TextureOptions::LINEAR,
+        );
+        self.avatar_textures.insert(key, (mtime, size, tex.clone()));
+        Some(tex)
+    }
+
+    fn set_voice_avatar_from_path(&mut self, path: &Path) -> Result<(), String> {
+        let id = self.selected_voice_id.clone();
+        if id.is_empty() || !self.voices.iter().any(|v| v.id == id) {
+            return Err("編集対象の話者が見つかりません。".to_string());
+        }
+        let meta = fs::metadata(path).map_err(|e| format!("アイコン画像を読み込めません: {e}"))?;
+        if meta.len() > 2 * 1024 * 1024 {
+            return Err("アイコン画像は2MB以内にしてください。".to_string());
+        }
+        let bytes = fs::read(path).map_err(|e| format!("アイコン画像を読み込めません: {e}"))?;
+        let img = image::load_from_memory(&bytes)
+            .map_err(|e| format!("アイコン画像を読み込めません: {e}"))?;
+        let dir = self.root.join("voices").join(&id);
+        fs::create_dir_all(&dir).map_err(|e| format!("保存先を作成できません: {e}"))?;
+        let target = dir.join(format!("{}.png", &store::uid()[..12]));
+        img.save(&target)
+            .map_err(|e| format!("アイコン画像を保存できません: {e}"))?;
+        let rel = target
+            .strip_prefix(&self.root)
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|_| target.to_string_lossy().into_owned());
+        if let Some(v) = self.voices.iter_mut().find(|v| v.id == id) {
+            v.avatar = rel;
+            v.revision = v.revision.wrapping_add(1);
+        }
+        store::save_voices(&self.root, &self.voices)
+    }
+
+    fn delete_voice_avatar(&mut self) -> Result<(), String> {
+        let id = self.selected_voice_id.clone();
+        let Some(v) = self.voices.iter_mut().find(|v| v.id == id) else {
+            return Err("編集対象の話者が見つかりません。".to_string());
+        };
+        let rel = v.avatar.clone();
+        if rel.trim().is_empty() {
+            return Ok(());
+        }
+        v.avatar.clear();
+        v.revision = v.revision.wrapping_add(1);
+        store::save_voices(&self.root, &self.voices)?;
+        let path = self.root.join(rel);
+        if path.is_file() {
+            let _ = fs::remove_file(path);
+        }
+        Ok(())
+    }
+
+    fn start_api_server(&mut self) -> Result<(), String> {
+        if self.server_cancel.is_some() {
+            return Ok(());
+        }
+        let port = self.settings.http_api_port;
+        let (bound, cancel) =
+            server::start_server(self.root.clone(), self.engine.clone(), "127.0.0.1", port)?;
+        self.server_cancel = Some(cancel);
+        self.server_status = format!("API サーバー稼働中: http://{bound}");
+        self.set_status(format!("ローカル HTTP API を開始しました: http://{bound}"));
+        Ok(())
+    }
+
+    fn stop_api_server(&mut self) {
+        if let Some(cancel) = self.server_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.server_status = "API サーバー停止中".to_string();
+    }
+}
+
+fn model_short(id: &str) -> &'static str {
+    match models::normalize_model_id(id).as_str() {
+        "irodori-tts-v5:q5_k" => "v5 Q5_K",
+        "irodori-tts-v5:q8_0" => "v5 Q8_0",
+        "irodori-tts-v5-mf:q8_0" => "v5-MF Q8_0",
+        "irodori-tts-v5-pdd4:q8_0" => "PDD-4 Q8_0",
+        "irodori-tts-v5-pdd2:q8_0" => "PDD-2 Q8_0",
+        _ => "?",
+    }
+}
+
+fn model_combo(ui: &mut egui::Ui, id: &str, value: &mut String) {
+    let current = models::find_model(value).map(|s| s.name.to_string()).unwrap_or_else(|| value.clone());
+    egui::ComboBox::from_id_salt(id.to_string())
+        .selected_text(current)
+        .width(360.0)
+        .show_ui(ui, |ui| {
+            for spec in models::MODELS {
+                ui.selectable_value(value, spec.id.to_string(), format!("{}（{}・{}steps）", spec.name, spec.size_label, spec.steps));
+            }
+        });
+}
+
+fn optional_i64(ui: &mut egui::Ui, label: &str, value: &mut Option<i64>, lo: i64, hi: i64, default: i64) {
+    ui.horizontal(|ui| {
+        let mut enabled = value.is_some();
+        if ui.checkbox(&mut enabled, label).changed() {
+            *value = if enabled { Some(default) } else { None };
+        }
+        if let Some(v) = value.as_mut() {
+            ui.add(egui::DragValue::new(v).range(lo..=hi).speed(1));
+        }
+    });
+}
+
+fn optional_f64(ui: &mut egui::Ui, label: &str, value: &mut Option<f64>, lo: f64, hi: f64, default: f64) {
+    ui.horizontal(|ui| {
+        let mut enabled = value.is_some();
+        if ui.checkbox(&mut enabled, label).changed() {
+            *value = if enabled { Some(default) } else { None };
+        }
+        if let Some(v) = value.as_mut() {
+            ui.add(egui::DragValue::new(v).range(lo..=hi).speed(0.01));
+        }
+    });
+}
+
+fn apply_theme_to_ctx(ctx: &egui::Context, settings: &Settings) {
+    let dark = match settings.theme.as_str() {
+        "dark" => true,
+        "system" => matches!(ctx.system_theme(), Some(egui::Theme::Dark)),
+        _ => false,
+    };
+    ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.pump_messages();
+        self.apply_theme(&ctx);
+        if !ctx.egui_wants_keyboard_input() {
+            let (do_undo, do_redo) = ctx.input(|i| {
+                (
+                    i.modifiers.ctrl && !i.modifiers.shift && i.key_pressed(egui::Key::Z),
+                    i.modifiers.ctrl
+                        && (i.key_pressed(egui::Key::Y)
+                            || (i.modifiers.shift && i.key_pressed(egui::Key::Z))),
+                )
+            });
+            if do_undo {
+                self.undo();
+            }
+            if do_redo {
+                self.redo();
+            }
+        }
+        self.top_bar(ui);
+        self.nav_panel(ui);
+        egui::CentralPanel::default().show(ui, |ui| match self.tab {
+            Tab::Editor => self.editor_tab(ui),
+            Tab::Voices => self.voices_tab(ui),
+            Tab::Models => self.models_tab(ui),
+            Tab::Dictionary => self.dictionary_tab(ui),
+            Tab::Settings => self.settings_tab(ui),
+            Tab::About => self.about_tab(ui),
+        });
+        if self.busy.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        self.detect_input_change();
+        // Save settings when edited from the top bar or settings tab.
+        if serde_json::to_string(&self.settings).unwrap_or_default() != self.settings_snapshot {
+            self.persist_settings();
+        }
+        self.autosave_project();
+    }
+}
+
+
+fn setup_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "zen_maru_medium".to_string(),
+        egui::FontData::from_static(include_bytes!("../assets/fonts/ZenMaruGothic-Medium.ttf")).into(),
+    );
+    fonts.font_data.insert(
+        "zen_maru_bold".to_string(),
+        egui::FontData::from_static(include_bytes!("../assets/fonts/ZenMaruGothic-Bold.ttf")).into(),
+    );
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .insert(0, "zen_maru_medium".to_string());
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .insert(0, "zen_maru_bold".to_string());
+    fonts
+        .families
+        .entry(egui::FontFamily::Monospace)
+        .or_default()
+        .push("zen_maru_medium".to_string());
+    ctx.set_fonts(fonts);
+}
+
+pub fn run_gui(root: PathBuf) -> Result<(), String> {
+    let app = App::new(root.clone())?;
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1280.0, 860.0])
+            .with_min_inner_size([960.0, 640.0])
+            .with_title("Irodori-Rust"),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Irodori-Rust",
+        options,
+        Box::new(move |cc| {
+            setup_fonts(&cc.egui_ctx);
+            apply_theme_to_ctx(&cc.egui_ctx, &app.settings);
+            Ok(Box::new(app))
+        }),
+    )
+    .map_err(|e| format!("GUI を起動できません: {e}"))
+}

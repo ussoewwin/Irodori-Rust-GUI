@@ -1,0 +1,1065 @@
+//! Local data model of Irodori-Rust: workspace paths, settings, voices, projects
+//! (script cards), reading dictionary, text splitting and export naming.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::models::{normalize_model_id, ModelSpec};
+
+pub const MAX_SEED: i64 = (1i64 << 53) - 1;
+pub const REGISTRATION_SAMPLE_TEXT: &str = "おはようございます。今日は空が晴れて気持ちのよい朝ですね。窓を開けると涼しい風が入ってきました。温かいお茶を飲んでゆっくり出かける準備をしましょう。";
+pub const TARGET_SECONDS: f64 = 50.0;
+pub const MAX_PLAIN_CHARS: usize = 360;
+
+static UID_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// 32-char hex id, unique enough for local files.
+pub fn uid() -> String {
+    let n = UID_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let mut h = Sha256::new();
+    h.update(format!("{}-{}-{}", std::process::id(), now, n).as_bytes());
+    let digest = format!("{:x}", h.finalize());
+    digest[..32].to_string()
+}
+
+pub fn now_seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Current local date as YYYYMMDD (UTC-based civil conversion).
+pub fn today_yyyymmdd() -> String {
+    let secs = now_seconds() as i64;
+    let days = secs.div_euclid(86400);
+    let (y, m, d) = civil_from_days(days);
+    format!("{y:04}{m:02}{d:02}")
+}
+
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// Resolve the application root (the folder containing runtime/speech and models).
+pub fn workspace_root() -> PathBuf {
+    if let Ok(value) = std::env::var("IRODORI_ROOT") {
+        if !value.trim().is_empty() {
+            return PathBuf::from(value);
+        }
+    }
+    let has_speech = |dir: &Path| dir.join("runtime/speech/speech.dll").is_file();
+    if let Ok(exe) = std::env::current_exe() {
+        let mut dir = exe.parent().map(|p| p.to_path_buf());
+        for _ in 0..5 {
+            let Some(d) = dir else { break };
+            if has_speech(&d) {
+                return d;
+            }
+            dir = d.parent().map(|p| p.to_path_buf());
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        let mut dir = Some(cwd);
+        for _ in 0..5 {
+            let Some(d) = dir else { break };
+            if has_speech(&d) {
+                return d;
+            }
+            dir = d.parent().map(|p| p.to_path_buf());
+        }
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+pub fn speech_dir(root: &Path) -> PathBuf {
+    if let Ok(dir) = std::env::var("IRODORI_SPEECH_DIR") {
+        let p = PathBuf::from(dir);
+        if !p.as_os_str().is_empty() {
+            return p;
+        }
+    }
+    root.join("runtime/speech")
+}
+
+pub fn ensure_workspace(root: &Path) -> Result<(), String> {
+    for sub in [
+        "cache/logs",
+        "config",
+        "models",
+        "voices",
+        "projects",
+        "outputs/internal",
+        "outputs/exports",
+        "temp",
+    ] {
+        fs::create_dir_all(root.join(sub)).map_err(|e| format!("フォルダを作成できません ({sub}): {e}"))?;
+    }
+    Ok(())
+}
+
+pub fn atomic_write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("フォルダを作成できません: {e}"))?;
+    }
+    let tmp = path.with_file_name(format!(
+        "{}.{}.tmp",
+        path.file_name().and_then(|n| n.to_str()).unwrap_or("data"),
+        uid()
+    ));
+    let text = serde_json::to_string_pretty(value).map_err(|e| format!("JSON 変換エラー: {e}"))?;
+    let result = fs::write(&tmp, text).and_then(|_| fs::rename(&tmp, path));
+    if let Err(e) = result {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("保存できません {}: {e}", path.display()));
+    }
+    Ok(())
+}
+
+pub fn read_json_or<T: DeserializeOwned>(path: &Path, default: T) -> T {
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or(default),
+        Err(_) => default,
+    }
+}
+
+// --------------------------------------------------------------------------- settings
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub schema: u32,
+    pub device: String,
+    pub codec_decoder: String,
+    pub theme: String,
+    pub show_startup_guide: bool,
+    pub auto_browser: bool,
+    pub restore_input: bool,
+    pub inherit: bool,
+    pub auto_export: bool,
+    pub custom_output: bool,
+    pub output_dir: String,
+    pub custom_pattern: bool,
+    pub pattern: String,
+    pub txt: bool,
+    pub last_project: String,
+    pub http_api_enabled: bool,
+    pub http_api_port: u16,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            schema: 2,
+            device: "auto".to_string(),
+            codec_decoder: "original".to_string(),
+            theme: "light".to_string(),
+            show_startup_guide: true,
+            auto_browser: true,
+            restore_input: false,
+            inherit: true,
+            auto_export: true,
+            custom_output: false,
+            output_dir: String::new(),
+            custom_pattern: false,
+            pattern: "$連番$_$話者名$_$日付$".to_string(),
+            txt: false,
+            last_project: String::new(),
+            http_api_enabled: false,
+            http_api_port: 9880,
+        }
+    }
+}
+
+impl Settings {
+    pub fn load(root: &Path) -> Self {
+        let mut settings: Settings = read_json_or(&root.join("config/settings.json"), Settings::default());
+        settings.schema = 2;
+        if !is_valid_device_setting(&settings.device) {
+            settings.device = "auto".to_string();
+        }
+        if !matches!(settings.codec_decoder.as_str(), "original" | "w768-48k" | "w384-48k") {
+            settings.codec_decoder = "original".to_string();
+        }
+        if !matches!(settings.theme.as_str(), "light" | "dark" | "system") {
+            settings.theme = "light".to_string();
+        }
+        if settings.http_api_port == 0 {
+            settings.http_api_port = 9880;
+        }
+        settings
+    }
+
+    pub fn save(&self, root: &Path) -> Result<(), String> {
+        atomic_write_json(&root.join("config/settings.json"), self)
+    }
+
+    pub fn export_folder(&self, root: &Path) -> PathBuf {
+        if self.custom_output && !self.output_dir.trim().is_empty() {
+            PathBuf::from(self.output_dir.trim())
+        } else {
+            root.join("outputs/exports")
+        }
+    }
+}
+
+pub fn is_valid_device_setting(value: &str) -> bool {
+    let s = value.trim();
+    if matches!(s, "auto" | "gpu" | "cpu") {
+        return true;
+    }
+    !s.is_empty()
+        && s.len() <= 64
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '-'))
+}
+
+// ------------------------------------------------------------------------ generation
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Generation {
+    pub steps: Option<i64>,
+    pub duration_scale: f64,
+    pub seed: Option<i64>,
+    pub cfg_scale_text: f64,
+    pub cfg_scale_speaker: f64,
+    pub cfg_scale_voice: f64,
+    pub cfg_scale_style: f64,
+    pub cfg_scale_tag: f64,
+    pub cfg_guidance_mode: String,
+    pub cfg_min_t: f64,
+    pub cfg_max_t: f64,
+    pub cfg_min_t_voice: f64,
+    pub cfg_min_t_style: f64,
+    pub cfg_min_t_tag: f64,
+    pub sway_coeff: f64,
+    pub seconds: Option<f64>,
+    pub speaker_kv_scale: Option<f64>,
+    pub truncation_factor: Option<f64>,
+    pub rescale_k: Option<f64>,
+    pub rescale_sigma: Option<f64>,
+}
+
+impl Default for Generation {
+    fn default() -> Self {
+        Self {
+            steps: None,
+            duration_scale: 1.0,
+            seed: None,
+            cfg_scale_text: 3.0,
+            cfg_scale_speaker: 5.0,
+            cfg_scale_voice: 3.0,
+            cfg_scale_style: 5.0,
+            cfg_scale_tag: 5.0,
+            cfg_guidance_mode: "independent".to_string(),
+            cfg_min_t: 0.5,
+            cfg_max_t: 1.0,
+            cfg_min_t_voice: 0.7,
+            cfg_min_t_style: 0.7,
+            cfg_min_t_tag: 0.7,
+            sway_coeff: -1.0,
+            seconds: None,
+            speaker_kv_scale: None,
+            truncation_factor: None,
+            rescale_k: None,
+            rescale_sigma: None,
+        }
+    }
+}
+
+impl Generation {
+    pub fn validate(&mut self) -> Result<(), String> {
+        if !(0.5..=1.5).contains(&self.duration_scale) || !self.duration_scale.is_finite() {
+            return Err("duration_scale は 0.5～1.5 で指定してください。".to_string());
+        }
+        for (name, value) in [
+            ("cfg_scale_text", self.cfg_scale_text),
+            ("cfg_scale_speaker", self.cfg_scale_speaker),
+            ("cfg_scale_voice", self.cfg_scale_voice),
+            ("cfg_scale_style", self.cfg_scale_style),
+            ("cfg_scale_tag", self.cfg_scale_tag),
+        ] {
+            if !value.is_finite() || !(0.0..=10.0).contains(&value) {
+                return Err(format!("{name} は 0～10 で指定してください。"));
+            }
+        }
+        for (name, value) in [
+            ("cfg_min_t", self.cfg_min_t),
+            ("cfg_max_t", self.cfg_max_t),
+            ("cfg_min_t_voice", self.cfg_min_t_voice),
+            ("cfg_min_t_style", self.cfg_min_t_style),
+            ("cfg_min_t_tag", self.cfg_min_t_tag),
+        ] {
+            if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+                return Err(format!("{name} は 0～1 で指定してください。"));
+            }
+        }
+        if self.cfg_min_t > self.cfg_max_t {
+            return Err("条件反映の開始位置は終了位置以下にしてください。".to_string());
+        }
+        if !self.sway_coeff.is_finite() || !(-1.0..=1.5).contains(&self.sway_coeff) {
+            return Err("sway_coeff は -1～1.5 で指定してください。".to_string());
+        }
+        if !matches!(self.cfg_guidance_mode.as_str(), "independent" | "alternating") {
+            return Err("条件反映方式が不正です。".to_string());
+        }
+        if let Some(steps) = self.steps {
+            if !(1..=120).contains(&steps) {
+                return Err("計算回数は 1～120 で指定してください。".to_string());
+            }
+        }
+        if let Some(seed) = self.seed {
+            if !(0..=MAX_SEED).contains(&seed) {
+                return Err(format!("シードは 0～{MAX_SEED} で指定してください。"));
+            }
+        }
+        if let Some(sec) = self.seconds {
+            if !sec.is_finite() || !(0.5..=60.0).contains(&sec) {
+                return Err("長さ（秒）は 0.5～60 で指定してください。".to_string());
+            }
+        }
+        for (name, value, low, high) in [
+            ("speaker_kv_scale", self.speaker_kv_scale, 0.01, 10.0),
+            ("truncation_factor", self.truncation_factor, 0.01, 10.0),
+            ("rescale_k", self.rescale_k, 0.01, 100.0),
+            ("rescale_sigma", self.rescale_sigma, 0.01, 100.0),
+        ] {
+            if let Some(v) = value {
+                if !v.is_finite() || !(low..=high).contains(&v) {
+                    return Err(format!("{name} は {low}～{high} で指定してください。"));
+                }
+            }
+        }
+        if self.rescale_k.is_some() != self.rescale_sigma.is_some() {
+            return Err("再スケーリングの2項目は両方指定してください。".to_string());
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------- voices
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Voice {
+    pub id: String,
+    pub revision: u64,
+    pub name: String,
+    pub model: String,
+    pub style_caption: String,
+    pub caption: String,
+    pub sound_revision: u64,
+    pub audio: String,
+    pub avatar: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub creation: Option<serde_json::Value>,
+}
+
+impl Default for Voice {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            revision: 0,
+            name: String::new(),
+            model: crate::models::DEFAULT_MODEL_ID.to_string(),
+            style_caption: String::new(),
+            caption: String::new(),
+            sound_revision: 0,
+            audio: String::new(),
+            avatar: String::new(),
+            creation: None,
+        }
+    }
+}
+
+impl Voice {
+    pub fn style(&self) -> &str {
+        if !self.style_caption.trim().is_empty() {
+            &self.style_caption
+        } else {
+            &self.caption
+        }
+    }
+}
+
+pub fn load_voices(root: &Path) -> Vec<Voice> {
+    let mut voices: Vec<Voice> = read_json_or(&root.join("voices/index.json"), Vec::new());
+    for v in &mut voices {
+        v.model = normalize_model_id(&v.model);
+        if v.style_caption.trim().is_empty() && !v.caption.trim().is_empty() {
+            v.style_caption = v.caption.clone();
+        }
+        if v.caption.trim().is_empty() && !v.style_caption.trim().is_empty() {
+            v.caption = v.style_caption.clone();
+        }
+    }
+    voices
+}
+
+pub fn save_voices(root: &Path, voices: &[Voice]) -> Result<(), String> {
+    atomic_write_json(&root.join("voices/index.json"), &voices)
+}
+
+// --------------------------------------------------------------------------- project
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CardResult {
+    pub path: String,
+    pub raw_path: String,
+    pub seed: i64,
+    pub record: String,
+    pub exported: Option<String>,
+    pub export_error: Option<String>,
+    pub signature: String,
+}
+
+impl Default for CardResult {
+    fn default() -> Self {
+        Self {
+            path: String::new(),
+            raw_path: String::new(),
+            seed: -1,
+            record: String::new(),
+            exported: None,
+            export_error: None,
+            signature: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Card {
+    pub id: String,
+    pub text: String,
+    pub voice_id: String,
+    pub style_caption: String,
+    pub continuation: bool,
+    pub speed: f32,
+    pub silence: f32,
+    pub filename: String,
+    pub result: Option<CardResult>,
+    pub status: String,
+    pub error: String,
+    pub missing_voice_name: String,
+}
+
+impl Default for Card {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Card {
+    pub fn new() -> Self {
+        Self {
+            id: uid(),
+            text: String::new(),
+            voice_id: String::new(),
+            style_caption: String::new(),
+            continuation: false,
+            speed: 1.0,
+            silence: 0.0,
+            filename: String::new(),
+            result: None,
+            status: "未生成".to_string(),
+            error: String::new(),
+            missing_voice_name: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Project {
+    pub schema: u32,
+    pub id: String,
+    pub revision: u64,
+    pub name: String,
+    pub selected: String,
+    pub dictionary_enabled: bool,
+    pub generation: Generation,
+    pub cards: Vec<Card>,
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Project {
+    pub fn new() -> Self {
+        let card = Card::new();
+        Self {
+            schema: 2,
+            id: uid(),
+            revision: 0,
+            name: "無題の台本".to_string(),
+            selected: card.id.clone(),
+            dictionary_enabled: true,
+            generation: Generation::default(),
+            cards: vec![card],
+        }
+    }
+
+    pub fn normalize(&mut self) {
+        self.schema = 2;
+        if self.id.len() != 32 {
+            self.id = uid();
+        }
+        if self.cards.is_empty() {
+            self.cards.push(Card::new());
+        }
+        for card in &mut self.cards {
+            if card.id.len() != 32 {
+                card.id = uid();
+            }
+            if card.status == "待機中" || card.status == "生成中" {
+                card.status = "中断（再生成できます）".to_string();
+            }
+        }
+        if !self.cards.iter().any(|c| c.id == self.selected) {
+            self.selected = self.cards[0].id.clone();
+        }
+        if self.generation.validate().is_err() {
+            self.generation = Generation::default();
+        }
+    }
+
+    pub fn selected_index(&self) -> usize {
+        self.cards
+            .iter()
+            .position(|c| c.id == self.selected)
+            .unwrap_or(0)
+    }
+
+    pub fn voice_for<'a>(voices: &'a [Voice], card: &Card) -> Option<&'a Voice> {
+        voices.iter().find(|v| v.id == card.voice_id)
+    }
+}
+
+pub fn project_path(root: &Path, id: &str) -> PathBuf {
+    root.join("projects").join(format!("{id}.json"))
+}
+
+pub fn load_project(root: &Path, id: &str) -> Option<Project> {
+    if id.len() != 32 {
+        return None;
+    }
+    let bytes = fs::read(project_path(root, id)).ok()?;
+    let mut project: Project = serde_json::from_slice(&bytes).ok()?;
+    project.normalize();
+    Some(project)
+}
+
+pub fn save_project(root: &Path, project: &Project) -> Result<(), String> {
+    atomic_write_json(&project_path(root, &project.id), project)
+}
+
+// ------------------------------------------------------------------------ dictionary
+
+pub type Dictionary = BTreeMap<String, String>;
+
+pub fn load_dictionary(root: &Path) -> Dictionary {
+    read_json_or(&root.join("config/reading_dictionary.json"), Dictionary::new())
+}
+
+pub fn save_dictionary(root: &Path, dict: &Dictionary) -> Result<(), String> {
+    atomic_write_json(&root.join("config/reading_dictionary.json"), dict)
+}
+
+// --------------------------------------------------------------- tag-aware text utils
+
+/// If `text[at..]` starts with a complete `[...]` or `<...>` tag, return its end byte index.
+fn tag_end_at(text: &str, at: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let first = *bytes.get(at)?;
+    if first != b'[' && first != b'<' {
+        return None;
+    }
+    let close = if first == b'[' { b']' } else { b'>' };
+    let mut i = at + 1;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == first {
+            return None; // nested opener: regex `[^\[\]]*` fails
+        }
+        if b == close {
+            return Some(i + 1);
+        }
+        i += 1;
+    }
+    None
+}
+
+pub fn strip_tags(text: &str) -> String {
+    let mut out = String::new();
+    let mut i = 0;
+    while i < text.len() {
+        if let Some(end) = tag_end_at(text, i) {
+            i = end;
+            continue;
+        }
+        let ch = text[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+pub fn plain_length(text: &str) -> usize {
+    strip_tags(text).chars().count()
+}
+
+fn sorted_rules(dict: &Dictionary) -> Vec<(&str, &str)> {
+    let mut rules: Vec<(&str, &str)> = dict
+        .iter()
+        .filter(|(k, v)| !k.trim().is_empty() && !v.trim().is_empty())
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    rules.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+    rules
+}
+
+/// Apply the reading dictionary only outside inline annotation tags.
+pub fn apply_dictionary_preserving_tags(text: &str, dict: &Dictionary) -> String {
+    if dict.is_empty() || text.is_empty() {
+        return text.to_string();
+    }
+    let rules = sorted_rules(dict);
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        if let Some(end) = tag_end_at(text, i) {
+            out.push_str(&text[i..end]);
+            i = end;
+            continue;
+        }
+        let rest = &text[i..];
+        let mut matched = false;
+        for (key, reading) in &rules {
+            if rest.starts_with(key) {
+                out.push_str(reading);
+                i += key.len();
+                matched = true;
+                break;
+            }
+        }
+        if matched {
+            continue;
+        }
+        let ch = rest.chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn char_seconds(ch: char) -> f64 {
+    match ch {
+        '。' | '！' | '？' | '!' | '?' => 0.38,
+        '、' | '，' | ',' | ';' | '；' => 0.18,
+        c if c.is_whitespace() => 0.0,
+        c if ('\u{4e00}'..='\u{9fff}').contains(&c) => 0.38,
+        c if c.is_ascii_digit() => 0.25,
+        c if c.is_ascii_alphabetic() => 0.13,
+        c if c.is_alphanumeric() => 0.16,
+        c if !c.is_ascii() => 0.2,
+        _ => 0.0,
+    }
+}
+
+fn reading_seconds(reading: &str) -> f64 {
+    reading.chars().map(char_seconds).sum()
+}
+
+/// Estimated spoken duration in seconds (same heuristics as Easy's splitter).
+pub fn estimate_seconds(text: &str, dict: &Dictionary, scale: f64) -> f64 {
+    let rules = sorted_rules(dict);
+    let mut total = 0.0;
+    let mut i = 0;
+    while i < text.len() {
+        if let Some(end) = tag_end_at(text, i) {
+            i = end;
+            continue;
+        }
+        let rest = &text[i..];
+        let mut matched = false;
+        for (key, reading) in &rules {
+            if rest.starts_with(key) {
+                total += reading_seconds(reading);
+                i += key.len();
+                matched = true;
+                break;
+            }
+        }
+        if matched {
+            continue;
+        }
+        let ch = rest.chars().next().unwrap();
+        total += char_seconds(ch);
+        i += ch.len_utf8();
+    }
+    (total * scale.max(1.0) * 10.0).round() / 10.0
+}
+
+#[derive(Clone)]
+struct Unit {
+    raw: String,
+    reading: String,
+    is_tag: bool,
+    chars: usize,
+}
+
+fn build_units(text: &str, dict: &Dictionary) -> Vec<Unit> {
+    let rules = sorted_rules(dict);
+    let mut units = Vec::new();
+    let mut i = 0;
+    while i < text.len() {
+        if let Some(end) = tag_end_at(text, i) {
+            let raw = &text[i..end];
+            units.push(Unit {
+                raw: raw.to_string(),
+                reading: String::new(),
+                is_tag: true,
+                chars: 0,
+            });
+            i = end;
+            continue;
+        }
+        let rest = &text[i..];
+        let mut matched = false;
+        for (key, reading) in &rules {
+            if rest.starts_with(key) {
+                units.push(Unit {
+                    raw: key.to_string(),
+                    reading: reading.to_string(),
+                    is_tag: false,
+                    chars: key.chars().count(),
+                });
+                i += key.len();
+                matched = true;
+                break;
+            }
+        }
+        if matched {
+            continue;
+        }
+        let ch = rest.chars().next().unwrap();
+        units.push(Unit {
+            raw: ch.to_string(),
+            reading: ch.to_string(),
+            is_tag: false,
+            chars: 1,
+        });
+        i += ch.len_utf8();
+    }
+    units
+}
+
+/// Lossless split into chunks of about `target` seconds, keeping tags and dictionary
+/// entries together and balancing open scoped tags across chunk boundaries.
+pub fn split_text(text: &str, dict: &Dictionary, scale: f64, target: f64) -> Result<Vec<String>, String> {
+    if text.trim().is_empty() {
+        return Ok(vec![text.to_string()]);
+    }
+    let units = build_units(text, dict);
+    let limit = target / scale.max(1.0);
+    let mut chunks: Vec<Vec<Unit>> = Vec::new();
+    let mut start = 0usize;
+    while start < units.len() {
+        let mut weight = 0.0f64;
+        let mut plain_chars = 0usize;
+        let mut end = start;
+        while end < units.len() {
+            let unit = &units[end];
+            let amount = if unit.is_tag {
+                0.0
+            } else {
+                reading_seconds(&unit.reading)
+            };
+            if amount > limit {
+                return Err("読み辞書の1語が長すぎます。登録した読み方を短くしてください。".to_string());
+            }
+            if end > start && plain_chars > 0 && (weight + amount > limit || plain_chars + unit.chars > MAX_PLAIN_CHARS) {
+                break;
+            }
+            weight += amount;
+            plain_chars += unit.chars;
+            end += 1;
+        }
+        if end < units.len() {
+            let lower = start + (end - start) / 2;
+            for marks in ["\n。！？!?", "、，,;；", " \t"] {
+                let mut found = None;
+                for idx in (lower..end).rev() {
+                    if !units[idx].is_tag
+                        && units[idx]
+                            .raw
+                            .chars()
+                            .last()
+                            .map(|c| marks.contains(c))
+                            .unwrap_or(false)
+                    {
+                        found = Some(idx + 1);
+                        break;
+                    }
+                }
+                if let Some(cut) = found {
+                    if cut > start && cut < end {
+                        end = cut;
+                        break;
+                    }
+                }
+            }
+        }
+        chunks.push(units[start..end].to_vec());
+        start = end;
+    }
+
+    const SCOPED: [&str; 7] = ["soft", "whisper", "emphasis", "stress", "slow", "fast", "forceful"];
+    let mut stack: Vec<String> = Vec::new();
+    let mut out: Vec<String> = Vec::new();
+    for chunk in chunks {
+        let raw: String = chunk.iter().map(|u| u.raw.as_str()).collect();
+        let mut piece = String::new();
+        for name in &stack {
+            piece.push_str(&format!("<{name}>"));
+        }
+        piece.push_str(&raw);
+        // Track scoped tags opened/closed inside this chunk.
+        let mut i = 0usize;
+        while i < raw.len() {
+            if let Some(end) = tag_end_at(&raw, i) {
+                let tok = &raw[i..end];
+                if let Some(name) = tok.strip_prefix('<').and_then(|t| t.strip_suffix('>')) {
+                    if let Some(close) = name.strip_prefix('/') {
+                        if stack.last().map(|s| s.as_str()) == Some(close) {
+                            stack.pop();
+                        }
+                    } else if SCOPED.contains(&name) {
+                        stack.push(name.to_string());
+                    }
+                }
+                i = end;
+            } else {
+                let ch = raw[i..].chars().next().unwrap();
+                i += ch.len_utf8();
+            }
+        }
+        for name in stack.iter().rev() {
+            piece.push_str(&format!("</{name}>"));
+        }
+        out.push(piece);
+    }
+    Ok(out)
+}
+
+// ------------------------------------------------------------------------- exporting
+
+pub fn safe_name(value: &str) -> String {
+    let mut out: String = value
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if (c as u32) < 0x20 => '_',
+            c => c,
+        })
+        .collect();
+    out = out.trim().trim_end_matches('.').trim_end_matches(' ').to_string();
+    if out.chars().count() > 100 {
+        out = out.chars().take(100).collect::<String>().trim().to_string();
+    }
+    if out.is_empty() {
+        out = "音声".to_string();
+    }
+    let upper = out.to_ascii_uppercase();
+    let base = upper.split('.').next().unwrap_or("");
+    if matches!(base, "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9") {
+        out = format!("_{out}");
+    }
+    out
+}
+
+pub fn export_filename(settings: &Settings, card: &Card, voice_name: &str, ordinal: usize, date: &str) -> String {
+    let pattern = if settings.custom_pattern {
+        settings.pattern.as_str()
+    } else {
+        "$連番$_$話者名$_$日付$"
+    };
+    let plain = {
+        let stripped = strip_tags(&card.text);
+        let trimmed = stripped.trim();
+        if trimmed.is_empty() {
+            card.text.clone()
+        } else {
+            trimmed.chars().take(40).collect::<String>()
+        }
+    };
+    let mut value = pattern.to_string();
+    value = value.replace("$連番$", &format!("{ordinal:03}"));
+    value = value.replace("$話者名$", voice_name);
+    value = value.replace("$テキスト$", &plain);
+    value = value.replace("$日付$", date);
+    safe_name(&value)
+}
+
+pub struct ExportOutcome {
+    pub wav: PathBuf,
+    pub txt: Option<PathBuf>,
+    pub error: Option<String>,
+}
+
+/// Copy the rendered WAV to the export folder with collision-free naming, optionally
+/// writing a sidecar `.txt` with the card's original text.
+pub fn export_audio(
+    root: &Path,
+    source: &Path,
+    settings: &Settings,
+    card: &Card,
+    voice_name: &str,
+    ordinal: usize,
+    date: &str,
+) -> Result<ExportOutcome, String> {
+    let folder = settings.export_folder(root);
+    if settings.custom_output && !folder.is_absolute() {
+        return Err("保存先は絶対パスで指定してください。".to_string());
+    }
+    fs::create_dir_all(&folder).map_err(|e| format!("保存先を作成できません: {e}"))?;
+    if !source.is_file() {
+        return Err("書き出す音声ファイルが見つかりません。".to_string());
+    }
+    let base = export_filename(settings, card, voice_name, ordinal, date);
+    let mut index = 0usize;
+    let wav = loop {
+        let name = if index == 0 {
+            base.clone()
+        } else {
+            format!("{base}_{index:03}")
+        };
+        let candidate = folder.join(format!("{name}.wav"));
+        if candidate.with_extension("txt").exists() {
+            index += 1;
+            continue;
+        }
+        match fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
+            Ok(mut dest) => {
+                use std::io::Write;
+                let bytes = fs::read(source).map_err(|e| format!("音声を読み込めません: {e}"))?;
+                dest.write_all(&bytes).map_err(|e| {
+                    let _ = fs::remove_file(&candidate);
+                    format!("書き出しに失敗しました: {e}")
+                })?;
+                break candidate;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                index += 1;
+            }
+            Err(e) => return Err(format!("書き出しに失敗しました: {e}")),
+        }
+    };
+    let mut txt_path = None;
+    let mut error = None;
+    if settings.txt {
+        let txt = wav.with_extension("txt");
+        match fs::OpenOptions::new().write(true).create_new(true).open(&txt) {
+            Ok(mut f) => {
+                use std::io::Write;
+                let mut content = Vec::from([0xEFu8, 0xBB, 0xBF]);
+                content.extend_from_slice(card.text.as_bytes());
+                if f.write_all(&content).is_ok() {
+                    txt_path = Some(txt);
+                } else {
+                    error = Some("WAVは保存済みですがTXT保存に失敗しました。".to_string());
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if fs::read_to_string(&txt).map(|t| t.trim_start_matches('\u{feff}') == card.text).unwrap_or(false) {
+                    txt_path = Some(txt);
+                } else {
+                    error = Some("TXTが同名で存在します。保存先を確認してください。".to_string());
+                }
+            }
+            Err(e) => error = Some(format!("WAVは保存済みですがTXT保存に失敗しました: {e}")),
+        }
+    }
+    Ok(ExportOutcome {
+        wav,
+        txt: txt_path,
+        error,
+    })
+}
+
+#[derive(Debug, Clone)]
+pub struct ResolvedVoiceForJob {
+    pub voice: Voice,
+    pub audio_path: PathBuf,
+}
+
+pub fn model_supports_voice_design(spec: &ModelSpec) -> bool {
+    spec.supports_voice_design
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dictionary_skips_tags() {
+        let mut d = Dictionary::new();
+        d.insert("今日".to_string(), "きょう".to_string());
+        let out = apply_dictionary_preserving_tags("[calm]今日は<soft>今日</soft>", &d);
+        // Tag markup itself stays untouched; spoken words inside a scoped span are read text.
+        assert_eq!(out, "[calm]きょうは<soft>きょう</soft>");
+    }
+
+    #[test]
+    fn split_is_lossless_for_plain_text() {
+        let text = "あいうえお。".repeat(40);
+        let parts = split_text(&text, &Dictionary::new(), 1.0, 5.0).unwrap();
+        assert!(parts.len() > 1);
+        let joined: String = parts.iter().map(|s| s.replace("</soft>", "").replace("<soft>", "")).collect();
+        assert_eq!(joined, text);
+    }
+
+    #[test]
+    fn split_balances_scoped_tags() {
+        let text = format!("<soft>{}</soft>", "あ".repeat(300));
+        let parts = split_text(&text, &Dictionary::new(), 1.0, 5.0).unwrap();
+        assert!(parts.len() > 1);
+        for part in &parts {
+            assert_eq!(part.matches("<soft>").count(), part.matches("</soft>").count());
+        }
+    }
+
+    #[test]
+    fn safe_name_replaces_reserved_characters() {
+        assert_eq!(safe_name("a/b:c*d?"), "a_b_c_d_");
+        assert_eq!(safe_name("CON"), "_CON");
+    }
+}

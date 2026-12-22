@@ -1,0 +1,255 @@
+mod app;
+mod audio;
+mod engine;
+mod features;
+mod models;
+mod server;
+mod speech;
+mod store;
+
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use engine::{device_label, Engine, SynthJob};
+use store::Generation;
+
+fn usage() {
+    println!(
+        "Irodori-Rust v0.1.0 — Irodori-TTS v5 native Windows app (speech.cpp)\n\
+         \n\
+         使い方:\n\
+           irodori-rust                        GUI を起動（既定）\n\
+           irodori-rust devices                利用可能な実行機器を表示\n\
+           irodori-rust models                 モデル一覧と取得状況を表示\n\
+           irodori-rust pull <model_id>        モデルをダウンロード\n\
+           irodori-rust synth --model <id> --text <text> [--out out.wav]\n\
+               [--voice-id <id>] [--ref-wav <path>] [--voice-caption <text>]\n\
+               [--style-caption <text>] [--continuation-wav <path>] [--original-text <text>]\n\
+               [--steps N] [--seed N] [--seconds F] [--duration-scale F] [--device auto|gpu|cpu|<name>]\n\
+         \n\
+         モデル id: irodori-tts-v5:q5_k (既定), irodori-tts-v5:q8_0, irodori-tts-v5-mf:q8_0,\n\
+                    irodori-tts-v5-pdd4:q8_0, irodori-tts-v5-pdd2:q8_0"
+    );
+}
+
+fn fail(message: impl std::fmt::Display) -> ! {
+    eprintln!("エラー: {message}");
+    std::process::exit(1);
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let root = store::workspace_root();
+    if let Err(e) = store::ensure_workspace(&root) {
+        fail(e);
+    }
+    let speech_dir = store::speech_dir(&root);
+    match args.first().map(|s| s.as_str()) {
+        None => {
+            if let Err(e) = app::run_gui(root) {
+                fail(e);
+            }
+        }
+        Some("help" | "--help" | "-h") => usage(),
+        Some("version" | "--version" | "-V") => println!("irodori-rust 0.1.0"),
+        Some("devices") => {
+            let engine = Engine::new(&speech_dir).unwrap_or_else(|e| fail(e));
+            println!("speech.cpp {}", engine.library_version);
+            if engine.devices.is_empty() {
+                println!("(デバイスが見つかりません)");
+            }
+            for d in &engine.devices {
+                println!(
+                    "{}\t{}\t{}\t{:.1} GB total / {:.1} GB free",
+                    d.name,
+                    d.kind,
+                    d.description.trim(),
+                    d.total_bytes as f64 / 1e9,
+                    d.free_bytes as f64 / 1e9
+                );
+            }
+        }
+        Some("models") => {
+            let (statuses, err) = models::all_statuses(&root);
+            if let Some(e) = err {
+                eprintln!("警告: {e}");
+            }
+            for s in &statuses {
+                let state = if s.fetched {
+                    "取得済み".to_string()
+                } else if s.partial_bytes > 0 {
+                    format!("途中 {:.1} MB", s.partial_bytes as f64 / 1_048_576.0)
+                } else if s.size_bytes > 0 {
+                    format!("未取得（{:.1} MB）", s.size_bytes as f64 / 1_048_576.0)
+                } else {
+                    "未取得".to_string()
+                };
+                println!("{}\t{}\t{} steps\t{}", s.spec.id, s.spec.name, s.spec.steps, state);
+                if !s.path.as_os_str().is_empty() {
+                    println!("\t{}", s.path.display());
+                }
+            }
+        }
+        Some("pull") => {
+            let id = args.get(1).unwrap_or_else(|| fail("pull には model_id が必要です"));
+            let spec = models::find_model(id).unwrap_or_else(|| fail(format!("未知のモデル: {id}")));
+            let cancel = Arc::new(AtomicBool::new(false));
+            let started = Instant::now();
+            let mut last = Instant::now();
+            let mut cb = |done: u64, total: u64| {
+                if last.elapsed() >= Duration::from_millis(250) || done == total {
+                    last = Instant::now();
+                    let pct = if total > 0 { done as f64 / total as f64 * 100.0 } else { 0.0 };
+                    println!(
+                        "  {:.1}%  {:.1} / {:.1} MB  ({:.1} MB/s)",
+                        pct,
+                        done as f64 / 1_048_576.0,
+                        total as f64 / 1_048_576.0,
+                        done as f64 / 1_048_576.0 / started.elapsed().as_secs_f64().max(0.01)
+                    );
+                }
+            };
+            match models::ensure_model(&root, spec, Some(&mut cb), &cancel) {
+                Ok(path) => println!("取得完了: {}", path.display()),
+                Err(e) => fail(e),
+            }
+        }
+        Some("synth") => run_synth_cli(&root, &speech_dir, &args[1..]),
+        Some("serve") => run_serve(root.clone(), &speech_dir, &args[1..]),
+        Some("play") => {
+            let path = args.get(1).unwrap_or_else(|| fail("play には音声ファイルのパスが必要です"));
+            let path = PathBuf::from(path);
+            audio::play_audio(&path).unwrap_or_else(|e| fail(e));
+            println!("再生中: {}", path.display());
+            let secs = audio::wav_duration_seconds(&path).unwrap_or(2.0).min(10.0);
+            std::thread::sleep(std::time::Duration::from_secs_f64(secs + 0.3));
+            audio::stop_playback();
+            println!("再生終了");
+        }
+        Some(other) => {
+            eprintln!("未知のコマンド: {other}");
+            usage();
+            std::process::exit(2);
+        }
+    }
+}
+
+fn arg_value(args: &[String], name: &str) -> Option<String> {
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == name {
+            return args.get(i + 1).cloned();
+        }
+        if let Some(rest) = args[i].strip_prefix(&format!("{name}=")) {
+            return Some(rest.to_string());
+        }
+        i += 1;
+    }
+    None
+}
+
+fn run_synth_cli(root: &std::path::Path, speech_dir: &std::path::Path, args: &[String]) {
+    let text = arg_value(args, "--text").unwrap_or_else(|| fail("--text は必須です"));
+    let out_path = PathBuf::from(arg_value(args, "--out").unwrap_or_else(|| "output.wav".to_string()));
+    let mut generation = Generation::default();
+    if let Some(v) = arg_value(args, "--steps") {
+        generation.steps = Some(v.parse().unwrap_or_else(|_| fail("--steps が不正です")));
+    }
+    if let Some(v) = arg_value(args, "--seed") {
+        generation.seed = Some(v.parse().unwrap_or_else(|_| fail("--seed が不正です")));
+    }
+    if let Some(v) = arg_value(args, "--seconds") {
+        generation.seconds = Some(v.parse().unwrap_or_else(|_| fail("--seconds が不正です")));
+    }
+    if let Some(v) = arg_value(args, "--duration-scale") {
+        generation.duration_scale = v.parse().unwrap_or_else(|_| fail("--duration-scale が不正です"));
+    }
+    if let Err(e) = generation.validate() {
+        fail(e);
+    }
+
+    let voices = store::load_voices(root);
+    let voice_id = arg_value(args, "--voice-id");
+    let mut model_id = arg_value(args, "--model").unwrap_or_else(|| models::DEFAULT_MODEL_ID.to_string());
+    let mut ref_wav = arg_value(args, "--ref-wav").map(PathBuf::from);
+    let mut style_caption = arg_value(args, "--style-caption").unwrap_or_default();
+    if let Some(id) = &voice_id {
+        let voice = voices
+            .iter()
+            .find(|v| v.id == *id)
+            .unwrap_or_else(|| fail(format!("話者 id が見つかりません: {id}")));
+        model_id = voice.model.clone();
+        ref_wav = Some(root.join(&voice.audio));
+        if style_caption.trim().is_empty() {
+            style_caption = voice.style().to_string();
+        }
+    }
+    let spec = models::find_model(&model_id).unwrap_or_else(|| fail(format!("未知のモデル: {model_id}")));
+    let device = arg_value(args, "--device").unwrap_or_else(|| "auto".to_string());
+    let voice_caption = arg_value(args, "--voice-caption").unwrap_or_default();
+    if ref_wav.is_some() && !voice_caption.trim().is_empty() {
+        fail("お手本音声と声の説明（Voice Caption）は同時に指定できません。");
+    }
+    if !voice_caption.trim().is_empty() && !spec.supports_voice_design {
+        fail("公式高速版（v5-MF）は Voice Caption に対応していません。");
+    }
+
+    let mut engine = Engine::new(speech_dir).unwrap_or_else(|e| fail(e));
+    let resolved = engine::resolve_device(&device, &engine.devices);
+    println!("モデル: {} / 実行機器: {}", spec.name, device_label(&resolved, &engine.devices));
+    let job = SynthJob {
+        text,
+        model_id: model_id.clone(),
+        device,
+        voice_caption,
+        style_caption,
+        reference_wav: ref_wav,
+        continuation_wav: arg_value(args, "--continuation-wav").map(PathBuf::from),
+        original_text: arg_value(args, "--original-text"),
+        generation,
+        codec_decoder: store::Settings::load(root).codec_decoder,
+        seed: None,
+        max_seconds: spec.max_seconds,
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    match engine.synthesize(root, &job, None, "", 0.0, 1.0, cancel) {
+        Ok(result) => {
+            if let Err(e) = audio::write_wav_pcm24(&out_path, &result.audio, result.sample_rate) {
+                fail(e);
+            }
+            println!(
+                "Saved: {} (seed={}, device={}, sample_rate={} Hz)",
+                out_path.display(),
+                result.seed,
+                result.device,
+                result.sample_rate
+            );
+        }
+        Err(e) => fail(e),
+    }
+}
+
+
+fn run_serve(root: PathBuf, speech_dir: &std::path::Path, args: &[String]) {
+    let host = arg_value(args, "--host").unwrap_or_else(|| "127.0.0.1".to_string());
+    let port: u16 = arg_value(args, "--port")
+        .unwrap_or_else(|| "9880".to_string())
+        .parse()
+        .unwrap_or_else(|_| fail("--port が不正です"));
+    let engine = Engine::new(speech_dir).unwrap_or_else(|e| fail(e));
+    let engine = Arc::new(std::sync::Mutex::new(engine));
+    match server::start_server(root, engine, &host, port) {
+        Ok((addr, cancel)) => {
+            println!("Irodori-Rust local HTTP API: http://{addr}");
+            println!("  GET  /healthz  /devices  /v1/models  /v1/voices");
+            println!("  POST /v1/irodori/synthesize  /v1/audio/speech  (stream=true で句単位ストリーミング)");
+            println!("Ctrl+C で終了します。");
+            while !cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+        }
+        Err(e) => fail(e),
+    }
+}
