@@ -9,6 +9,8 @@
 
 **Rust** で書かれた Windows 向けネイティブデスクトップ音声スタジオです。推論エンジンは **speech.cpp v0.19.0**（GGML / Vulkan / CPU、MIT License）を `speech.dll` の C ABI 経由で呼び出します。
 
+**ドキュメント:** [使用解説書（日本語）](../docs/USAGE.ja.md) ｜ [User Guide (English)](../docs/USAGE.md)
+
 - 対応モデル（すべて MIT・厳選 5 種）
   - 標準 v5（40 ステップ・Q5_K / Q8_0）— 言葉からの声作成・CFG 対応
   - 公式高速 v5-MF（4 ステップ・Q8_0）— 参照音声専用
@@ -18,7 +20,7 @@
   - **音声作成**: 複数セリフの台本（カード）、話者選択、話し方（Style Caption）、続き生成、話速（FFmpeg atempo）、終了無音、生成設定（CFG、steps、seed、seconds、duration_scale など）、長文の自動分割、台本の自動保存、自動書き出し
   - **声の登録・管理**: 手元の音声（1〜120 秒）からのクローン登録、言葉からのボイスデザイン（候補生成 → 選択して登録）、名前・モデル・話し方・**アバター画像**の編集、音声差し替え、削除
   - **モデル**: 5 モデルの一覧・取得状況・ダウンロード（Range 再開・進捗・SHA-256 検証）・削除
-  - **読み辞書**: `config/reading_dictionary.json` の登録・更新・削除（タグ `[...]` / `<...>` の中身は置換しない）
+  - **読み辞書**: `config/reading_dictionary.json` の登録・更新・削除（タグ表記 `[...]` / `<soft>` は壊さず本文に適用。`<soft>…</soft>` 内の本文も置換対象）
   - **元に戻す／やり直し**: 入力スナップショット（カード・生成設定・辞書 ON/OFF）を最大 100 段。カードの生成結果・状態はカード ID ごとに復元。ツールバーのボタンと `Ctrl+Z` / `Ctrl+Y`（`Ctrl+Shift+Z`）
   - **入力済みデータの保存・呼び出し**: `irodori-input` v1 JSON（台本の入力だけを保存し、生成結果や音声パスは含めない）。未登録の話者は「未登録の話者」として保持し、話者を選び直せます
   - **まとめ音声**: 生成済みセリフを順に結合した WAV と、セリフごとの WAV（＋設定時は同名 TXT）を格納した ZIP を保存。現在の入力と一致しない（未生成・入力変更後）セリフがあれば保存を拒否
@@ -150,6 +152,7 @@ Irodori-Rust-GUI/
 │   ├── models.rs    # 5 モデルの定義・カタログ・ダウンロード・SHA-256
 │   ├── store.rs     # 設定・話者・台本・読み辞書・分割・書き出し
 │   └── audio.rs     # WAV I/O・FFmpeg・MCI 再生
+├── docs/            # 使用解説書（日本語: USAGE.ja.md / English: USAGE.md）
 ├── runtime/speech/  # speech.cpp v0.19.0 バイナリ（MIT）
 ├── assets/fonts/    # Zen Maru Gothic（SIL OFL 1.1）
 ├── licenses/        # 各ライセンス・THIRD-PARTY-NOTICES

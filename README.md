@@ -9,6 +9,8 @@
 
 A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engine is **speech.cpp v0.19.0** (GGML / Vulkan / CPU, MIT License), called through the C ABI of `speech.dll`.
 
+**Documentation:** [User Guide (English)](docs/USAGE.md) ｜ [使用解説書（日本語）](docs/USAGE.ja.md)
+
 - Supported models (5 curated MIT models)
   - Standard v5 (40 steps, Q5_K / Q8_0) — voice design from captions, CFG
   - Official fast v5-MF (4 steps, Q8_0) — reference audio only
@@ -18,7 +20,7 @@ A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engi
   - **Audio creation**: multi-line script cards, speaker selection, style captions, continuation from the previous line, speed (FFmpeg atempo), trailing silence, generation settings (CFG, steps, seed, seconds, duration_scale, etc.), automatic long-text splitting, auto-save, auto-export
   - **Voice registration & management**: clone from local audio (1–120 s), voice design from captions (generate candidates → pick one to register), edit name/model/style/**avatar image**, replace reference audio, delete
   - **Models**: list/status/download/delete for the 5 models (Range resume, progress, SHA-256 verification)
-  - **Reading dictionary**: add/update/delete entries in `config/reading_dictionary.json` (tag syntax `[...]` / `<...>` is preserved)
+  - **Reading dictionary**: add/update/delete entries in `config/reading_dictionary.json` (tag markup `[...]` / `<soft>` is preserved; spoken text inside a scoped tag `<soft>…</soft>` is still replaced)
   - **Undo / Redo**: up to 100 input snapshots (cards, generation settings, dictionary ON/OFF); each card's rendered result/status is restored by card ID. Toolbar buttons and `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`)
   - **Input data save / load**: portable `irodori-input` v1 JSON containing only inputs (never generated results or audio paths). Unknown voices are kept as missing voices so you can pick a new speaker
   - **Bundles**: concatenated WAV of rendered lines, or a ZIP with one WAV per line (plus sidecar TXT when enabled). Saving is refused when any line is ungenerated or its inputs changed since generation
@@ -150,6 +152,7 @@ Irodori-Rust-GUI/
 │   ├── models.rs    # Model catalog, download, SHA-256
 │   ├── store.rs     # Settings, voices, projects, reading dictionary, splitting, export
 │   └── audio.rs     # WAV I/O, FFmpeg, MCI playback
+├── docs/            # Usage guides (English: USAGE.md / Japanese: USAGE.ja.md)
 ├── runtime/speech/  # speech.cpp v0.19.0 binaries (MIT)
 ├── assets/fonts/    # Zen Maru Gothic (SIL OFL 1.1)
 ├── licenses/        # License notices

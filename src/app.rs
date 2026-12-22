@@ -1331,7 +1331,7 @@ impl App {
 
     fn dictionary_tab(&mut self, ui: &mut egui::Ui) {
         ui.heading("読み辞書");
-        ui.label("表記 → 読み方の置換。タグ（[...] と <soft>…</soft> の中身）は保護されます。元の文章は変更しません。");
+        ui.label("表記 → 読み方の置換。タグ表記（[...] や <soft> など）は壊さず、本文に適用されます（<soft>…</soft> 内の本文も置換対象）。元の文章は変更しません。");
         ui.separator();
         ui.horizontal(|ui| {
             ui.label("表記:");
