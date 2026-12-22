@@ -283,7 +283,7 @@ impl App {
                 if let Some(tex) = self.logo_texture.clone() {
                     ui.add(egui::Image::new(egui::load::SizedTexture::new(
                         tex.id(),
-                        egui::vec2(32.0, 32.0),
+                        egui::vec2(36.0, 36.0),
                     )));
                 }
                 ui.heading("Irodori-Rust");
@@ -343,7 +343,7 @@ impl App {
     fn nav_panel(&mut self, ui: &mut egui::Ui) {
         egui::Panel::left("nav")
             .resizable(false)
-            .default_size(190.0)
+            .default_size(210.0)
             .show(ui, |ui| {
                 ui.add_space(8.0);
                 for (tab, label) in [
@@ -356,7 +356,7 @@ impl App {
                 ] {
                     let selected = self.tab == tab;
                     if ui
-                        .add_sized([ui.available_width(), 34.0], egui::Button::new(label).selected(selected))
+                        .add_sized([ui.available_width(), 40.0], egui::Button::new(label).selected(selected))
                         .clicked()
                     {
                         self.tab = tab;
@@ -525,7 +525,7 @@ impl App {
                 ui.label("読み上げ文章（タグ可）:");
                 ui.add(
                     egui::TextEdit::multiline(&mut card.text)
-                        .desired_rows(5)
+                        .desired_rows(6)
                         .desired_width(f32::INFINITY)
                         .hint_text("[calm, measured narration]こんにちは。"),
                 );
@@ -684,7 +684,7 @@ impl App {
                 let busy = self.busy.is_some();
                 ui.horizontal(|ui| {
                     if ui
-                        .add_enabled(!busy && !card.text.trim().is_empty(), egui::Button::new("このセリフを生成").min_size(egui::vec2(180.0, 34.0)))
+                        .add_enabled(!busy && !card.text.trim().is_empty(), egui::Button::new("このセリフを生成").min_size(egui::vec2(200.0, 40.0)))
                         .clicked()
                     {
                         self.project.cards[idx] = card.clone();
@@ -692,7 +692,7 @@ impl App {
                         started_generation = true;
                     }
                     if ui
-                        .add_enabled(!busy, egui::Button::new("すべて生成").min_size(egui::vec2(150.0, 34.0)))
+                        .add_enabled(!busy, egui::Button::new("すべて生成").min_size(egui::vec2(170.0, 40.0)))
                         .clicked()
                     {
                         self.project.cards[idx] = card.clone();
@@ -908,7 +908,7 @@ impl App {
                     if let Some(tex) = self.avatar_texture(ui.ctx(), &v.avatar) {
                         ui.add(egui::Image::new(egui::load::SizedTexture::new(
                             tex.id(),
-                            egui::vec2(28.0, 28.0),
+                            egui::vec2(36.0, 36.0),
                         )));
                     }
                     let label = format!("{} 【{}】", v.name, model_short(&v.model));
@@ -971,7 +971,7 @@ impl App {
                         if let Some(tex) = self.avatar_texture(ui.ctx(), &avatar_rel) {
                             ui.add(egui::Image::new(egui::load::SizedTexture::new(
                                 tex.id(),
-                                egui::vec2(64.0, 64.0),
+                                egui::vec2(84.0, 84.0),
                             )));
                         }
                     }
@@ -2018,6 +2018,38 @@ impl eframe::App for App {
 }
 
 
+fn setup_ui_scale(ctx: &egui::Context) {
+    ctx.set_zoom_factor(1.25);
+    ctx.all_styles_mut(|style| {
+        style.text_styles = [
+            (
+                egui::TextStyle::Heading,
+                egui::FontId::new(24.0, egui::FontFamily::Proportional),
+            ),
+            (
+                egui::TextStyle::Body,
+                egui::FontId::new(16.0, egui::FontFamily::Proportional),
+            ),
+            (
+                egui::TextStyle::Button,
+                egui::FontId::new(16.0, egui::FontFamily::Proportional),
+            ),
+            (
+                egui::TextStyle::Small,
+                egui::FontId::new(13.5, egui::FontFamily::Proportional),
+            ),
+            (
+                egui::TextStyle::Monospace,
+                egui::FontId::new(15.0, egui::FontFamily::Monospace),
+            ),
+        ]
+        .into();
+        style.spacing.item_spacing = egui::vec2(8.0, 7.0);
+        style.spacing.button_padding = egui::vec2(10.0, 6.0);
+        style.spacing.interact_size = egui::vec2(40.0, 24.0);
+    });
+}
+
 fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(
@@ -2056,8 +2088,8 @@ fn logo_rgba() -> Option<(Vec<u8>, u32, u32)> {
 pub fn run_gui(root: PathBuf) -> Result<(), String> {
     let app = App::new(root.clone())?;
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([1280.0, 860.0])
-        .with_min_inner_size([960.0, 640.0])
+        .with_inner_size([1520.0, 920.0])
+        .with_min_inner_size([1100.0, 700.0])
         .with_title("Irodori-Rust");
     if let Some((rgba, width, height)) = logo_rgba() {
         viewport = viewport.with_icon(egui::IconData {
@@ -2075,6 +2107,7 @@ pub fn run_gui(root: PathBuf) -> Result<(), String> {
         options,
         Box::new(move |cc| {
             setup_fonts(&cc.egui_ctx);
+            setup_ui_scale(&cc.egui_ctx);
             apply_theme_to_ctx(&cc.egui_ctx, &app.settings);
             Ok(Box::new(app))
         }),
