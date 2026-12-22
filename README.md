@@ -35,7 +35,7 @@ cargo build --release
 copy target\release\irodori-rust.exe .\irodori-rust.exe
 ```
 
-Requirements: Rust 1.99+ (`x86_64-pc-windows-msvc`). `runtime/speech` and `assets/fonts` are included in the repository. FFmpeg is optional and used only for speed changes and non-WAV input; the app looks for `ffmpeg.exe` on `PATH` or at `runtime/ffmpeg/bin/ffmpeg.exe`.
+A prebuilt `irodori-rust.exe` is included at the repository root. Requirements to build: Rust 1.99+ (`x86_64-pc-windows-msvc`). `runtime/speech` and `assets/fonts` are included in the repository. FFmpeg is optional and used only for speed changes and non-WAV input; the app looks for `ffmpeg.exe` on `PATH` or at `runtime/ffmpeg/bin/ffmpeg.exe`.
 
 ## Usage
 

@@ -35,7 +35,7 @@ cargo build --release
 copy target\release\irodori-rust.exe .\irodori-rust.exe
 ```
 
-Rust 1.99+（`x86_64-pc-windows-msvc`）。`runtime/speech` と `assets/fonts` はリポジトリに同梱済みです。FFmpeg は話速変更・非 WAV 入力のときだけ使用し、`PATH` 上の `ffmpeg.exe` または `runtime/ffmpeg/bin/ffmpeg.exe` を探します。
+ビルド済みの `irodori-rust.exe` をリポジトリ直下に同梱しています。ビルド要件: Rust 1.99+（`x86_64-pc-windows-msvc`）。`runtime/speech` と `assets/fonts` はリポジトリに同梱済みです。FFmpeg は話速変更・非 WAV 入力のときだけ使用し、`PATH` 上の `ffmpeg.exe` または `runtime/ffmpeg/bin/ffmpeg.exe` を探します。
 
 ## 実行
 
