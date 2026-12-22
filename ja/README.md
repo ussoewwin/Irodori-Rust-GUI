@@ -1,5 +1,10 @@
 # Irodori-Rust-GUI
 
+<p align="center">
+  <img src="../logo.png" alt="Irodori-Rust-GUI ロゴ" width="320">
+</p>
+
+
 <table align="center">
   <tr>
     <td align="center" bgcolor="#e5e7eb" width="88" height="36"><a href="../README.md"><font color="#4b5563"><b>EN</b></font></a></td>

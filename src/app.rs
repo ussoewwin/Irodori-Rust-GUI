@@ -70,6 +70,7 @@ pub struct App {
     // local HTTP API server
     server_cancel: Option<Arc<AtomicBool>>,
     server_status: String,
+    logo_texture: Option<egui::TextureHandle>,
 
     // voice tab
     selected_voice_id: String,
@@ -142,6 +143,7 @@ impl App {
             avatar_textures: HashMap::new(),
             server_cancel: None,
             server_status: "API サーバー停止中".to_string(),
+            logo_texture: None,
             selected_voice_id: String::new(),
             edit_voice_name: String::new(),
             edit_voice_model: default_model.clone(),
@@ -278,6 +280,12 @@ impl App {
         egui::Panel::top("top_bar").show(ui, |ui| {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
+                if let Some(tex) = self.logo_texture.clone() {
+                    ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                        tex.id(),
+                        egui::vec2(32.0, 32.0),
+                    )));
+                }
                 ui.heading("Irodori-Rust");
                 ui.weak("v0.1.0");
                 ui.separator();
@@ -1554,6 +1562,16 @@ impl App {
 
     fn about_tab(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            if let Some(tex) = self.logo_texture.clone() {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(8.0);
+                    ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                        tex.id(),
+                        egui::vec2(180.0, 180.0),
+                    )));
+                    ui.add_space(6.0);
+                });
+            }
             ui.heading("Irodori-Rust v0.1.0");
             ui.label("Irodori-TTS v5 をローカルで使える Windows 向けネイティブデスクトップ音声スタジオです。");
             ui.separator();
@@ -1576,6 +1594,23 @@ impl App {
 }
 
 impl App {
+    fn ensure_logo(&mut self, ctx: &egui::Context) {
+        if self.logo_texture.is_some() {
+            return;
+        }
+        if let Some((rgba, width, height)) = logo_rgba() {
+            let color = egui::ColorImage::from_rgba_unmultiplied(
+                [width as usize, height as usize],
+                rgba.as_slice(),
+            );
+            self.logo_texture = Some(ctx.load_texture(
+                "app_logo",
+                color,
+                egui::TextureOptions::LINEAR,
+            ));
+        }
+    }
+
     fn capture_outcomes(&mut self) {
         for c in &self.project.cards {
             self.outcomes.insert(
@@ -1943,6 +1978,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.pump_messages();
         self.apply_theme(&ctx);
+        self.ensure_logo(&ctx);
         if !ctx.egui_wants_keyboard_input() {
             let (do_undo, do_redo) = ctx.input(|i| {
                 (
@@ -2010,13 +2046,28 @@ fn setup_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
+fn logo_rgba() -> Option<(Vec<u8>, u32, u32)> {
+    let img = image::load_from_memory(include_bytes!("../assets/logo_ui.png")).ok()?;
+    let rgba = img.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    Some((rgba.into_raw(), width, height))
+}
+
 pub fn run_gui(root: PathBuf) -> Result<(), String> {
     let app = App::new(root.clone())?;
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1280.0, 860.0])
+        .with_min_inner_size([960.0, 640.0])
+        .with_title("Irodori-Rust");
+    if let Some((rgba, width, height)) = logo_rgba() {
+        viewport = viewport.with_icon(egui::IconData {
+            rgba,
+            width,
+            height,
+        });
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1280.0, 860.0])
-            .with_min_inner_size([960.0, 640.0])
-            .with_title("Irodori-Rust"),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
