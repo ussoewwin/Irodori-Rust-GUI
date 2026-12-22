@@ -279,7 +279,7 @@ impl App {
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("top_bar").show(ui, |ui| {
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if let Some(tex) = self.logo_texture.clone() {
                     ui.add(egui::Image::new(egui::load::SizedTexture::new(
                         tex.id(),
@@ -380,7 +380,7 @@ impl App {
     // ------------------------------------------------------------------ editor tab
 
     fn editor_tab(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("台本名:");
             ui.add(egui::TextEdit::singleline(&mut self.project.name).desired_width(260.0));
             if ui.button("新規台本").clicked() {
@@ -570,7 +570,7 @@ impl App {
                     ));
                 }
 
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label("話者:");
                     let current_name = voices
                         .iter()
@@ -624,7 +624,7 @@ impl App {
                         }
                     }
                 });
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label("話速:");
                     ui.add(egui::Slider::new(&mut card.speed, 0.75..=1.5).step_by(0.01).text("倍（0.75〜1.50）"));
                     ui.separator();
@@ -637,7 +637,7 @@ impl App {
                         ui.label(format!("状態: {}", card.status));
                         if let Some(r) = &card.result {
                             ui.small(format!("seed={}", r.seed));
-                            ui.small(&r.path);
+                            ui.small(shorten(&r.path, 46)).on_hover_text(&r.path);
                             if Path::new(&r.path).is_file() {
                                 let play_path = PathBuf::from(&r.path);
                                 if ui.button("▶ 再生").clicked() {
@@ -648,7 +648,7 @@ impl App {
                                 }
                             }
                             if let Some(exp) = &r.exported {
-                                ui.small(format!("書き出し: {exp}"));
+                                ui.small(format!("書き出し: {}", shorten(exp, 46))).on_hover_text(exp);
                             }
                         }
                     });
@@ -661,7 +661,7 @@ impl App {
                 // Generation settings
                 egui::CollapsingHeader::new("生成設定（全カード共通）").show(ui, |ui| {
                     let g = &mut self.project.generation;
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label("duration_scale:");
                         ui.add(egui::DragValue::new(&mut g.duration_scale).range(0.5..=1.5).speed(0.01));
                         ui.separator();
@@ -706,7 +706,7 @@ impl App {
                 ui.add_space(6.0);
 
                 let busy = self.busy.is_some();
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui
                         .add_enabled(!busy && !card.text.trim().is_empty(), egui::Button::new("このセリフを生成").min_size(egui::vec2(200.0, 40.0)))
                         .clicked()
@@ -940,7 +940,7 @@ impl App {
             let mut select_id: Option<String> = None;
             for v in &voices_snapshot {
                 let selected = v.id == self.selected_voice_id;
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if let Some(tex) = self.avatar_texture(ui.ctx(), &v.avatar) {
                         ui.add(egui::Image::new(egui::load::SizedTexture::new(
                             tex.id(),
@@ -951,7 +951,7 @@ impl App {
                     if ui.selectable_label(selected, label).clicked() {
                         select_id = Some(v.id.clone());
                     }
-                    ui.small(v.style());
+                    ui.small(shorten(v.style(), 26)).on_hover_text(v.style());
                     if ui.button("▶ 試聴").clicked() {
                         let p = self.root.join(&v.audio);
                         match audio::play_audio(&p) {
@@ -987,13 +987,13 @@ impl App {
                 ui.strong("選択中の声を編集");
                 egui::Grid::new("voice_edit").num_columns(2).show(ui, |ui| {
                     ui.label("名前");
-                    ui.add(egui::TextEdit::singleline(&mut self.edit_voice_name).desired_width(360.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.edit_voice_name).desired_width(300.0));
                     ui.end_row();
                     ui.label("モデル");
                     model_combo(ui, "edit_voice_model", &mut self.edit_voice_model);
                     ui.end_row();
                     ui.label("話し方（Style Caption）");
-                    ui.add(egui::TextEdit::multiline(&mut self.edit_voice_style).desired_rows(2).desired_width(420.0));
+                    ui.add(egui::TextEdit::multiline(&mut self.edit_voice_style).desired_rows(2).desired_width(340.0));
                     ui.end_row();
                 });
                 let avatar_rel = self
@@ -1057,20 +1057,20 @@ impl App {
             ui.heading("＋ 新しい声を登録する");
             egui::Grid::new("voice_new").num_columns(2).show(ui, |ui| {
                 ui.label("名前");
-                ui.add(egui::TextEdit::singleline(&mut self.new_voice_name).desired_width(360.0).hint_text("例: 落ち着いた男性"));
+                ui.add(egui::TextEdit::singleline(&mut self.new_voice_name).desired_width(300.0).hint_text("例: 落ち着いた男性"));
                 ui.end_row();
                 ui.label("モデル");
                 model_combo(ui, "new_voice_model", &mut self.new_voice_model);
                 ui.end_row();
                 ui.label("話し方（Style Caption・任意）");
-                ui.add(egui::TextEdit::multiline(&mut self.new_voice_style).desired_rows(2).desired_width(420.0));
+                ui.add(egui::TextEdit::multiline(&mut self.new_voice_style).desired_rows(2).desired_width(340.0));
                 ui.end_row();
             });
             ui.add_space(4.0);
             ui.collapsing("手元の音声からクローン登録（1〜120秒）", |ui| {
                 ui.horizontal(|ui| {
                     ui.label("音声ファイル:");
-                    ui.add(egui::TextEdit::singleline(&mut self.new_voice_audio).desired_width(420.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.new_voice_audio).desired_width(340.0));
                     if ui.button("選ぶ…").clicked() {
                         if let Some(path) = rfd::FileDialog::new()
                             .add_filter("音声", &["wav", "mp3", "flac", "ogg", "m4a", "aac"])
@@ -1283,7 +1283,7 @@ impl App {
     // ------------------------------------------------------------------ models tab
 
     fn models_tab(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.heading("モデル（Irodori-TTS v5 系 5種・すべて MIT）");
             if ui.button("更新").clicked() {
                 self.refresh_models();
@@ -1298,7 +1298,7 @@ impl App {
             for status in &statuses {
                 let spec = status.spec;
                 egui::Frame::group(ui.style()).show(ui, |ui| {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.strong(spec.name);
                         ui.label(format!("[{} / {}]", spec.quant, spec.size_label));
                         ui.label(format!("既定 {} steps", spec.steps));
@@ -1310,10 +1310,9 @@ impl App {
                     } else {
                         ui.small("guidance 蒸留済み（CFG 設定は無視されます）");
                     }
-                    ui.horizontal(|ui| {
-                        if status.fetched {
+                    if status.fetched {
+                        ui.horizontal_wrapped(|ui| {
                             ui.colored_label(egui::Color32::from_rgb(20, 130, 60), "ダウンロード済み");
-                            ui.small(status.path.display().to_string());
                             if ui
                                 .add_enabled(self.busy.is_none(), egui::Button::new("削除"))
                                 .clicked()
@@ -1326,7 +1325,19 @@ impl App {
                                     Err(e) => self.set_error(e),
                                 }
                             }
-                        } else {
+                        });
+                        let rel = status
+                            .path
+                            .strip_prefix(&self.root)
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .unwrap_or_else(|_| status.path.display().to_string());
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(shorten(&rel, 72)).small())
+                                .truncate(),
+                        )
+                        .on_hover_text(status.path.display().to_string());
+                    } else {
+                        ui.horizontal_wrapped(|ui| {
                             if status.partial_bytes > 0 {
                                 ui.label(format!(
                                     "途中: {:.1} MB / {:.1} MB",
@@ -1334,7 +1345,10 @@ impl App {
                                     status.size_bytes as f64 / 1_048_576.0
                                 ));
                             } else if status.size_bytes > 0 {
-                                ui.label(format!("未取得（{:.1} MB）", status.size_bytes as f64 / 1_048_576.0));
+                                ui.label(format!(
+                                    "未取得（{:.1} MB）",
+                                    status.size_bytes as f64 / 1_048_576.0
+                                ));
                             } else {
                                 ui.label("未取得");
                             }
@@ -1360,11 +1374,11 @@ impl App {
                                     );
                                 }
                             }
-                            if let Some(err) = &status.error {
-                                ui.colored_label(egui::Color32::from_rgb(190, 40, 40), err);
-                            }
+                        });
+                        if let Some(err) = &status.error {
+                            ui.colored_label(egui::Color32::from_rgb(190, 40, 40), err);
                         }
-                    });
+                    }
                 });
                 ui.add_space(4.0);
             }
@@ -1377,11 +1391,11 @@ impl App {
         ui.heading("読み辞書");
         ui.label("表記 → 読み方の置換。タグ表記（[...] や <soft> など）は壊さず、本文に適用されます（<soft>…</soft> 内の本文も置換対象）。元の文章は変更しません。");
         ui.separator();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("表記:");
-            ui.add(egui::TextEdit::singleline(&mut self.dict_word).desired_width(160.0));
+            ui.add(egui::TextEdit::singleline(&mut self.dict_word).desired_width(140.0));
             ui.label("読み方:");
-            ui.add(egui::TextEdit::singleline(&mut self.dict_reading).desired_width(200.0));
+            ui.add(egui::TextEdit::singleline(&mut self.dict_reading).desired_width(180.0));
             if ui.button("登録 / 更新").clicked() {
                 let word = self.dict_word.trim().to_string();
                 let reading = self.dict_reading.trim().to_string();
@@ -1412,8 +1426,8 @@ impl App {
             }
             egui::Grid::new("dict_grid").num_columns(3).striped(true).show(ui, |ui| {
                 for (word, reading) in &entries {
-                    ui.label(word);
-                    ui.label(reading);
+                    ui.label(shorten(word, 32)).on_hover_text(word);
+                    ui.label(shorten(reading, 44)).on_hover_text(reading);
                     if ui.button("削除").clicked() {
                         remove_key = Some(word.clone());
                     }
@@ -1487,12 +1501,26 @@ impl App {
                     });
                 ui.end_row();
 
+                ui.label("UIの表示倍率");
+                egui::ComboBox::from_id_salt("ui_scale")
+                    .selected_text(format!("{}%", (self.settings.ui_scale * 100.0).round() as i32))
+                    .show_ui(ui, |ui| {
+                        for v in [1.0f32, 1.1, 1.25, 1.5] {
+                            ui.selectable_value(
+                                &mut self.settings.ui_scale,
+                                v,
+                                format!("{}%", (v * 100.0).round() as i32),
+                            );
+                        }
+                    });
+                ui.end_row();
+
                 ui.label("自動書き出し");
                 ui.checkbox(&mut self.settings.auto_export, "生成後に outputs/exports へ自動保存する");
                 ui.end_row();
 
                 ui.label("保存先");
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.checkbox(&mut self.settings.custom_output, "カスタム保存先");
                     if ui.button("フォルダを選ぶ…").clicked() {
                         if let Some(path) = rfd::FileDialog::new().pick_folder() {
@@ -1502,13 +1530,13 @@ impl App {
                 });
                 ui.end_row();
                 ui.label("");
-                ui.add(egui::TextEdit::singleline(&mut self.settings.output_dir).desired_width(480.0).hint_text("絶対パス"));
+                ui.add(egui::TextEdit::singleline(&mut self.settings.output_dir).desired_width(360.0).hint_text("絶対パス"));
                 ui.end_row();
 
                 ui.label("ファイル名パターン");
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.checkbox(&mut self.settings.custom_pattern, "カスタムパターン");
-                    ui.add(egui::TextEdit::singleline(&mut self.settings.pattern).desired_width(360.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.settings.pattern).desired_width(300.0));
                 });
                 ui.end_row();
                 ui.label("");
@@ -1521,7 +1549,7 @@ impl App {
             });
             ui.separator();
             ui.strong("ローカル HTTP API");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.checkbox(
                     &mut self.settings.http_api_enabled,
                     "GUI 起動時に API サーバーを自動開始（127.0.0.1 のみ）",
@@ -1531,7 +1559,7 @@ impl App {
                     egui::DragValue::new(&mut self.settings.http_api_port).range(1024..=65535),
                 );
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(self.server_cancel.is_none(), egui::Button::new("API サーバーを開始"))
                     .clicked()
@@ -1953,6 +1981,16 @@ impl App {
     }
 }
 
+fn shorten(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        text.to_string()
+    } else {
+        let mut out: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+        out.push('…');
+        out
+    }
+}
+
 fn model_short(id: &str) -> &'static str {
     match models::normalize_model_id(id).as_str() {
         "irodori-tts-v5:q5_k" => "v5 Q5_K",
@@ -2032,6 +2070,9 @@ fn apply_theme_to_ctx(ctx: &egui::Context, settings: &Settings) {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if (ctx.zoom_factor() - self.settings.ui_scale).abs() > 0.005 {
+            ctx.set_zoom_factor(self.settings.ui_scale);
+        }
         self.pump_messages();
         self.apply_theme(&ctx);
         self.ensure_logo(&ctx);
@@ -2074,8 +2115,8 @@ impl eframe::App for App {
 }
 
 
-fn setup_ui_scale(ctx: &egui::Context) {
-    ctx.set_zoom_factor(1.25);
+fn setup_ui_scale(ctx: &egui::Context, zoom: f32) {
+    ctx.set_zoom_factor(zoom);
     ctx.all_styles_mut(|style| {
         style.text_styles = [
             (
@@ -2144,7 +2185,7 @@ fn logo_rgba() -> Option<(Vec<u8>, u32, u32)> {
 pub fn run_gui(root: PathBuf) -> Result<(), String> {
     let app = App::new(root.clone())?;
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([1520.0, 880.0])
+        .with_inner_size([1520.0, 860.0])
         .with_min_inner_size([1100.0, 700.0])
         .with_title("Irodori-Rust");
     if let Some((rgba, width, height)) = logo_rgba() {
@@ -2163,7 +2204,7 @@ pub fn run_gui(root: PathBuf) -> Result<(), String> {
         options,
         Box::new(move |cc| {
             setup_fonts(&cc.egui_ctx);
-            setup_ui_scale(&cc.egui_ctx);
+            setup_ui_scale(&cc.egui_ctx, app.settings.ui_scale);
             apply_theme_to_ctx(&cc.egui_ctx, &app.settings);
             Ok(Box::new(app))
         }),

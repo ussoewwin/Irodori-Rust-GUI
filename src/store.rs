@@ -155,6 +155,7 @@ pub struct Settings {
     pub device: String,
     pub codec_decoder: String,
     pub theme: String,
+    pub ui_scale: f32,
     pub show_startup_guide: bool,
     pub auto_browser: bool,
     pub restore_input: bool,
@@ -177,6 +178,7 @@ impl Default for Settings {
             device: "auto".to_string(),
             codec_decoder: "original".to_string(),
             theme: "light".to_string(),
+            ui_scale: 1.25,
             show_startup_guide: true,
             auto_browser: true,
             restore_input: false,
@@ -206,6 +208,9 @@ impl Settings {
         }
         if !matches!(settings.theme.as_str(), "light" | "dark" | "system") {
             settings.theme = "light".to_string();
+        }
+        if !settings.ui_scale.is_finite() || !(0.8..=1.6).contains(&settings.ui_scale) {
+            settings.ui_scale = 1.25;
         }
         if settings.http_api_port == 0 {
             settings.http_api_port = 9880;

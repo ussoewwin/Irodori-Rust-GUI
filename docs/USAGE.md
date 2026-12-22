@@ -422,6 +422,7 @@ If any card fails, the app reports "Line N has no audio for the current inputs�
 | Device | `auto` (GPU first) | `Auto (GPU first)` / `GPU` / `CPU` / detected device names. `auto` and `gpu` prefer the discrete GPU with the largest total memory, then an integrated GPU, then CPU |
 | Lightweight decoder (for PDD) | Standard (original decoder) | `Standard` / `Fast (balanced)` (`w768-48k`) / `Fastest (ultra-light)` (`w384-48k`). Only effective on models that support it (PDD series) |
 | Theme | `light` | `light` / `dark` / `system`; applied immediately |
+| UI scale | 125% | 100% / 110% / 125% / 150%; applied immediately. Changes text, icon and spacing size; lower it on small screens or when content overflows |
 | Auto export | ON | Copy rendered WAVs to the export folder after generation |
 | Custom output folder | OFF | When ON, choose an absolute folder; changes the export destination |
 | Filename pattern | `$連番$_$話者名$_$日付$` | Editable when Custom pattern is ON |
@@ -678,6 +679,7 @@ When unset, the app searches up to five parent folders of the executable for `ru
 | HTTP API returns 400 | Read the `error` field. `response_format` must be `wav`/`pcm`, `speed` 0.75–1.5, `speed=1.0` with `stream=true`, and `voice` must exactly match a registered name/ID |
 | Streaming stops mid-way | A later phrase may have failed synthesis; retry non-streaming or reduce the number of phrases |
 | Old results excluded from bundles / regeneration needed | Expected: the input signature no longer matches. Regenerate the lines |
+| Text or UI is too large / overflows | Lower **UI scale** in Settings (100% / 110% / 125% / 150%). Model paths and export paths use ellipsis with the full text on hover |
 
 ---
 
