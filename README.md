@@ -7,9 +7,9 @@
   </tr>
 </table>
 
-A native **Rust** Windows desktop app that reimplements the feature set of **Easy-Irodori-TTS v3.1.1** (MIT License). The inference engine is the same **speech.cpp v0.19.0** (GGML / Vulkan / CPU, MIT License) as the Easy app, called through the C ABI of `speech.dll`.
+A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engine is **speech.cpp v0.19.0** (GGML / Vulkan / CPU, MIT License), called through the C ABI of `speech.dll`.
 
-- Supported models (5 curated MIT models, same as Easy)
+- Supported models (5 curated MIT models)
   - Standard v5 (40 steps, Q5_K / Q8_0) — voice design from captions, CFG
   - Official fast v5-MF (4 steps, Q8_0) — reference audio only
   - DeNA PDD-4 (4 steps, Q8_0) — voice design, fast decoder

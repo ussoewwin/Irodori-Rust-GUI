@@ -7,9 +7,9 @@
   </tr>
 </table>
 
-**Easy-Irodori-TTS v3.1.1**（MIT License）の機能を **Rust** で再実装した Windows 向けネイティブデスクトップ音声スタジオです。推論エンジンは Easy 版と同じ **speech.cpp v0.19.0**（GGML / Vulkan / CPU、MIT License）を `speech.dll` の C ABI 経由で呼び出します。
+**Rust** で書かれた Windows 向けネイティブデスクトップ音声スタジオです。推論エンジンは **speech.cpp v0.19.0**（GGML / Vulkan / CPU、MIT License）を `speech.dll` の C ABI 経由で呼び出します。
 
-- 対応モデル（すべて MIT・Easy 版と同じ厳選 5 種）
+- 対応モデル（すべて MIT・厳選 5 種）
   - 標準 v5（40 ステップ・Q5_K / Q8_0）— 言葉からの声作成・CFG 対応
   - 公式高速 v5-MF（4 ステップ・Q8_0）— 参照音声専用
   - 高速 PDD-4（4 ステップ・Q8_0・DeNA 蒸留）— 言葉からの声作成・軽量デコーダ対応
