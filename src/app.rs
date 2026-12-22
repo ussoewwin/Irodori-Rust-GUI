@@ -382,6 +382,24 @@ impl App {
                 if let Some(status) = self.error_message.lines().next() {
                     ui.colored_label(egui::Color32::from_rgb(190, 40, 40), status);
                 }
+                // Place the rabbit logo in the empty lower-left area of the nav panel.
+                let side = (ui.available_width() - 24.0)
+                    .min(ui.available_height() - 30.0)
+                    .clamp(0.0, 150.0);
+                if side >= 64.0 {
+                    if let Some(tex) = self.logo_texture.clone() {
+                        ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                            ui.add_space(14.0);
+                            ui.add(
+                                egui::Image::new(egui::load::SizedTexture::new(
+                                    tex.id(),
+                                    egui::vec2(side, side),
+                                ))
+                                .corner_radius(18.0),
+                            );
+                        });
+                    }
+                }
             });
     }
 
@@ -529,23 +547,35 @@ impl App {
         egui::CollapsingHeader::new(t("音声効果（音量・高さ・抑揚・ポーズ・感情）"))
             .default_open(true)
             .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    effect_slider(ui, t("音量"), &mut card.effects.volume, 0.0..=2.0, 0.01, 2, t(" 倍"));
-                    effect_slider(ui, t("高さ"), &mut card.effects.pitch, 0.5..=2.0, 0.01, 2, t(" 倍"));
-                    effect_slider(ui, t("抑揚"), &mut card.effects.intonation, 0.0..=2.0, 0.01, 2, t(" 倍"));
-                    if ui.small_button(t("初期値に戻す")).clicked() {
+                let gap = 6.0;
+                let group_extra = 20.0;
+                let col_w = ((ui.available_width() - 7.0 * gap - 2.0 * group_extra) / 8.0)
+                    .clamp(56.0, 108.0);
+                let row_w = 8.0 * col_w + 7.0 * gap + 2.0 * group_extra;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    let pad = ((ui.available_width() - row_w) / 2.0).max(0.0);
+                    if pad > 0.0 {
+                        ui.add_space(pad);
+                    }
+                    effect_slider_vertical(ui, t("音量"), &mut card.effects.volume, 0.0..=2.0, 0.01, 2, t(" 倍"), col_w);
+                    effect_slider_vertical(ui, t("高さ"), &mut card.effects.pitch, 0.5..=2.0, 0.01, 2, t(" 倍"), col_w);
+                    effect_slider_vertical(ui, t("抑揚"), &mut card.effects.intonation, 0.0..=2.0, 0.01, 2, t(" 倍"), col_w);
+                    ui.add_space(group_extra);
+                    effect_slider_vertical(ui, t("短ポーズ"), &mut card.effects.short_pause_ms, 0.0..=500.0, 5.0, 0, " ms", col_w);
+                    effect_slider_vertical(ui, t("長ポーズ"), &mut card.effects.long_pause_ms, 80.0..=2000.0, 10.0, 0, " ms", col_w);
+                    ui.add_space(group_extra);
+                    effect_slider_vertical(ui, t("喜び"), &mut card.effects.joy, 0.0..=1.0, 0.01, 2, "", col_w);
+                    effect_slider_vertical(ui, t("怒り"), &mut card.effects.anger, 0.0..=1.0, 0.01, 2, "", col_w);
+                    effect_slider_vertical(ui, t("悲しみ"), &mut card.effects.sadness, 0.0..=1.0, 0.01, 2, "", col_w);
+                });
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui.button(t("初期値に戻す")).clicked() {
                         card.effects = VoiceEffects::default();
                     }
                 });
-                ui.horizontal_wrapped(|ui| {
-                    effect_slider(ui, t("短ポーズ"), &mut card.effects.short_pause_ms, 0.0..=500.0, 5.0, 0, " ms");
-                    effect_slider(ui, t("長ポーズ"), &mut card.effects.long_pause_ms, 80.0..=2000.0, 10.0, 0, " ms");
-                });
-                ui.horizontal_wrapped(|ui| {
-                    effect_slider(ui, t("喜び"), &mut card.effects.joy, 0.0..=1.0, 0.01, 2, "");
-                    effect_slider(ui, t("怒り"), &mut card.effects.anger, 0.0..=1.0, 0.01, 2, "");
-                    effect_slider(ui, t("悲しみ"), &mut card.effects.sadness, 0.0..=1.0, 0.01, 2, "");
-                });
+                ui.add_space(4.0);
                 ui.small(t("※ 喜び/怒り/悲しみ/抑揚は Style Caption 指示＋音声処理、高さはピッチ変換（rubberband）、音量・ポーズは波形処理。ポーズ初期値(150/370ms)では自然な間を維持。"));
             });
         ui.separator();
@@ -2072,7 +2102,9 @@ fn model_combo(ui: &mut egui::Ui, id: &str, value: &mut String) {
         });
 }
 
-fn effect_slider(
+/// Vertical slider column (label on top, vertical rail, numeric value below), laid out
+/// side by side like a mixing console.
+fn effect_slider_vertical(
     ui: &mut egui::Ui,
     label: &str,
     value: &mut f32,
@@ -2080,16 +2112,44 @@ fn effect_slider(
     step: f32,
     decimals: usize,
     suffix: &str,
+    width: f32,
 ) {
-    ui.horizontal(|ui| {
-        ui.label(label);
-        ui.add(
-            egui::Slider::new(value, range)
-                .step_by(step as f64)
-                .fixed_decimals(decimals)
-                .suffix(suffix),
-        );
-    });
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, 178.0),
+        egui::Layout::top_down(egui::Align::Center),
+        |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.add(egui::Label::new(egui::RichText::new(label).size(14.0)).truncate())
+                .on_hover_text(label);
+            ui.add_space(4.0);
+            ui.allocate_ui_with_layout(
+                egui::vec2(24.0, 118.0),
+                egui::Layout::top_down(egui::Align::Center),
+                |ui| {
+                    ui.spacing_mut().slider_width = 118.0;
+                    ui.add(
+                        egui::Slider::new(value, range.clone())
+                            .vertical()
+                            .show_value(false)
+                            .step_by(step as f64)
+                            .fixed_decimals(decimals),
+                    );
+                },
+            );
+            ui.add_space(6.0);
+            let lo = *range.start();
+            let hi = *range.end();
+            ui.add(
+                egui::DragValue::new(value)
+                    .range(lo..=hi)
+                    .speed(step as f64)
+                    .fixed_decimals(decimals)
+                    .suffix(suffix)
+                    .min_size(egui::vec2((width - 12.0).max(44.0), 26.0)),
+            );
+        },
+    );
 }
 
 fn optional_i64(ui: &mut egui::Ui, label: &str, value: &mut Option<i64>, lo: i64, hi: i64, default: i64) {
