@@ -640,7 +640,10 @@ irodori-rust play <wav>            Preview via WASAPI/MCI (waits up to 10 s, the
 - Results are JSON text in `result.content[0].text`; tool errors return `isError: true` with a message.
 - Arguments are validated against the JSON Schema from `tools/list` (unknown arguments, wrong types, out-of-range values and invalid enums are rejected).
 - `synthesize` applies voice effects, speed, trailing silence and optional dictionary replacement in the same order as the GUI; `synthesize_script` renders a saved script and saves results/statuses back to it. Partial `generation` updates in `update_script` merge into existing settings; when only some cards are rendered, unregenerated continuation results after regenerated cards are cleared so stale audio is not bundled.
-- MCP error messages are in English. Stored card statuses keep their canonical Japanese values (e.g. `完了`, `失敗`); `update_settings` `language` updates the GUI language on the next GUI launch.
+- MCP error messages (engine, audio and storage errors included) are in English. Stored card statuses keep their canonical Japanese values (e.g. `完了`, `失敗`); `update_settings` `language` updates the GUI language on the next GUI launch (the running MCP process stays in English).
+- Model IDs and aliases are case-insensitive (`Q5_K`, `q5_k`, `PDD4`, `pdd_4`, `v5-mf`, etc.). `synthesize` appends `.wav` to `out` when it has no extension.
+- `synthesize_script` accepts a partial `generation` object applied only to that run (the script's saved `generation` is unchanged; results rendered with an overridden `generation` won't match the script's default signature for GUI bundles until rendered with matching settings). Each card uses its voice's model.
+- `export_bundle` accepts `gap_seconds` (0–10 s, default 0.0) to insert silence between lines for WAV bundles (not supported with `format: "zip"`). When omitted, only each card's own trailing silence separates lines.
 - Models needed by `synthesize`, `design_voice` or `synthesize_script` are downloaded automatically when missing.
 
 ---

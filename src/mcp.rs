@@ -30,6 +30,8 @@ const SUPPORTED_PROTOCOLS: [&str; 3] = ["2024-11-05", "2025-03-26", "2025-06-18"
 
 /// Run the built-in MCP server over stdio (newline-delimited JSON-RPC 2.0).
 pub fn run(root: PathBuf) -> i32 {
+    // MCP error/status strings are emitted in English regardless of GUI language.
+    crate::i18n::set_lang(1);
     if let Err(e) = store::ensure_workspace(&root) {
         eprintln!("irodori-rust mcp: failed to prepare workspace: {e}");
     }
@@ -504,7 +506,7 @@ fn tool_definitions() -> Vec<Value> {
                     "silence": {"type": "number", "minimum": 0.0, "maximum": 10.0, "description": "Trailing silence in seconds. Default 0.0."},
                     "effects": effects_schema(),
                     "apply_dictionary": {"type": "boolean", "description": "Apply config/reading_dictionary.json to text (and original_text) before synthesis. Default false."},
-                    "out": {"type": "string", "description": "Output WAV path (relative to workspace root or absolute). Default: a unique file under outputs/exports/."}
+                    "out": {"type": "string", "description": "Output WAV path (relative to workspace root or absolute; .wav is appended when omitted). Default: a unique file under outputs/exports/."}
                 }),
                 &["text"],
             ),
@@ -572,11 +574,12 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "synthesize_script",
-            "Render a saved script's cards sequentially like the GUI (dictionary, per-card voice/style/effects, speed, trailing silence, continuation, auto-export with the configured filename pattern). Updates each card's result/status and saves the script unless save_results=false. Returns generated and failed cards.",
+            "Render a saved script's cards sequentially like the GUI (dictionary, per-card voice/style/effects, speed, trailing silence, continuation, auto-export with the configured filename pattern). Updates each card's result/status and saves the script unless save_results=false. Pass generation for a one-off override of generation settings without changing the script's saved defaults. Each card uses its voice's model; use synthesize or update_voice to use a different model.",
             schema(
                 json!({
                     "script_id": {"type": "string", "description": "Script id from list_scripts."},
                     "ordinals": {"type": "array", "items": {"type": "integer", "minimum": 1}, "description": "Optional 1-based card numbers to render. Default: all non-empty cards."},
+                    "generation": generation_schema(),
                     "save_results": {"type": "boolean", "description": "Store results/statuses back into the script JSON (default true)."},
                     "auto_export": {"type": "boolean", "description": "Override settings.auto_export for this run."},
                     "device": {"type": "string", "description": "Override settings.device for this run."},
@@ -589,12 +592,13 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "export_bundle",
-            "Combine all rendered cards of a script into one WAV or a ZIP (one WAV per card plus sidecar TXT when enabled). Requires every non-empty card to be rendered with inputs matching its signature.",
+            "Combine all rendered cards of a script into one WAV or a ZIP (one WAV per card plus sidecar TXT when enabled). Requires every non-empty card to be rendered with inputs matching its signature. Use gap_seconds to add a pause between lines (e.g. 0.4 for dialogue).",
             schema(
                 json!({
                     "script_id": {"type": "string", "description": "Script id from list_scripts."},
                     "format": {"type": "string", "enum": ["wav", "zip"], "description": "Bundle format (default wav)."},
-                    "out": {"type": "string", "description": "Output path (relative to workspace root or absolute). Default: settings export folder."}
+                    "gap_seconds": {"type": "number", "minimum": 0.0, "maximum": 10.0, "description": "Silence inserted between lines in WAV bundles (default 0.0 = only the cards' own trailing silence). Not supported for ZIP."},
+                    "out": {"type": "string", "description": "Output path (relative to workspace root or absolute; .wav/.zip appended when omitted). Default: settings export folder."}
                 }),
                 &["script_id"],
             ),
@@ -867,18 +871,80 @@ fn path_fields(value: &mut Value, root: &Path, path: &Path) {
 
 fn map_model_alias(raw: &str) -> String {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "irodori-tts-v5-small" | "irodori-tts-v5" | "irodori" | "v5" | "default" => {
+        "irodori-tts-v5-small" | "irodori-tts-v5" | "irodori" | "v5" | "default" | "q5" | "q5_k" => {
             models::DEFAULT_MODEL_ID.to_string()
         }
+        "q8" | "q8_0" => "irodori-tts-v5:q8_0".to_string(),
         "irodori-tts-v5-small-mf" | "v5-mf" | "mf" => "irodori-tts-v5-mf:q8_0".to_string(),
-        "pdd-4" | "pdd4" | "irodori-tts-v5-small-pdd-4step" => {
+        "pdd-4" | "pdd4" | "pdd_4" | "pdd-4step" | "pdd-4-step" | "irodori-tts-v5-small-pdd-4step" => {
             "irodori-tts-v5-pdd4:q8_0".to_string()
         }
-        "pdd-2" | "pdd2" | "irodori-tts-v5-small-pdd-2step" => {
+        "pdd-2" | "pdd2" | "pdd_2" | "pdd-2step" | "pdd-2-step" | "irodori-tts-v5-small-pdd-2step" => {
             "irodori-tts-v5-pdd2:q8_0".to_string()
         }
         other => models::normalize_model_id(other),
     }
+}
+
+fn ensure_extension(path: PathBuf, ext: &str) -> PathBuf {
+    if path.extension().is_none() {
+        path.with_extension(ext)
+    } else {
+        path
+    }
+}
+
+fn resample_linear_local(samples: &[f32], from_sr: u32, to_sr: u32) -> Vec<f32> {
+    if from_sr == to_sr || samples.is_empty() {
+        return samples.to_vec();
+    }
+    let ratio = to_sr as f64 / from_sr as f64;
+    let out_len = ((samples.len() as f64) * ratio).round().max(1.0) as usize;
+    let mut out = Vec::with_capacity(out_len);
+    for i in 0..out_len {
+        let src = i as f64 / ratio;
+        let i0 = src.floor() as usize;
+        let frac = src - i0 as f64;
+        let a = *samples.get(i0).unwrap_or(&0.0f32) as f64;
+        let b = *samples.get(i0 + 1).unwrap_or(&(a as f32)) as f64;
+        out.push((a + (b - a) * frac) as f32);
+    }
+    out
+}
+
+/// Write a bundle WAV with `gap_seconds` of silence between consecutive items.
+fn write_bundle_wav_with_gap(
+    target: &Path,
+    items: &[features::BundleItem],
+    gap_seconds: f64,
+) -> Result<(), String> {
+    if items.is_empty() {
+        return Err("No audio items to bundle.".to_string());
+    }
+    let mut combined: Vec<f32> = Vec::new();
+    let mut rate = 0u32;
+    for (i, item) in items.iter().enumerate() {
+        let (samples, sr) = audio::read_wav_mono(&item.path)?;
+        if rate == 0 {
+            rate = sr;
+        }
+        if i > 0 {
+            let gap_n = (gap_seconds * rate as f64).round() as usize;
+            combined.extend(std::iter::repeat(0.0f32).take(gap_n));
+        }
+        if sr == rate {
+            combined.extend_from_slice(&samples);
+        } else {
+            combined.extend_from_slice(&resample_linear_local(&samples, sr, rate));
+        }
+        if combined.len() > 48_000 * 600 * 2 {
+            return Err("Combined audio is too large (limit 600 s).".to_string());
+        }
+    }
+    if target.exists() {
+        let _ = fs::remove_file(target);
+    }
+    audio::write_wav_pcm24(target, &combined, rate)
 }
 
 fn resolve_model(raw: &str) -> Result<&'static models::ModelSpec, String> {
@@ -1721,7 +1787,7 @@ impl McpServer {
             process_rendered_audio(&root, &raw_path, &folder, 1, &effects, speed, silence)?;
 
         let out_path = match opt_str(args, "out") {
-            Some(raw) => resolve_path(&root, raw),
+            Some(raw) => ensure_extension(resolve_path(&root, raw), "wav"),
             None => unique_export_path(
                 &root.join("outputs/exports"),
                 &format!("mcp_{}", store::today_yyyymmdd()),
@@ -1912,6 +1978,12 @@ impl McpServer {
             .get("auto_export")
             .and_then(|v| v.as_bool())
             .unwrap_or(settings.auto_export);
+        let run_generation = match args.get("generation").filter(|v| !v.is_null()) {
+            Some(gv) => merge_generation(&project.generation, gv)?,
+            None => project.generation.clone(),
+        };
+        let mut sig_project = project.clone();
+        sig_project.generation = run_generation.clone();
 
         let indices: Vec<usize> = match args.get("ordinals").filter(|v| !v.is_null()) {
             Some(v) => {
@@ -2131,9 +2203,9 @@ impl McpServer {
                 reference_wav: Some(root.join(&voice.audio)),
                 continuation_wav: prev_raw,
                 original_text: prev_text,
-                generation: project.generation.clone(),
+                generation: run_generation.clone(),
                 codec_decoder: codec_decoder.clone(),
-                seed: project.generation.seed,
+                seed: run_generation.seed,
                 max_seconds: spec.max_seconds,
             };
 
@@ -2219,7 +2291,8 @@ impl McpServer {
                     error_text = e.clone();
                 }
             }
-            let signature = features::card_signature(&project, idx, &card, &voices, &dictionary);
+            let signature =
+                features::card_signature(&sig_project, idx, &card, &voices, &dictionary);
             let card_result = CardResult {
                 path: final_path.to_string_lossy().into_owned(),
                 raw_path: raw_path.to_string_lossy().into_owned(),
@@ -2289,7 +2362,8 @@ impl McpServer {
             "failed": failed,
             "generated_count": generated.len(),
             "failed_count": failed.len(),
-            "results_saved": save_results
+            "results_saved": save_results,
+            "generation_overridden": args.get("generation").map(|v| !v.is_null()).unwrap_or(false)
         }))
     }
 
@@ -2310,9 +2384,17 @@ impl McpServer {
         if !matches!(format.as_str(), "wav" | "zip") {
             return Err("format must be 'wav' or 'zip'.".to_string());
         }
+        let gap_seconds = args.get("gap_seconds").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        if !gap_seconds.is_finite() || !(0.0..=10.0).contains(&gap_seconds) {
+            return Err("gap_seconds must be between 0 and 10.".to_string());
+        }
+        if format == "zip" && gap_seconds > 0.0 {
+            return Err("gap_seconds is only supported for WAV bundles, not ZIP.".to_string());
+        }
         let items = features::ready_bundle_items(&project, &voices, &dictionary)?;
+        let ext = if format == "zip" { "zip" } else { "wav" };
         let out_path = match opt_str(args, "out") {
-            Some(raw) => resolve_path(&root, raw),
+            Some(raw) => ensure_extension(resolve_path(&root, raw), ext),
             None => unique_export_path(
                 &settings.export_folder(&root),
                 &format!("bundle_{}_{}", &script_id[..8], store::today_yyyymmdd()),
@@ -2325,14 +2407,23 @@ impl McpServer {
         }
         if format == "zip" {
             features::write_bundle_zip(&out_path, &items, &settings)?;
+        } else if gap_seconds > 0.0 {
+            write_bundle_wav_with_gap(&out_path, &items, gap_seconds)?;
         } else {
             features::write_bundle_wav(&out_path, &items)?;
         }
         let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+        let duration = if format == "wav" {
+            audio::wav_duration_seconds(&out_path).unwrap_or(0.0)
+        } else {
+            0.0
+        };
         let mut res = json!({
             "ok": true,
             "script_id": script_id,
             "format": format,
+            "gap_seconds": gap_seconds,
+            "duration_seconds": duration,
             "path": out_path.to_string_lossy(),
             "size_bytes": size,
             "item_count": items.len()
@@ -2758,6 +2849,103 @@ mod tests {
         let models = call_tool_ok(&mut server, "list_models", json!({}));
         assert_eq!(models["models"].as_array().unwrap().len(), 5);
         assert!(models["catalog_error"].is_string());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn model_alias_case_and_extensions() {
+        assert_eq!(map_model_alias("IRODORI-TTS-V5:Q5_K"), "irodori-tts-v5:q5_k");
+        assert_eq!(map_model_alias("Q5_K"), "irodori-tts-v5:q5_k");
+        assert_eq!(map_model_alias("Q8"), "irodori-tts-v5:q8_0");
+        assert_eq!(map_model_alias("PDD_4"), "irodori-tts-v5-pdd4:q8_0");
+        assert_eq!(map_model_alias("PDD-2Step"), "irodori-tts-v5-pdd2:q8_0");
+        assert_eq!(map_model_alias("PDD-4"), "irodori-tts-v5-pdd4:q8_0");
+        assert_eq!(
+            ensure_extension(PathBuf::from("temp/a"), "wav"),
+            PathBuf::from("temp/a.wav")
+        );
+        assert_eq!(
+            ensure_extension(PathBuf::from("temp/a.WAV"), "wav"),
+            PathBuf::from("temp/a.WAV")
+        );
+    }
+
+    #[test]
+    fn bundle_gap_inserts_silence_and_generation_schema() {
+        let root = temp_root("bundle_gap");
+        let dir = root.join("temp/cards");
+        fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.wav");
+        let b = dir.join("b.wav");
+        audio::write_wav_pcm24(&a, &vec![0.5f32; 2400], 48_000).unwrap();
+        audio::write_wav_pcm24(&b, &vec![0.4f32; 2400], 48_000).unwrap();
+
+        let v = Voice {
+            id: "a".repeat(32),
+            name: "SpeakerA".to_string(),
+            audio: "voices/a/ref.wav".to_string(),
+            ..Default::default()
+        };
+        let voices = vec![v.clone()];
+        store::save_voices(&root, &voices).unwrap();
+        let dict = store::load_dictionary(&root);
+        let mut project = Project::new();
+        project.id = "b".repeat(32);
+        project.name = "Gap test".to_string();
+        let mut cards = Vec::new();
+        for (i, p) in [&a, &b].iter().enumerate() {
+            let mut c = Card::new();
+            c.id = format!("{:032x}", i + 100);
+            c.text = format!("line {}", i + 1);
+            c.voice_id = v.id.clone();
+            c.result = Some(CardResult {
+                path: p.to_string_lossy().into_owned(),
+                signature: String::new(),
+                ..Default::default()
+            });
+            c.result.as_mut().unwrap().signature =
+                features::card_signature(&project, i, &c, &voices, &dict);
+            cards.push(c);
+        }
+        project.cards = cards;
+        store::save_project(&root, &project).unwrap();
+
+        let mut server = McpServer::new(root.clone());
+        let out_rel = "outputs/exports/gap_test";
+        let res = call_tool_ok(
+            &mut server,
+            "export_bundle",
+            json!({"script_id": project.id, "format": "wav", "gap_seconds": 0.25, "out": out_rel}),
+        );
+        assert_eq!(res["gap_seconds"], json!(0.25));
+        let expected_frames = 2400 + 12_000 + 2400;
+        assert!((res["duration_seconds"].as_f64().unwrap() - expected_frames as f64 / 48_000.0).abs() < 1e-4);
+        let out_path = root.join("outputs/exports/gap_test.wav");
+        assert!(out_path.is_file(), ".wav extension must be appended");
+
+        let mut reader = hound::WavReader::open(&out_path).unwrap();
+        let samples: Vec<i32> = reader.samples::<i32>().map(|s| s.unwrap()).collect();
+        assert_eq!(samples.len(), expected_frames);
+        assert!(samples[100].abs() > 0, "first segment has sound");
+        assert!(samples[2400..2400 + 12000].iter().all(|&s| s == 0), "gap is silent");
+        assert!(samples[expected_frames - 100].abs() > 0, "second segment has sound");
+
+        let (err, text) = call_tool_raw(
+            &mut server,
+            "export_bundle",
+            json!({"script_id": project.id, "format": "zip", "gap_seconds": 0.2}),
+        );
+        assert!(err);
+        assert!(text.contains("WAV bundles"), "{text}");
+
+        let (err, text) = call_tool_raw(
+            &mut server,
+            "synthesize_script",
+            json!({"script_id": project.id, "generation": {"steps": 4}}),
+        );
+        assert!(err);
+        assert!(!text.contains("Unknown argument"), "{text}");
+        assert!(text.contains("reference audio not found"), "{text}");
         let _ = fs::remove_dir_all(root);
     }
 }

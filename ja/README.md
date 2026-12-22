@@ -208,9 +208,12 @@ irodori-rust.exe --mcp
 
 補足:
 
-- MCP のエラーメッセージと新規台本の既定名は英語・内部固定値で返ります（台本に保存される状態文字列は `完了`・`失敗` などの固定値。`update_settings` の `language` は次回 GUI 起動時の UI 言語を変更）。
+- MCP のエラーメッセージ（エンジン・音声処理・ストレージ層の例外を含む）と新規台本の既定名は英語で返ります（台本に保存される状態文字列は `完了`・`失敗` などの固定値。`update_settings` の `language` は次回 GUI 起動時の UI 言語を変更し、起動中の MCP プロセスの文言は英語のまま）。
+- モデル ID・別名は大文字小文字を区別しません（`irodori-tts-v5:q5_k`・`Q5_K`・`q5_k`・`PDD4`・`pdd_4`・`v5-mf`・`Q8` などを受け付けます）。
 - パスはワークスペースルート相対または絶対です。`synthesize` は 24bit モノラル WAV を書き出し、GUI と同じ順序で音声効果・話速（FFmpeg `atempo`）・終了無音・任意の辞書置換・続き生成を適用します。未取得のモデルは自動ダウンロードします。
-- `synthesize_script` は GUI と同じくカードを順に合成し（辞書・カードごとの声/話し方/音声効果・続き生成・設定済みファイル名パターンでの自動書き出し）、`save_results` が `false` でなければ結果と状態を台本 JSON に保存します。
+- `synthesize` は `out` に拡張子がないとき `.wav` を付けます。
+- `synthesize_script` は GUI と同じくカードを順に合成し（辞書・カードごとの声/話し方/音声効果・続き生成・設定済みファイル名パターンでの自動書き出し）、`save_results` が `false` でなければ結果と状態を台本 JSON に保存します。`generation`（一部項目のみのオブジェクト）を渡すとその実行にだけ適用され、台本に保存された既定 `generation` は書き換わりません。一時的に違う `generation` で生成した結果は台本既定値とのシグネチャが一致しないため、GUI のまとめ書き出しでは対象外になります（誤混入防止）。各カードは話者のモデルで合成します（別モデルを使う場合は `synthesize` または `update_voice` を使用）。
+- `export_bundle` は `gap_seconds`（0〜10 秒・既定 0.0）を指定すると WAV 結合時にセリフ間へ無音を挿入できます（会話劇向け。ZIP では使用不可）。指定しない場合は各カード自身の終了無音のみでつながります。
 - `design_voice` は候補 WAV を `outputs/internal/<run_id>/` に保存します。選んだ候補を `register_voice` の `audio_path` に渡して登録します。
 - 破壊的ツール（`delete_model`, `delete_voice`, `delete_script`, `delete_dictionary_entry`, `unload_model`）は annotations に `destructiveHint: true` を持ちます。
 
@@ -247,13 +250,14 @@ Irodori-Rust-GUI/
 
 ## 検証済み（Windows 11 / RTX 5060 Ti 16GB / driver 621.47）
 
-- `cargo test`: **21 passed / 0 failed** — 辞書のタグ保護、長文分割の可逆性・タグ均衡、ファイル名サニタイズ、入力データの往復・未登録話者処理、Undo スナップショットの入力・アウトカム復元、まとめ WAV の結合値・ZIP エントリ名（WAV + TXT）、生成シグネチャ不一致の拒否、句分割、API リクエスト検証、音声効果 DSP（音量・抑揚エンベロープ・ポーズ調整）、6 言語テーブル検証（プレースホルダ数一致）・言語切替、MCP プロトコル/ツールスキーマ検証、ワークスペース系ツール、声のライフサイクル
+- `cargo test`: **23 passed / 0 failed** — 辞書のタグ保護、長文分割の可逆性・タグ均衡、ファイル名サニタイズ、入力データの往復・未登録話者処理、Undo スナップショットの入力・アウトカム復元、まとめ WAV の結合値・ZIP エントリ名（WAV + TXT）、生成シグネチャ不一致の拒否、句分割、API リクエスト検証、音声効果 DSP（音量・抑揚エンベロープ・ポーズ調整）、6 言語テーブル検証（プレースホルダ数一致）・言語切替、MCP プロトコル/ツールスキーマ検証、ワークスペース系ツール、声のライフサイクル、モデル別名の大小無視・拡張子自動付与・`gap_seconds` によるセリフ間無音の挿入
 - 実生成（Vulkan1 / RTX 5060 Ti）: 標準 v5 Q5_K（40 steps）・参照音声クローン・続き生成・PDD-4 Q8_0（4 steps・Voice caption + Style caption）
 - 音声効果の実測（PDD-4 Q8_0）: 処理後の音声が 5.68 秒 → 4.60 秒、ピーク 0.999 → 0.701
 - HTTP API 実測（`serve --port 9898`）: GET 各エンドポイントと入力エラー、`/v1/irodori/synthesize` 参照音声付き WAV（200）、`/v1/audio/speech`（PDD-4・`voice_caption`・PCM 224,640 バイト = 1.56 秒 @48k 24bit）、ストリーミング WAV 3 句（`X-TTS-Segments: 3`・chunked・RIFF/WAVE・`0xFFFFFFFF`・PCM 789,120 バイト = 5.48 秒・非零サンプル確認）
 - 試聴再生: `play outputs\test_hello.wav` で WASAPI（16bit ステレオ）再生を実測
 - GUI（自動マウス操作）: Editor を 6 言語すべてで確認、French で全タブ（音声作成・声・モデル・辞書・クレジット・オプション設定）を確認、日本語 → 简体中文 の実切替と `config/settings.json` への保存を確認（全ボタン・全生成経路の GUI 操作は未実施）
 - MCP サーバー（`irodori-rust.exe --mcp`・stdio JSON-RPC）: initialize/tools/list（25 ツール）、get_status/list_devices/list_models/list_voices、synthesize（PDD-4・4.28 秒 WAV 616,364 バイト）、design_voice（7.04 秒候補 1 件）、register_voice、create_script → synthesize_script（続き生成を含む 2 枚・失敗 0）→ export_bundle（WAV 685,484 バイト）→ delete_script/delete_voice、テスト生成物の後片付けまで確認
+- MCP 改善後の再検証: エンジン・ストレージ層のエラーが英語（`Reference audio must be 1–120 seconds.`）で返ること、`IRODORI-TTS-V5:Q5_K`・`PDD_4` など大小混在 ID・別名の解決、拡張子なし `out` への `.wav` 自動付与、`synthesize_script` の一時 `generation` 上書き（保存台本の既定値を変更しない）を確認。`export_bundle` の `gap_seconds: 0.4` で 9 セリフ 3 話者の会話 WAV が 56.28 秒（8,104,364 バイト・53.08 秒＋8 × 0.4 秒）になることを実測
 
 ## 制限
 

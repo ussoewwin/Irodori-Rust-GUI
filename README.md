@@ -208,9 +208,12 @@ Use the absolute path to `irodori-rust.exe` (or `irodori-rust.exe` when it is on
 
 Notes:
 
-- MCP error messages and generated default names use English / fixed internal codes; stored card statuses stay canonical (e.g. `完了` / `失敗`) and `update_settings` `language` changes the GUI language for the next GUI launch.
+- MCP error messages (including engine, audio and storage errors) and generated default script names are in English; stored card statuses stay canonical (e.g. `完了` / `失敗`) and `update_settings` `language` changes the GUI language on the next GUI launch (the running MCP process stays in English).
+- Model IDs and aliases are case-insensitive (`irodori-tts-v5:q5_k`, `Q5_K`, `q5_k`, `PDD4`, `pdd_4`, `v5-mf`, `Q8`, ... all work).
 - Paths may be relative to the workspace root or absolute. `synthesize` writes a 24-bit mono WAV and applies voice effects, speed (FFmpeg `atempo`), trailing silence, optional dictionary replacement and continuation in the same order as the GUI. A missing model is downloaded automatically.
-- `synthesize_script` renders cards sequentially like the GUI (dictionary, per-card voice/style/effects, continuation, auto-export with the configured filename pattern) and writes results/statuses back to the script JSON unless `save_results` is `false`.
+- `synthesize` appends `.wav` when `out` has no extension.
+- `synthesize_script` renders cards sequentially like the GUI (dictionary, per-card voice/style/effects, continuation, auto-export with the configured filename pattern) and writes results/statuses back to the script JSON unless `save_results` is `false`. Pass `generation` (partial object) for a one-off override without modifying the script's saved defaults; results rendered with a different generation than the script's defaults won't match the script's bundle signature in the GUI until rendered with matching settings. Each card uses its voice's model (use `synthesize` or `update_voice` for another model).
+- `export_bundle` accepts `gap_seconds` (0–10, default 0.0) to insert silence between lines for WAV bundles (useful for dialogue; ZIP archives don't support it). Without it, lines are concatenated with only their own trailing silence.
 - `design_voice` saves candidate WAVs under `outputs/internal/<run_id>/`; register a chosen candidate with `register_voice`.
 - Destructive tools (`delete_model`, `delete_voice`, `delete_script`, `delete_dictionary_entry`, `unload_model`) carry `destructiveHint: true` in their annotations.
 
@@ -247,13 +250,14 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 
 ## Verified (Windows 11 / RTX 5060 Ti 16GB / driver 621.47)
 
-- `cargo test`: **21 passed / 0 failed** — dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation, voice effects DSP (volume, intonation envelope, pause adjustment), six-language tables (placeholder parity) and language switching, MCP protocol/tool-schema validation, workspace tools and voice lifecycle
+- `cargo test`: **23 passed / 0 failed** — dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation, voice effects DSP (volume, intonation envelope, pause adjustment), six-language tables (placeholder parity) and language switching, MCP protocol/tool-schema validation, workspace tools and voice lifecycle, model alias case handling, `.wav` extension auto-append and `gap_seconds` silence insertion in bundles
 - Real synthesis (Vulkan1 / RTX 5060 Ti): standard v5 Q5_K (40 steps), reference-audio clone, continuation, PDD-4 Q8_0 (4 steps, Voice caption + Style caption)
 - Voice effects verification (PDD-4 Q8_0): processed output measured 5.68 s → 4.60 s, peak 0.999 → 0.701
 - HTTP API (`serve --port 9898`): all GET endpoints and validation errors; `/v1/irodori/synthesize` with reference audio (WAV 200); `/v1/audio/speech` (PDD-4, `voice_caption`, PCM 224,640 bytes = 1.56 s @ 48 kHz 24-bit); streaming WAV with 3 phrases (`X-TTS-Segments: 3`, chunked, RIFF/WAVE, `0xFFFFFFFF` sizes, 789,120 bytes PCM = 5.48 s, non-zero samples confirmed)
 - Preview playback: `play outputs\test_hello.wav` through WASAPI (16-bit stereo) confirmed
 - GUI (automated mouse navigation): Editor checked in all 6 languages; French tabs (Editor, Voices, Models, Dictionary, Credits, Settings) checked; live switch from Japanese to Simplified Chinese persisted to `config/settings.json`; not every control or synthesis path was exercised through the GUI
 - MCP server (`irodori-rust.exe --mcp`, stdio JSON-RPC): initialize/tools/list (25 tools); get_status/list_devices/list_models/list_voices; synthesize (PDD-4, 4.28 s WAV, 616,364 bytes); design_voice (one 7.04 s candidate); register_voice; create_script → synthesize_script (2 cards including continuation, 0 failed) → export_bundle (WAV, 685,484 bytes) → delete_script/delete_voice; test artifacts cleaned up
+- MCP follow-up verification: engine/storage errors return English (`Reference audio must be 1–120 seconds.`); case-insensitive model ids (`IRODORI-TTS-V5:Q5_K`, `PDD_4`) resolve; `.wav` appended to extensionless `out`; `synthesize_script` one-off `generation` override runs without altering saved script defaults; `export_bundle` with `gap_seconds: 0.4` on the 9-line / 3-speaker conversation produced a 56.28 s WAV (8,104,364 bytes, 53.08 s + 8 × 0.4 s)
 
 ## Limitations
 

@@ -642,7 +642,10 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 - 結果は `result.content[0].text` に JSON テキストで返ります。ツール単位の失敗は `isError: true` とメッセージになります。
 - 引数は `tools/list` の JSON Schema で検証されます（未知の引数・型違い・範囲外・不正な enum を拒否）。
 - `synthesize` は GUI と同じ順序で音声効果・話速・終了無音・任意の辞書置換を適用します。`synthesize_script` は保存済み台本を合成し、結果と状態を台本 JSON に保存します。`update_script` の部分的な `generation` 指定は既存設定にマージされます。一部カードのみ生成した場合は、再生成されたカード以降の未再生成の続き生成結果をクリアし、古い音声のまままとめ書き出しされるのを防ぎます。
-- MCP のエラーメッセージは英語です。台本に保存される状態文字列は固定値（`完了`・`失敗` など）を維持し、`update_settings` の `language` は次回 GUI 起動時の UI 言語を変更します。
+- MCP のエラーメッセージ（エンジン・音声処理・ストレージ層を含む）は英語で返ります。台本に保存される状態文字列は固定値（`完了`・`失敗` など）を維持し、`update_settings` の `language` は次回 GUI 起動時の UI 言語を変更します（起動中の MCP プロセスの文言は英語のまま）。
+- モデル ID・別名は大文字小文字を区別しません（`Q5_K`・`q5_k`・`PDD4`・`pdd_4`・`v5-mf` 等）。`synthesize` は `out` に拡張子がないとき `.wav` を付けます。
+- `synthesize_script` は `generation`（一部項目のオブジェクト）をその実行にだけ適用できます（台本の保存済み `generation` は変わりません。上書きした `generation` で生成した結果は台本既定値のシグネチャと一致しないため、GUI のまとめ書き出しでは設定を合わせて生成し直すまで対象外です）。各カードは話者のモデルで合成します。
+- `export_bundle` は `gap_seconds`（0〜10 秒・既定 0.0）で WAV 結合時にセリフ間の無音を挿入できます（`format: "zip"` では非対応）。指定しない場合は各カード自身の終了無音のみでつながります。
 - `synthesize`・`design_voice`・`synthesize_script` で必要なモデルが未取得の場合は自動ダウンロードします。
 
 ---
