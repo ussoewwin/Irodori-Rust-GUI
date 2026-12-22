@@ -1,32 +1,39 @@
-# サードパーティライセンス一覧（Third-Party Notices）
+# Third-Party Notices
 
-Easy-Irodori-TTS v3.1.1 は、以下のオープンソースソフトウェア・モデル・フォントを利用しています。各制作者・コミュニティの皆様に深く感謝いたします。
+Irodori-Rust-GUI is licensed under the MIT License (see `../LICENSE`).
 
-## 1. speech.cpp（推論エンジン v0.19.0）
-- リポジトリ: https://github.com/nyosegawa/speech.cpp
-- ライセンス: MIT License（全文は `licenses/LICENSE-speech.cpp-MIT.txt` に収録）
+## Bundled components
 
-## 2. Irodori-TTS-v5-Small / Irodori-TTS-v5-Small-MF（公式音声合成モデル・GGUF版）
-- モデル本体: https://huggingface.co/Aratako/Irodori-TTS-v5-Small / https://huggingface.co/Aratako/Irodori-TTS-v5-Small-MF
-- GGUF 変換版: https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-GGUF / https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-MF-GGUF
-- ライセンス: MIT License
+### speech.cpp v0.19.0 (inference engine)
+- Repository: https://github.com/nyosegawa/speech.cpp
+- Files: `runtime/speech/*` (`speech.exe`, `speech.dll`, `ggml*.dll`)
+- License: MIT License (full text: `LICENSE-speech.cpp-MIT.txt`)
 
-## 3. DeNA PDD 蒸留版 Irodori-TTS v5 / 蒸留デコーダ（外部蒸留モデル・GGUF版）
-- モデル本体: https://huggingface.co/dena-ai/Irodori-TTS-v5-Small-PDD-4step / https://huggingface.co/dena-ai/Irodori-TTS-v5-Small-PDD-2step
-- 蒸留デコーダ: https://huggingface.co/dena-ai/Semantic-DACVAE-Japanese-32dim-Distilled-Decoder
-- GGUF 変換版: https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-4step-GGUF / https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-2step-GGUF
-- ライセンス: MIT License（コーデック由来の一部コンポーネントは Apache License 2.0）
+### Zen Maru Gothic (font)
+- Files: `assets/fonts/ZenMaruGothic-Medium.ttf`, `assets/fonts/ZenMaruGothic-Bold.ttf`
+- License: SIL Open Font License 1.1 (full text: `ZenMaruGothic-OFL.txt`)
 
-## 3. Electron（デスクトップアプリ実行環境）
-- 公式サイト: https://www.electronjs.org/
-- ライセンス: MIT License（全文は `licenses/LICENSE-Electron-MIT.txt`、同梱の Chromium / Node.js コンポーネントのライセンスは `runtime/electron/LICENSES.chromium.html` を参照）
+## Used at runtime (not bundled)
 
-## 4. Zen Maru Gothic（見出し用丸ゴシックフォント）
-- ライセンス: SIL Open Font License 1.1（全文は `licenses/ZenMaruGothic-OFL.txt` に収録）
+### FFmpeg
+- Used for tempo changes (`atempo`) and non-WAV audio conversion when present on `PATH` or at `runtime/ffmpeg/bin/ffmpeg.exe`
+- License: LGPL build (full text: `LICENSE-FFmpeg-LGPL.txt`)
 
-## 5. FFmpeg（音声変換・速度調整）
-- 配布元: https://github.com/BtbN/FFmpeg-Builds
-- ライセンス: GNU Lesser General Public License (LGPL) ビルドを使用（全文は `licenses/LICENSE-FFmpeg-LGPL.txt` に収録）
+### Models (downloaded separately into `models/`)
+- Aratako / Irodori-TTS-v5-Small and Irodori-TTS-v5-Small-MF — MIT License
+- DeNA / Irodori-TTS-v5-Small-PDD-4step and PDD-2step — MIT License (some codec-derived components are Apache License 2.0)
+- GGUF conversions by sakasegawa — MIT License
+- Model repositories:
+  - https://huggingface.co/Aratako/Irodori-TTS-v5-Small
+  - https://huggingface.co/Aratako/Irodori-TTS-v5-Small-MF
+  - https://huggingface.co/dena-ai/Irodori-TTS-v5-Small-PDD-4step
+  - https://huggingface.co/dena-ai/Irodori-TTS-v5-Small-PDD-2step
+  - https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-GGUF
+  - https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-MF-GGUF
+  - https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-4step-GGUF
+  - https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-2step-GGUF
 
-## 6. Python ランタイム・パッケージ管理
-- Python (PSF License), uv (MIT / Apache-2.0), FastAPI (MIT), Uvicorn (BSD-3-Clause), NumPy (BSD-3-Clause), SciPy (BSD-3-Clause), soundfile (BSD-3-Clause)
+## Rust dependencies
+
+The application depends on crates from crates.io (see `Cargo.lock`). Their licenses are
+listed in their respective package metadata.

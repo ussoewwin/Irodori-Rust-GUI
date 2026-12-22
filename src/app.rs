@@ -1,4 +1,4 @@
-//! egui desktop UI replicating the core workflows of Easy-Irodori-TTS v3.1.1:
+//! egui desktop UI for Irodori-TTS v5:
 //! script cards, voice management (clone / design), model download, reading dictionary,
 //! settings and exports.
 
@@ -1555,13 +1555,13 @@ impl App {
     fn about_tab(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.heading("Irodori-Rust v0.1.0");
-            ui.label("Easy-Irodori-TTS v3.1.1 の機能を Rust で再実装した Windows 向けデスクトップ音声スタジオです。");
+            ui.label("Irodori-TTS v5 をローカルで使える Windows 向けネイティブデスクトップ音声スタジオです。");
             ui.separator();
             ui.label(format!("speech.cpp: {}", self.speech_version));
             ui.label(format!("実行機器: {}", self.devices.iter().map(|d| format!("{}（{} / {}）", d.name, d.kind, d.description.trim())).collect::<Vec<_>>().join("、")));
             ui.separator();
             ui.strong("クレジット・ライセンス");
-            ui.label("・Easy-Irodori-TTS v3.1.1（MIT・Copyright (c) YuuPro / ゆうぷろ）をベースに Rust で再実装");
+            ui.label("・本プロジェクト: MIT License");
             ui.label("・推論エンジン: nyosegawa / speech.cpp v0.19.0（MIT・GGML / Vulkan / CPU）");
             ui.label("・標準 v5 / v5-MF モデル: Aratako / Irodori-TTS-v5-Small（MIT）");
             ui.label("・PDD 蒸留モデル: DeNA / Irodori-TTS-v5-Small-PDD-4step・PDD-2step（MIT）");

@@ -20,7 +20,7 @@ A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engi
   - **Models**: list/status/download/delete for the 5 models (Range resume, progress, SHA-256 verification)
   - **Reading dictionary**: add/update/delete entries in `config/reading_dictionary.json` (tag syntax `[...]` / `<...>` is preserved)
   - **Undo / Redo**: up to 100 input snapshots (cards, generation settings, dictionary ON/OFF); each card's rendered result/status is restored by card ID. Toolbar buttons and `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`)
-  - **Input data save / load**: portable `easy-irodori-input` v1 JSON containing only inputs (never generated results or audio paths). Unknown voices are kept as missing voices so you can pick a new speaker
+  - **Input data save / load**: portable `irodori-input` v1 JSON containing only inputs (never generated results or audio paths). Unknown voices are kept as missing voices so you can pick a new speaker
   - **Bundles**: concatenated WAV of rendered lines, or a ZIP with one WAV per line (plus sidecar TXT when enabled). Saving is refused when any line is ungenerated or its inputs changed since generation
   - **Audio preview playback**: play/stop rendered results, voice reference audio and design candidates via Windows MCI (winmm)
   - **Local HTTP API / streaming**: start/stop from the GUI (Settings) or run `irodori-rust serve` (see below)
@@ -150,7 +150,7 @@ Irodori-Rust-GUI/
 │   ├── models.rs    # Model catalog, download, SHA-256
 │   ├── store.rs     # Settings, voices, projects, reading dictionary, splitting, export
 │   └── audio.rs     # WAV I/O, FFmpeg, MCI playback
-├── runtime/speech/  # speech.cpp v0.19.0 binaries (bundled with Easy-Irodori-TTS, MIT)
+├── runtime/speech/  # speech.cpp v0.19.0 binaries (MIT)
 ├── assets/fonts/    # Zen Maru Gothic (SIL OFL 1.1)
 ├── licenses/        # License notices
 ├── models/          # GGUF models (created at runtime, gitignored)
@@ -160,7 +160,7 @@ Irodori-Rust-GUI/
 └── outputs/         # internal/ (raw audio), exports/ (exported files)
 ```
 
-Data formats are compatible with Easy-Irodori-TTS v3.1.1 (`voices/index.json`, `projects/*.json`, `config/reading_dictionary.json`, `config/settings.json`).
+Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictionary.json`, and `config/settings.json`.
 
 ## Verified (Windows 11 / RTX 5060 Ti 16GB / driver 621.47)
 

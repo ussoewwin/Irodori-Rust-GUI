@@ -20,7 +20,7 @@
   - **モデル**: 5 モデルの一覧・取得状況・ダウンロード（Range 再開・進捗・SHA-256 検証）・削除
   - **読み辞書**: `config/reading_dictionary.json` の登録・更新・削除（タグ `[...]` / `<...>` の中身は置換しない）
   - **元に戻す／やり直し**: 入力スナップショット（カード・生成設定・辞書 ON/OFF）を最大 100 段。カードの生成結果・状態はカード ID ごとに復元。ツールバーのボタンと `Ctrl+Z` / `Ctrl+Y`（`Ctrl+Shift+Z`）
-  - **入力済みデータの保存・呼び出し**: `easy-irodori-input` v1 JSON（台本の入力だけを保存し、生成結果や音声パスは含めない）。未登録の話者は「未登録の話者」として保持し、話者を選び直せます
+  - **入力済みデータの保存・呼び出し**: `irodori-input` v1 JSON（台本の入力だけを保存し、生成結果や音声パスは含めない）。未登録の話者は「未登録の話者」として保持し、話者を選び直せます
   - **まとめ音声**: 生成済みセリフを順に結合した WAV と、セリフごとの WAV（＋設定時は同名 TXT）を格納した ZIP を保存。現在の入力と一致しない（未生成・入力変更後）セリフがあれば保存を拒否
   - **音声の試聴再生**: 生成結果・登録話者の参照音声・ボイスデザイン候補を Windows MCI（winmm）で再生／停止
   - **ローカル HTTP API／ストリーミング**: GUI の設定画面から開始/停止、または `irodori-rust serve` で起動（下記）
@@ -150,7 +150,7 @@ Irodori-Rust-GUI/
 │   ├── models.rs    # 5 モデルの定義・カタログ・ダウンロード・SHA-256
 │   ├── store.rs     # 設定・話者・台本・読み辞書・分割・書き出し
 │   └── audio.rs     # WAV I/O・FFmpeg・MCI 再生
-├── runtime/speech/  # speech.cpp v0.19.0 バイナリ（Easy-Irodori-TTS 同梱物・MIT）
+├── runtime/speech/  # speech.cpp v0.19.0 バイナリ（MIT）
 ├── assets/fonts/    # Zen Maru Gothic（SIL OFL 1.1）
 ├── licenses/        # 各ライセンス・THIRD-PARTY-NOTICES
 ├── models/          # GGUF モデル（実行時生成・gitignore）
@@ -160,7 +160,7 @@ Irodori-Rust-GUI/
 └── outputs/         # internal/（生音声）・exports/（書き出し）
 ```
 
-データ形式は Easy-Irodori-TTS v3.1.1 と互換になるよう作っています（`voices/index.json`、`projects/*.json`、`config/reading_dictionary.json`、`config/settings.json`）。
+データは `voices/index.json`、`projects/*.json`、`config/reading_dictionary.json`、`config/settings.json` に保存します。
 
 ## 検証済み（Windows 11 / RTX 5060 Ti 16GB / driver 621.47）
 

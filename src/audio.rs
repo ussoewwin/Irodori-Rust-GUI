@@ -1,4 +1,4 @@
-//! WAV I/O (PCM 24-bit output, same as Easy-Irodori-TTS) and FFmpeg-based helpers.
+//! WAV I/O (PCM 24-bit output) and FFmpeg-based helpers.
 
 use std::fs;
 use std::io::Write;
@@ -189,7 +189,7 @@ pub fn normalize_to_wav(root: &Path, source: &Path, dest: &Path) -> Result<(), S
     Ok(())
 }
 
-/// Pitch-preserving tempo change through FFmpeg `atempo` (same as Easy).
+/// Pitch-preserving tempo change through FFmpeg `atempo`.
 pub fn change_speed(root: &Path, source: &Path, speed: f32) -> Result<PathBuf, String> {
     if !speed.is_finite() || !(0.75..=1.5).contains(&speed) {
         return Err("話速は 0.75～1.50 倍で指定してください。".to_string());
@@ -294,7 +294,7 @@ mod playback {
         let ok = unsafe { mciGetErrorStringW(code, buf.as_mut_ptr(), buf.len() as u32) };
         if ok != 0 {
             String::from_utf16_lossy(&buf)
-                .trim_matches(' ')
+                .trim_matches('\0')
                 .trim()
                 .to_string()
         } else {

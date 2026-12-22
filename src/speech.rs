@@ -1,8 +1,6 @@
-//! Safe-ish wrapper around the speech.cpp C ABI (speech.dll v4.7, speech.cpp 0.19.0).
-//!
-//! Mirrors the ctypes binding of Easy-Irodori-TTS v3.1.1 so that model loading,
-//! voice registration, options, progress, cancellation and audio callbacks behave
-//! the same way.
+//! Safe-ish wrapper around the speech.cpp C ABI (speech.dll v4.7, speech.cpp 0.19.0)
+//! covering model loading, voice registration, options, progress, cancellation and
+//! audio callbacks.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

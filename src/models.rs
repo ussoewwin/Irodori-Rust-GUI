@@ -1,5 +1,5 @@
-//! Curated Irodori v5 model catalog (same 5 models as Easy-Irodori-TTS v3.1.1)
-//! and GGUF download / SHA-256 verification through speech.exe's catalog.
+//! Curated Irodori v5 model catalog (5 GGUF models) and download / SHA-256
+//! verification through speech.exe's catalog.
 
 use std::collections::HashMap;
 use std::io::Read;

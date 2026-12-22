@@ -164,7 +164,7 @@ pub fn card_signature(
 
 // ------------------------------------------------------ input documents (portable)
 
-pub const INPUT_FORMAT: &str = "easy-irodori-input";
+pub const INPUT_FORMAT: &str = "irodori-input";
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct InputCardDoc {
@@ -338,7 +338,7 @@ pub struct BundleItem {
     pub path: std::path::PathBuf,
 }
 
-/// Collect rendered cards that match the current inputs (same idea as Easy's ready_audio).
+/// Collect rendered cards that match the current inputs (validates the render signature).
 pub fn ready_bundle_items(
     project: &Project,
     voices: &[Voice],
@@ -452,7 +452,7 @@ pub fn write_bundle_wav(target: &Path, items: &[BundleItem]) -> Result<(), Strin
 }
 
 /// Write a ZIP archive of the rendered cards (stored, no compression), with optional
-/// sidecar `.txt` files when `settings.txt` is enabled (same layout as Easy).
+/// sidecar `.txt` files when `settings.txt` is enabled.
 pub fn write_bundle_zip(
     target: &Path,
     items: &[BundleItem],

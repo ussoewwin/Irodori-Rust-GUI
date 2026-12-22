@@ -698,7 +698,7 @@ fn reading_seconds(reading: &str) -> f64 {
     reading.chars().map(char_seconds).sum()
 }
 
-/// Estimated spoken duration in seconds (same heuristics as Easy's splitter).
+/// Estimated spoken duration in seconds (pragmatic speech-rate heuristics).
 pub fn estimate_seconds(text: &str, dict: &Dictionary, scale: f64) -> f64 {
     let rules = sorted_rules(dict);
     let mut total = 0.0;
