@@ -24,7 +24,7 @@ A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engi
   - **Undo / Redo**: up to 100 input snapshots (cards, generation settings, dictionary ON/OFF); each card's rendered result/status is restored by card ID. Toolbar buttons and `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`)
   - **Input data save / load**: portable `irodori-input` v1 JSON containing only inputs (never generated results or audio paths). Unknown voices are kept as missing voices so you can pick a new speaker
   - **Bundles**: concatenated WAV of rendered lines, or a ZIP with one WAV per line (plus sidecar TXT when enabled). Saving is refused when any line is ungenerated or its inputs changed since generation
-  - **Audio preview playback**: play/stop rendered results, voice reference audio and design candidates via Windows MCI (winmm)
+  - **Audio preview playback**: play/stop rendered results, voice reference audio and design candidates via Windows WASAPI (16-bit stereo, MCI fallback)
   - **Local HTTP API / streaming**: start/stop from the GUI (Settings) or run `irodori-rust serve` (see below)
 
 ## Build
@@ -66,7 +66,7 @@ A prebuilt `irodori-rust.exe` is included at the repository root. Requirements t
   --text "[cheerful, animated]おはようございます！" `
   --voice-caption "明るい声の若い女性" --style-caption "元気よく話す" --out outputs/pdd4.wav
 
-# Preview playback (MCI)
+# Preview playback (WASAPI / MCI fallback)
 .\irodori-rust.exe play outputs\hello.wav
 
 # Local HTTP API (127.0.0.1 only)
@@ -151,7 +151,7 @@ Irodori-Rust-GUI/
 │   ├── speech.rs    # speech.dll C ABI bindings
 │   ├── models.rs    # Model catalog, download, SHA-256
 │   ├── store.rs     # Settings, voices, projects, reading dictionary, splitting, export
-│   └── audio.rs     # WAV I/O, FFmpeg, MCI playback
+│   └── audio.rs     # WAV I/O, FFmpeg, WASAPI playback
 ├── docs/            # Usage guides (English: USAGE.md / Japanese: USAGE.ja.md)
 ├── runtime/speech/  # speech.cpp v0.19.0 binaries (MIT)
 ├── assets/fonts/    # Zen Maru Gothic (SIL OFL 1.1)
@@ -170,7 +170,7 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 - `cargo test`: **10 passed / 0 failed** — dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation
 - Real synthesis (Vulkan1 / RTX 5060 Ti): standard v5 Q5_K (40 steps), reference-audio clone, continuation, PDD-4 Q8_0 (4 steps, Voice caption + Style caption)
 - HTTP API (`serve --port 9898`): all GET endpoints and validation errors; `/v1/irodori/synthesize` with reference audio (WAV 200); `/v1/audio/speech` (PDD-4, `voice_caption`, PCM 224,640 bytes = 1.56 s @ 48 kHz 24-bit); streaming WAV with 3 phrases (`X-TTS-Segments: 3`, chunked, RIFF/WAVE, `0xFFFFFFFF` sizes, 789,120 bytes PCM = 5.48 s, non-zero samples confirmed)
-- Preview playback: `play outputs\test_hello.wav` through MCI confirmed
+- Preview playback: `play outputs\test_hello.wav` through WASAPI (16-bit stereo) confirmed
 - GUI launch and 6-second survival confirmed (automated clicking of every button not performed)
 
 ## Limitations

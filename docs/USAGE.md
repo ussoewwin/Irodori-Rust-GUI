@@ -118,7 +118,7 @@ The **Voices** tab registers, edits, and previews speakers that have reference a
 ### 5.1 Voice list
 
 - Each voice row shows **avatar (28×28) · name [model] · style · ▶ Preview · Delete**.
-- **▶ Preview** plays the reference audio through Windows MCI (one playback at a time).
+- **▶ Preview** plays the reference audio through Windows WASAPI (converted to 16-bit stereo; MCI fallback; one playback at a time).
 - **Delete** removes the voice from `voices/index.json`. Reference audio and avatar files remain under `voices/<id>/` (no confirmation dialog).
 
 ### 5.2 Editing the selected voice
@@ -534,7 +534,7 @@ irodori-rust models                List models and download status
 irodori-rust pull <model_id>       Download a model (progress + SHA-256 verification)
 irodori-rust synth ...             Synthesize once and save a WAV
 irodori-rust serve [--host 127.0.0.1] [--port 9880]  Start the local HTTP API
-irodori-rust play <wav>            Preview through MCI (waits up to 10 s, then stops)
+irodori-rust play <wav>            Preview via WASAPI/MCI (waits up to 10 s, then stops)
 ```
 
 ### 13.1 `synth` options
@@ -635,7 +635,7 @@ When unset, the app searches up to five parent folders of the executable for `ru
 | Avatar not shown | Use PNG or JPEG (WebP unsupported) within 2 MB |
 | Bundle says "no audio for the current inputs" | Regenerate the listed lines (un-generated, edited, failed, or unsigned results) |
 | Loaded input data shows "Unregistered voice" | Register the voice again or choose another voice for the card |
-| No sound during preview | Check the default Windows playback device and volume. Starting another preview stops the previous one. MCI plays WAV |
+| No sound during preview | Check the default Windows playback device and volume (including SPDIF vs Speakers on 5.1 devices). Playback converts audio to 16-bit stereo and uses WASAPI, falling back to MCI on initialization failure. Starting another preview stops the previous one |
 | Cannot connect to HTTP API | Start the server in Settings or run `serve`; check for port conflicts (default 9880). Binding is loopback only |
 | HTTP API returns 400 | Read the `error` field. `response_format` must be `wav`/`pcm`, `speed` 0.75–1.5, `speed=1.0` with `stream=true`, and `voice` must exactly match a registered name/ID |
 | Streaming stops mid-way | A later phrase may have failed synthesis; retry non-streaming or reduce the number of phrases |

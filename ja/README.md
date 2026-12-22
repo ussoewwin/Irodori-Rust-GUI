@@ -24,7 +24,7 @@
   - **元に戻す／やり直し**: 入力スナップショット（カード・生成設定・辞書 ON/OFF）を最大 100 段。カードの生成結果・状態はカード ID ごとに復元。ツールバーのボタンと `Ctrl+Z` / `Ctrl+Y`（`Ctrl+Shift+Z`）
   - **入力済みデータの保存・呼び出し**: `irodori-input` v1 JSON（台本の入力だけを保存し、生成結果や音声パスは含めない）。未登録の話者は「未登録の話者」として保持し、話者を選び直せます
   - **まとめ音声**: 生成済みセリフを順に結合した WAV と、セリフごとの WAV（＋設定時は同名 TXT）を格納した ZIP を保存。現在の入力と一致しない（未生成・入力変更後）セリフがあれば保存を拒否
-  - **音声の試聴再生**: 生成結果・登録話者の参照音声・ボイスデザイン候補を Windows MCI（winmm）で再生／停止
+  - **音声の試聴再生**: 生成結果・登録話者の参照音声・ボイスデザイン候補を Windows WASAPI（16bit ステレオ変換・MCI フォールバック）で再生／停止
   - **ローカル HTTP API／ストリーミング**: GUI の設定画面から開始/停止、または `irodori-rust serve` で起動（下記）
 
 ## ビルド
@@ -66,7 +66,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
   --text "[cheerful, animated]おはようございます！" `
   --voice-caption "明るい声の若い女性" --style-caption "元気よく話す" --out outputs/pdd4.wav
 
-# 試聴再生（MCI）
+# 試聴再生（WASAPI / MCI フォールバック）
 .\irodori-rust.exe play outputs\hello.wav
 
 # ローカル HTTP API（127.0.0.1 のみ）
@@ -151,7 +151,7 @@ Irodori-Rust-GUI/
 │   ├── speech.rs    # speech.dll C ABI バインディング
 │   ├── models.rs    # 5 モデルの定義・カタログ・ダウンロード・SHA-256
 │   ├── store.rs     # 設定・話者・台本・読み辞書・分割・書き出し
-│   └── audio.rs     # WAV I/O・FFmpeg・MCI 再生
+│   └── audio.rs     # WAV I/O・FFmpeg・WASAPI 再生
 ├── docs/            # 使用解説書（日本語: USAGE.ja.md / English: USAGE.md）
 ├── runtime/speech/  # speech.cpp v0.19.0 バイナリ（MIT）
 ├── assets/fonts/    # Zen Maru Gothic（SIL OFL 1.1）
@@ -170,7 +170,7 @@ Irodori-Rust-GUI/
 - `cargo test`: **10 passed / 0 failed** — 辞書のタグ保護、長文分割の可逆性・タグ均衡、ファイル名サニタイズ、入力データの往復・未登録話者処理、Undo スナップショットの入力・アウトカム復元、まとめ WAV の結合値・ZIP エントリ名（WAV + TXT）、生成シグネチャ不一致の拒否、句分割、API リクエスト検証
 - 実生成（Vulkan1 / RTX 5060 Ti）: 標準 v5 Q5_K（40 steps）・参照音声クローン・続き生成・PDD-4 Q8_0（4 steps・Voice caption + Style caption）
 - HTTP API 実測（`serve --port 9898`）: GET 各エンドポイントと入力エラー、`/v1/irodori/synthesize` 参照音声付き WAV（200）、`/v1/audio/speech`（PDD-4・`voice_caption`・PCM 224,640 バイト = 1.56 秒 @48k 24bit）、ストリーミング WAV 3 句（`X-TTS-Segments: 3`・chunked・RIFF/WAVE・`0xFFFFFFFF`・PCM 789,120 バイト = 5.48 秒・非零サンプル確認）
-- 試聴再生: `play outputs\test_hello.wav` で MCI 再生開始〜終了を実測
+- 試聴再生: `play outputs\test_hello.wav` で WASAPI（16bit ステレオ）再生を実測
 - GUI: 起動・ウィンドウ生存を 6 秒確認（全ボタンの自動クリックテストは未実施）
 
 ## 制限

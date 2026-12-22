@@ -270,13 +270,57 @@ pub fn wav_header(sample_rate: u32, data_len: u32) -> Vec<u8> {
 }
 
 
-// ------------------------------------------------------------------ playback (MCI)
+// ---------------------------------------------------------------------- playback
+
+/// Encode mono f32 samples as a 16-bit stereo PCM WAV (duplicated to L/R).
+pub fn wav_bytes_pcm16_stereo(samples: &[f32], sample_rate: u32) -> Vec<u8> {
+    let data_len = samples.len() as u32 * 4;
+    let mut out = Vec::with_capacity(44 + data_len as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36u32 + data_len).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&2u16.to_le_bytes()); // stereo
+    out.extend_from_slice(&sample_rate.to_le_bytes());
+    out.extend_from_slice(&(sample_rate * 4).to_le_bytes());
+    out.extend_from_slice(&4u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_len.to_le_bytes());
+    for &s in samples {
+        let v = (s.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+        let b = v.to_le_bytes();
+        out.extend_from_slice(&b);
+        out.extend_from_slice(&b);
+    }
+    out
+}
 
 #[cfg(windows)]
 mod playback {
     use std::ffi::{c_void, OsStr};
+    use std::fs;
+    use std::num::NonZero;
     use std::os::windows::ffi::OsStrExt;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+    use std::sync::{Arc, Mutex};
+    use std::thread::{self, JoinHandle};
+    use std::time::Duration;
+
+    enum Active {
+        Rodio {
+            stop: Arc<AtomicBool>,
+            thread: Option<JoinHandle<()>>,
+        },
+        Mci {
+            temp: PathBuf,
+        },
+    }
+
+    static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
 
     #[link(name = "winmm")]
     extern "system" {
@@ -303,9 +347,19 @@ mod playback {
     }
 
     fn send(cmd: &str) -> Result<String, String> {
-        let wide: Vec<u16> = OsStr::new(cmd).encode_wide().chain(std::iter::once(0)).collect();
+        let wide: Vec<u16> = OsStr::new(cmd)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
         let mut ret = [0u16; 512];
-        let code = unsafe { mciSendStringW(wide.as_ptr(), ret.as_mut_ptr(), ret.len() as u32, std::ptr::null_mut()) };
+        let code = unsafe {
+            mciSendStringW(
+                wide.as_ptr(),
+                ret.as_mut_ptr(),
+                ret.len() as u32,
+                std::ptr::null_mut(),
+            )
+        };
         if code != 0 {
             return Err(mci_error(code));
         }
@@ -313,30 +367,141 @@ mod playback {
         Ok(String::from_utf16_lossy(&ret[..end]))
     }
 
-    pub fn stop() {
+    fn mci_stop() {
         let _ = send("stop irplay");
         let _ = send("close irplay");
     }
 
+    pub fn stop() {
+        let active = ACTIVE.lock().ok().and_then(|mut g| g.take());
+        if let Some(active) = active {
+            match active {
+                Active::Rodio { stop, thread } => {
+                    stop.store(true, Ordering::Relaxed);
+                    if let Some(t) = thread {
+                        let _ = t.join();
+                    }
+                }
+                Active::Mci { temp } => {
+                    mci_stop();
+                    let _ = fs::remove_file(temp);
+                }
+            }
+        }
+    }
+
+    fn play_mci_fallback(samples: &[f32], sample_rate: u32) -> Result<PathBuf, String> {
+        let temp = std::env::temp_dir().join(format!(
+            "irodori_preview_{}.wav",
+            std::process::id()
+        ));
+        fs::write(&temp, super::wav_bytes_pcm16_stereo(samples, sample_rate))
+            .map_err(|e| format!("一時 WAV を作成できません: {e}"))?;
+        let path_str = temp.to_string_lossy().to_string();
+        let open = format!("open \"{path_str}\" type waveaudio alias irplay");
+        if let Err(first) = send(&open) {
+            let _ = fs::remove_file(&temp);
+            return Err(format!("音声を開けません: {first}"));
+        }
+        if let Err(e) = send("play irplay") {
+            mci_stop();
+            let _ = fs::remove_file(&temp);
+            return Err(format!("再生を開始できません: {e}"));
+        }
+        Ok(temp)
+    }
+
     pub fn play(path: &Path) -> Result<(), String> {
-        let path_str = path.to_string_lossy();
         if !path.is_file() {
             return Err(format!("音声ファイルが見つかりません: {}", path.display()));
         }
-        if path_str.contains('"') {
-            return Err("再生できないファイルパスです（引用符を含みます）。".to_string());
+        let (samples, sample_rate) = super::read_wav_mono(path)?;
+        if samples.is_empty() {
+            return Err("音声が空です。".to_string());
         }
         stop();
-        let open = format!("open \"{path_str}\" type waveaudio alias irplay");
-        if let Err(first_err) = send(&open) {
-            // Fall back to MCI's default device selection for non-WAV files.
-            let open2 = format!("open \"{path_str}\" alias irplay");
-            if let Err(second_err) = send(&open2) {
-                return Err(format!("音声を開けません: {first_err} / {second_err}"));
+
+        // Preferred path: WASAPI (cpal/rodio) with a stereo buffer (mono duplicated to
+        // L/R so 5.1 USB devices such as Sound Blaster route to the front speakers).
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_thread = stop_flag.clone();
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
+        let thread_samples = samples.clone();
+        let thread = thread::spawn(move || {
+            let mut sink = match rodio::DeviceSinkBuilder::open_default_sink() {
+                Ok(s) => s,
+                Err(e) => {
+                    let _ = ready_tx.send(Err(format!("音声デバイスを開けません: {e}")));
+                    return;
+                }
+            };
+            sink.log_on_drop(false);
+            let channels = match NonZero::new(2u16) {
+                Some(v) => v,
+                None => {
+                    let _ = ready_tx.send(Err("チャンネル数が不正です。".to_string()));
+                    return;
+                }
+            };
+            let rate = match NonZero::new(sample_rate) {
+                Some(v) => v,
+                None => {
+                    let _ = ready_tx.send(Err("サンプルレートが不正です。".to_string()));
+                    return;
+                }
+            };
+            let mut stereo = Vec::with_capacity(thread_samples.len() * 2);
+            for s in &thread_samples {
+                let v = s.clamp(-1.0, 1.0);
+                stereo.push(v);
+                stereo.push(v);
+            }
+            let player = rodio::Player::connect_new(sink.mixer());
+            player.append(rodio::buffer::SamplesBuffer::new(channels, rate, stereo));
+            let _ = ready_tx.send(Ok(()));
+            while !stop_thread.load(Ordering::Relaxed) {
+                if player.empty() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            player.stop();
+            drop(player);
+            drop(sink);
+        });
+
+        match ready_rx.recv_timeout(Duration::from_secs(3)) {
+            Ok(Ok(())) => {
+                if let Ok(mut g) = ACTIVE.lock() {
+                    *g = Some(Active::Rodio {
+                        stop: stop_flag,
+                        thread: Some(thread),
+                    });
+                }
+                return Ok(());
+            }
+            Ok(Err(e)) => {
+                stop_flag.store(true, Ordering::Relaxed);
+                let _ = thread.join();
+                // Fall through to the legacy MCI path with a 16-bit stereo WAV.
+                let temp = play_mci_fallback(&samples, sample_rate)
+                    .map_err(|fallback_err| format!("{e} / {fallback_err}"))?;
+                if let Ok(mut g) = ACTIVE.lock() {
+                    *g = Some(Active::Mci { temp });
+                }
+                return Ok(());
+            }
+            Err(_) => {
+                stop_flag.store(true, Ordering::Relaxed);
+                let _ = thread.join();
+                let temp = play_mci_fallback(&samples, sample_rate)
+                    .map_err(|fallback_err| format!("音声デバイスの初期化がタイムアウトしました / {fallback_err}"))?;
+                if let Ok(mut g) = ACTIVE.lock() {
+                    *g = Some(Active::Mci { temp });
+                }
+                return Ok(());
             }
         }
-        send("play irplay").map_err(|e| format!("再生を開始できません: {e}"))?;
-        Ok(())
     }
 }
 
@@ -349,7 +514,8 @@ mod playback {
     }
 }
 
-/// Play a WAV file asynchronously through the Windows MCI (winmm).
+/// Play a WAV file asynchronously through WASAPI (stereo 16-bit/float via rodio).
+/// Falls back to MCI with a 16-bit stereo WAV if WASAPI initialization fails.
 pub fn play_audio(path: &Path) -> Result<(), String> {
     playback::play(path)
 }
