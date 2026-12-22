@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use engine::{device_label, Engine, SynthJob};
-use store::Generation;
+use store::{Generation, VoiceEffects};
 
 fn usage() {
     println!(
@@ -27,7 +27,7 @@ fn usage() {
            irodori-rust synth --model <id> --text <text> [--out out.wav]\n\
                [--voice-id <id>] [--ref-wav <path>] [--voice-caption <text>]\n\
                [--style-caption <text>] [--continuation-wav <path>] [--original-text <text>]\n\
-               [--steps N] [--seed N] [--seconds F] [--duration-scale F] [--device auto|gpu|cpu|<name>]\n\
+               [--steps N] [--seed N] [--seconds F] [--duration-scale F] [--device auto|gpu|cpu|<name>] [--volume F] [--pitch F] [--intonation F] [--short-pause MS] [--long-pause MS] [--joy F] [--anger F] [--sadness F]\n\
          \n\
          モデル id: irodori-tts-v5:q5_k (既定), irodori-tts-v5:q8_0, irodori-tts-v5-mf:q8_0,\n\
                     irodori-tts-v5-pdd4:q8_0, irodori-tts-v5-pdd2:q8_0"
@@ -169,6 +169,24 @@ fn run_synth_cli(root: &std::path::Path, speech_dir: &std::path::Path, args: &[S
     if let Err(e) = generation.validate() {
         fail(e);
     }
+    let mut effects = VoiceEffects::default();
+    for (flag, field) in [
+        ("--volume", &mut effects.volume),
+        ("--pitch", &mut effects.pitch),
+        ("--intonation", &mut effects.intonation),
+        ("--short-pause", &mut effects.short_pause_ms),
+        ("--long-pause", &mut effects.long_pause_ms),
+        ("--joy", &mut effects.joy),
+        ("--anger", &mut effects.anger),
+        ("--sadness", &mut effects.sadness),
+    ] {
+        if let Some(v) = arg_value(args, flag) {
+            *field = v.parse().unwrap_or_else(|_| fail(format!("{flag} が不正です")));
+        }
+    }
+    if let Err(e) = effects.validate() {
+        fail(e);
+    }
 
     let voices = store::load_voices(root);
     let voice_id = arg_value(args, "--voice-id");
@@ -195,6 +213,13 @@ fn run_synth_cli(root: &std::path::Path, speech_dir: &std::path::Path, args: &[S
     if !voice_caption.trim().is_empty() && !spec.supports_voice_design {
         fail("公式高速版（v5-MF）は Voice Caption に対応していません。");
     }
+    let fx_instruction = effects.instruction_suffix();
+    if !fx_instruction.is_empty() {
+        if !style_caption.trim().is_empty() {
+            style_caption.push('。');
+        }
+        style_caption.push_str(&fx_instruction);
+    }
 
     let mut engine = Engine::new(speech_dir).unwrap_or_else(|e| fail(e));
     let resolved = engine::resolve_device(&device, &engine.devices);
@@ -216,7 +241,49 @@ fn run_synth_cli(root: &std::path::Path, speech_dir: &std::path::Path, args: &[S
     let cancel = Arc::new(AtomicBool::new(false));
     match engine.synthesize(root, &job, None, "", 0.0, 1.0, cancel) {
         Ok(result) => {
-            if let Err(e) = audio::write_wav_pcm24(&out_path, &result.audio, result.sample_rate) {
+            let mut samples = result.audio;
+            let sr = result.sample_rate;
+            if effects.pause_adjust_active() {
+                samples = audio::adjust_pauses(
+                    &samples,
+                    sr,
+                    effects.short_pause_ms,
+                    effects.long_pause_ms,
+                );
+            }
+            if (effects.intonation - 1.0).abs() > 0.02 {
+                audio::apply_intonation_dynamics(&mut samples, sr, effects.intonation);
+            }
+            if (effects.volume - 1.0).abs() > 1e-4 {
+                audio::apply_volume(&mut samples, effects.volume);
+            }
+            if (effects.pitch - 1.0).abs() > 1e-3 {
+                let tmp = root.join("temp").join(format!("cli_pitch_{}.wav", &store::uid()[..12]));
+                if let Err(e) = audio::write_wav_pcm24(&tmp, &samples, sr) {
+                    fail(e);
+                }
+                let shifted = match audio::change_pitch(root, &tmp, effects.pitch) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&tmp);
+                        fail(e);
+                    }
+                };
+                let shifted_samples = match audio::read_wav_mono(&shifted) {
+                    Ok(v) => v.0,
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&tmp);
+                        let _ = std::fs::remove_file(&shifted);
+                        fail(e);
+                    }
+                };
+                samples = shifted_samples;
+                let _ = std::fs::remove_file(&tmp);
+                if shifted != tmp {
+                    let _ = std::fs::remove_file(&shifted);
+                }
+            }
+            if let Err(e) = audio::write_wav_pcm24(&out_path, &samples, sr) {
                 fail(e);
             }
             println!(
@@ -224,7 +291,7 @@ fn run_synth_cli(root: &std::path::Path, speech_dir: &std::path::Path, args: &[S
                 out_path.display(),
                 result.seed,
                 result.device,
-                result.sample_rate
+                sr
             );
         }
         Err(e) => fail(e),

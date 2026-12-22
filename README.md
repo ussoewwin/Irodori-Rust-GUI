@@ -29,6 +29,7 @@ A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engi
   - **Undo / Redo**: up to 100 input snapshots (cards, generation settings, dictionary ON/OFF); each card's rendered result/status is restored by card ID. Toolbar buttons and `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`)
   - **Input data save / load**: portable `irodori-input` v1 JSON containing only inputs (never generated results or audio paths). Unknown voices are kept as missing voices so you can pick a new speaker
   - **Bundles**: concatenated WAV of rendered lines, or a ZIP with one WAV per line (plus sidecar TXT when enabled). Saving is refused when any line is ungenerated or its inputs changed since generation
+  - **A.I.VOICE-style voice effects**: per-card sliders for volume (0–2×), pitch (0.5–2×, FFmpeg rubberband, formant preserved), intonation (0–2×), short / long pauses (0–500 / 80–2000 ms) and joy / anger / sadness (0–1). Emotions and intonation also steer Style Caption instructions; undo/redo, input documents, signatures and CLI `synth` support them
   - **Audio preview playback**: play/stop rendered results, voice reference audio and design candidates via Windows WASAPI (16-bit stereo, MCI fallback)
   - **Local HTTP API / streaming**: start/stop from the GUI (Settings) or run `irodori-rust serve` (see below)
 

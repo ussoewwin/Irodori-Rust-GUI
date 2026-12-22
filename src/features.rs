@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use crate::audio;
 use crate::store::{
     apply_dictionary_preserving_tags, export_filename, today_yyyymmdd, uid, Card, CardResult,
-    Dictionary, Generation, Project, Settings, Voice,
+    Dictionary, Generation, Project, Settings, Voice, VoiceEffects,
 };
 
 // -------------------------------------------------------- undo/redo input states
@@ -24,6 +24,7 @@ pub struct CardInput {
     pub continuation: bool,
     pub speed: f32,
     pub silence: f32,
+    pub effects: VoiceEffects,
     pub filename: String,
     pub missing_voice_name: String,
 }
@@ -57,6 +58,7 @@ pub fn project_input_state(project: &Project) -> InputState {
                 continuation: c.continuation,
                 speed: c.speed,
                 silence: c.silence,
+                effects: c.effects.clone(),
                 filename: c.filename.clone(),
                 missing_voice_name: c.missing_voice_name.clone(),
             })
@@ -81,6 +83,7 @@ pub fn apply_input_state(
         card.continuation = ci.continuation;
         card.speed = ci.speed;
         card.silence = ci.silence;
+        card.effects = ci.effects.clone();
         card.filename = ci.filename.clone();
         card.missing_voice_name = ci.missing_voice_name.clone();
         if let Some(out) = outcomes.get(&card.id) {
@@ -154,6 +157,7 @@ pub fn card_signature(
         continuation_key,
         card.speed,
         card.silence,
+        card.effects,
         project.generation,
         reading,
     ]);
@@ -175,6 +179,8 @@ pub struct InputCardDoc {
     pub continuation: bool,
     pub speed: f32,
     pub silence: f32,
+    #[serde(default)]
+    pub effects: VoiceEffects,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -204,6 +210,7 @@ pub fn pack_input_data(project: &Project, voices: &[Voice]) -> InputDocument {
                 continuation: c.continuation,
                 speed: c.speed,
                 silence: c.silence,
+                effects: c.effects.clone(),
             }
         })
         .collect();
@@ -307,12 +314,23 @@ pub fn unpack_input_data(
         if !silence.is_finite() || !(0.0..=10.0).contains(&silence) {
             return Err("話速または無音時間が不正です。".to_string());
         }
+        let effects: VoiceEffects = match item.get("effects") {
+            None | Some(serde_json::Value::Null) => VoiceEffects::default(),
+            Some(v) => {
+                let e: VoiceEffects = serde_json::from_value(v.clone())
+                    .map_err(|_| "音声効果の形式が不正です。".to_string())?;
+                e.validate()
+                    .map_err(|err| format!("音声効果の設定が不正です: {err}"))?;
+                e
+            }
+        };
         let mut card = Card::new();
         card.text = text.to_string();
         card.style_caption = style;
         card.continuation = continuation;
         card.speed = speed;
         card.silence = silence;
+        card.effects = effects;
         if ids.contains(vid.as_str()) {
             card.voice_id = vid;
         } else if !vid.is_empty() || !name.is_empty() {
@@ -541,11 +559,17 @@ mod tests {
             ..Default::default()
         }];
         project.cards[0].voice_id = voices[0].id.clone();
+        project.cards[0].effects.volume = 1.5;
+        project.cards[0].effects.pitch = 1.2;
+        project.cards[0].effects.joy = 0.7;
         let doc = pack_input_data(&project, &voices);
         let value = serde_json::to_value(&doc).unwrap();
         let (cards, _gen, dict, missing) = unpack_input_data(&value, &voices).unwrap();
         assert_eq!(cards.len(), 1);
         assert_eq!(cards[0].text, "こんにちは");
+        assert_eq!(cards[0].effects.volume, 1.5);
+        assert_eq!(cards[0].effects.pitch, 1.2);
+        assert_eq!(cards[0].effects.joy, 0.7);
         assert_eq!(missing, 0);
         assert!(dict);
         // Unknown voice: id cleared, display name kept in missing_voice_name.

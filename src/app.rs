@@ -22,7 +22,7 @@ use crate::engine::{
 use crate::models::{self, ModelStatus};
 use crate::store::{
     self, apply_dictionary_preserving_tags, estimate_seconds, plain_length, split_text, Card,
-    Dictionary, Project, Settings, Voice, MAX_PLAIN_CHARS, TARGET_SECONDS,
+    Dictionary, Project, Settings, Voice, VoiceEffects, MAX_PLAIN_CHARS, TARGET_SECONDS,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -518,6 +518,29 @@ impl App {
         let dictionary = self.dictionary.clone();
         let dict_enabled = self.project.dictionary_enabled;
 
+        egui::CollapsingHeader::new("音声効果（音量・高さ・抑揚・ポーズ・感情）")
+            .default_open(true)
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    effect_slider(ui, "音量", &mut card.effects.volume, 0.0..=2.0, 0.01, 2, " 倍");
+                    effect_slider(ui, "高さ", &mut card.effects.pitch, 0.5..=2.0, 0.01, 2, " 倍");
+                    effect_slider(ui, "抑揚", &mut card.effects.intonation, 0.0..=2.0, 0.01, 2, " 倍");
+                    if ui.small_button("初期値に戻す").clicked() {
+                        card.effects = VoiceEffects::default();
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    effect_slider(ui, "短ポーズ", &mut card.effects.short_pause_ms, 0.0..=500.0, 5.0, 0, " ms");
+                    effect_slider(ui, "長ポーズ", &mut card.effects.long_pause_ms, 80.0..=2000.0, 10.0, 0, " ms");
+                });
+                ui.horizontal_wrapped(|ui| {
+                    effect_slider(ui, "喜び", &mut card.effects.joy, 0.0..=1.0, 0.01, 2, "");
+                    effect_slider(ui, "怒り", &mut card.effects.anger, 0.0..=1.0, 0.01, 2, "");
+                    effect_slider(ui, "悲しみ", &mut card.effects.sadness, 0.0..=1.0, 0.01, 2, "");
+                });
+                ui.small("※ 喜び/怒り/悲しみ/抑揚は Style Caption 指示＋音声処理、高さはピッチ変換（rubberband）、音量・ポーズは波形処理。ポーズ初期値(150/370ms)では自然な間を維持。");
+            });
+        ui.separator();
         let mut started_generation = false;
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
@@ -525,7 +548,7 @@ impl App {
                 ui.label("読み上げ文章（タグ可）:");
                 ui.add(
                     egui::TextEdit::multiline(&mut card.text)
-                        .desired_rows(6)
+                        .desired_rows(4)
                         .desired_width(f32::INFINITY)
                         .hint_text("[calm, measured narration]こんにちは。"),
                 );
@@ -608,6 +631,7 @@ impl App {
                     ui.label("終了無音:");
                     ui.add(egui::Slider::new(&mut card.silence, 0.0..=10.0).step_by(0.1).text("秒（0〜10）"));
                 });
+                ui.separator();
                 if !card.status.is_empty() {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(format!("状態: {}", card.status));
@@ -840,11 +864,22 @@ impl App {
                     return;
                 }
             }
-            let style_caption = if card.style_caption.trim().is_empty() {
+            if let Err(e) = card.effects.validate() {
+                self.set_error(format!("{ordinal}番の音声効果: {e}"));
+                return;
+            }
+            let mut style_caption = if card.style_caption.trim().is_empty() {
                 voice.style().to_string()
             } else {
                 card.style_caption.clone()
             };
+            let fx_instruction = card.effects.instruction_suffix();
+            if !fx_instruction.is_empty() {
+                if !style_caption.trim().is_empty() {
+                    style_caption.push('。');
+                }
+                style_caption.push_str(&fx_instruction);
+            }
             requests.push(GenerateCardJob {
                 card_id: card.id.clone(),
                 ordinal,
@@ -860,6 +895,7 @@ impl App {
                 prev_text,
                 speed: card.speed,
                 silence: card.silence,
+                effects: card.effects.clone(),
                 generation: generation.clone(),
                 codec_decoder: self.settings.codec_decoder.clone(),
                 max_seconds: spec.max_seconds,
@@ -1940,6 +1976,26 @@ fn model_combo(ui: &mut egui::Ui, id: &str, value: &mut String) {
         });
 }
 
+fn effect_slider(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    step: f32,
+    decimals: usize,
+    suffix: &str,
+) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        ui.add(
+            egui::Slider::new(value, range)
+                .step_by(step as f64)
+                .fixed_decimals(decimals)
+                .suffix(suffix),
+        );
+    });
+}
+
 fn optional_i64(ui: &mut egui::Ui, label: &str, value: &mut Option<i64>, lo: i64, hi: i64, default: i64) {
     ui.horizontal(|ui| {
         let mut enabled = value.is_some();
@@ -2088,7 +2144,7 @@ fn logo_rgba() -> Option<(Vec<u8>, u32, u32)> {
 pub fn run_gui(root: PathBuf) -> Result<(), String> {
     let app = App::new(root.clone())?;
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([1520.0, 920.0])
+        .with_inner_size([1520.0, 880.0])
         .with_min_inner_size([1100.0, 700.0])
         .with_title("Irodori-Rust");
     if let Some((rgba, width, height)) = logo_rgba() {

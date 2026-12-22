@@ -14,7 +14,7 @@ use crate::audio;
 use crate::models::{self, ModelSpec};
 use crate::speech::{Device, OptValue, SpeechLib};
 use crate::store::{
-    self, Card, CardResult, Generation, Settings, Voice, REGISTRATION_SAMPLE_TEXT,
+    self, Card, CardResult, Generation, Settings, Voice, VoiceEffects, REGISTRATION_SAMPLE_TEXT,
 };
 
 #[derive(Debug, Clone)]
@@ -433,6 +433,7 @@ pub struct GenerateCardJob {
     pub prev_text: Option<String>,
     pub speed: f32,
     pub silence: f32,
+    pub effects: VoiceEffects,
     pub generation: Generation,
     pub codec_decoder: String,
     pub max_seconds: f64,
@@ -531,7 +532,51 @@ pub fn spawn_generate(
                         }
                         continue;
                     }
-                    let mut final_path = raw_path.clone();
+                    let effect_result = (|| -> Result<PathBuf, String> {
+                        let mut current = raw_path.clone();
+                        let fx = &req.effects;
+                        let pause_active = fx.pause_adjust_active();
+                        let volume_active = (fx.volume - 1.0).abs() > 1e-4;
+                        let into_active = (fx.intonation - 1.0).abs() > 0.02;
+                        if pause_active || volume_active || into_active {
+                            let (mut samples, sr) = audio::read_wav_mono(&current)?;
+                            if pause_active {
+                                samples = audio::adjust_pauses(
+                                    &samples,
+                                    sr,
+                                    fx.short_pause_ms,
+                                    fx.long_pause_ms,
+                                );
+                            }
+                            if into_active {
+                                audio::apply_intonation_dynamics(&mut samples, sr, fx.intonation);
+                            }
+                            if volume_active {
+                                audio::apply_volume(&mut samples, fx.volume);
+                            }
+                            let p = folder.join(format!("{:02}_fx.wav", i + 1));
+                            audio::write_wav_pcm24(&p, &samples, sr)?;
+                            current = p;
+                        }
+                        if (fx.pitch - 1.0).abs() > 1e-3 {
+                            current = audio::change_pitch(&root, &current, fx.pitch)?;
+                        }
+                        Ok(current)
+                    })();
+                    let mut final_path = match effect_result {
+                        Ok(p) => p,
+                        Err(e) => {
+                            let _ = tx.send(JobMsg::CardError {
+                                card_id: req.card_id.clone(),
+                                error: e.clone(),
+                            });
+                            failed += 1;
+                            if first_error.is_none() {
+                                first_error = Some(e);
+                            }
+                            continue;
+                        }
+                    };
                     match audio::change_speed(&root, &final_path, req.speed) {
                         Ok(p) => final_path = p,
                         Err(e) => {

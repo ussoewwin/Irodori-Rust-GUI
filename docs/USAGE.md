@@ -260,6 +260,26 @@ Expand **Generation settings** in the Editor. Values are stored in the script JS
 - Use the **↶ Undo** / **↷ Redo** toolbar buttons, or `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`) when a text field is not focused.
 - Creating a new script clears history. Loading an input document is recorded as one undoable step.
 
+### 6.7 Voice Effects (Volume, Pitch, Intonation, Pauses, Emotions)
+
+An A.I.VOICE Editor-style parameter panel is available per card at the top of the Editor as **Voice effects (volume, pitch, intonation, pauses, emotions)** (a collapsible section, open by default). **Reset to defaults** restores all values.
+
+| Control | Default | Range | Implementation |
+|---|---:|---|---|
+| Volume | 1.00× | 0.00–2.00 | Waveform gain (clipped). 1.0 is a no-op |
+| Pitch | 1.00× | 0.50–2.00 | FFmpeg `rubberband=pitch=<value>:formant=preserved` (keeps duration and formants). Requires FFmpeg |
+| Intonation | 1.00× | 0.00–2.00 | (1) adds an intonation instruction to the Style Caption when != 1.0; (2) expands (>1) or flattens (<1) the short-time loudness envelope. 1.0 is a no-op |
+| Short pause | 150 ms | 0–500 | Interior silence gaps shorter than 280 ms are set to this length (0 removes them) |
+| Long pause | 370 ms | 80–2000 | Interior silence gaps of 280 ms or longer are set to this length |
+| Joy | 0.00 | 0.00–1.00 | Adds a joy-intensity instruction to the Style Caption |
+| Anger | 0.00 | 0.00–1.00 | Adds an anger-intensity instruction to the Style Caption |
+| Sadness | 0.00 | 0.00–1.00 | Adds a sadness-intensity instruction to the Style Caption |
+
+- Short/long pause adjustment is skipped while both are at their defaults (150 / 370 ms), preserving the model's natural pauses. When changed, interior silence runs (40 ms or longer; threshold = 1% of peak or 0.0005) are classified as short (< 280 ms) or long (≥ 280 ms) and replaced with the requested length (silence is filled with zeros). Leading and trailing silence are untouched.
+- Audio processing runs on the raw render in this order: pauses → intonation dynamics → volume → pitch (rubberband) → speed (atempo) → trailing silence. Unchanged controls are skipped.
+- Joy/anger/sadness/intonation instructions are appended to that card's Style Caption (or the voice's Style Caption when empty) separated by `。` before being sent to the model; the stored Style Caption is not modified. This works on models that accept `instructions` (standard v5, PDD); unsupported models ignore it.
+- These values are part of the card inputs: stored in the project JSON and input-document JSON (`effects`), tracked by undo/redo, and included in the render signature. Changing effects invalidates previous results for bundles until regenerated.
+
 ---
 
 ## 7. Reading Dictionary
@@ -323,7 +343,17 @@ Press **Save input data…** in the Editor toolbar and choose a file (default na
       "style_caption": "",
       "continuation": false,
       "speed": 1.0,
-      "silence": 0.0
+      "silence": 0.0,
+      "effects": {
+        "volume": 1.0,
+        "pitch": 1.0,
+        "intonation": 1.0,
+        "short_pause_ms": 150.0,
+        "long_pause_ms": 370.0,
+        "joy": 0.0,
+        "anger": 0.0,
+        "sadness": 0.0
+      }
     }
   ]
 }
@@ -555,10 +585,18 @@ irodori-rust play <wav>            Preview via WASAPI/MCI (waits up to 10 s, the
 | `--voice-id <id>` | none | Registered voice ID; inherits model, reference audio, and style (unless `--style-caption` is given) |
 | `--continuation-wav <path>` | none | Preceding audio for continuation |
 | `--original-text <text>` | none | Preceding text for continuation (used with `--continuation-wav`) |
+| `--volume <f>` | 1.0 | Volume (0.0–2.0) |
+| `--pitch <f>` | 1.0 | Pitch (0.5–2.0, FFmpeg rubberband) |
+| `--intonation <f>` | 1.0 | Intonation (0.0–2.0) |
+| `--short-pause <ms>` | 150 | Short pause (0–500 ms) |
+| `--long-pause <ms>` | 370 | Long pause (80–2000 ms) |
+| `--joy <f>` | 0.0 | Joy (0.0–1.0) |
+| `--anger <f>` | 0.0 | Anger (0.0–1.0) |
+| `--sadness <f>` | 0.0 | Sadness (0.0–1.0) |
 
 - Output is 24-bit PCM mono WAV (sample rate depends on the model, normally 48000 Hz).
 - On success prints `Saved: <path> (seed=..., device=..., sample_rate=... Hz)`.
-- CLI `synth` does not apply the reading dictionary, speed, trailing silence, auto-export, or bundles (process the output separately if needed).
+- CLI `synth` does not apply the reading dictionary, speed, trailing silence, auto-export, or bundles (voice effects `--volume`…`--sadness` are applied).
 - The lightweight decoder comes from `codec_decoder` in `config/settings.json`.
 - If a model is missing, the CLI attempts an automatic download without progress output; running `pull` beforehand is recommended.
 
@@ -653,6 +691,7 @@ When unset, the app searches up to five parent folders of the executable for `ru
 - No GUI checkbox to toggle `dictionary_enabled` (defaults to true; loaded input documents keep their value).
 - Avatars accept PNG / JPEG only (max 2 MB).
 - HTTP streaming does not support `speed` other than 1.0.
+- The HTTP API does not apply per-card voice effects (volume, pitch, intonation, pauses, emotions); they apply in the GUI and CLI `synth` only.
 - Deleting models or voices has no confirmation dialog (executes immediately).
 
 ---

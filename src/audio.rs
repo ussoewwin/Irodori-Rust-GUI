@@ -270,6 +270,218 @@ pub fn wav_header(sample_rate: u32, data_len: u32) -> Vec<u8> {
 }
 
 
+// ------------------------------------------------------------ voice effects (DSP)
+
+/// Multiply samples by a gain factor, clamping to [-1, 1].
+pub fn apply_volume(samples: &mut [f32], volume: f32) {
+    if !volume.is_finite() || (volume - 1.0).abs() < 1e-6 {
+        return;
+    }
+    for s in samples.iter_mut() {
+        *s = (*s * volume).clamp(-1.0, 1.0);
+    }
+}
+
+/// Adjust interior silence gaps of the rendered speech.
+///
+/// Gaps shorter than 280 ms are treated as short pauses and set to `short_ms`; longer gaps
+/// are treated as long pauses and set to `long_ms`. Leading and trailing silence are left
+/// untouched. When both values are at their defaults (150 / 370 ms) the audio is returned
+/// as-is to keep the model's natural pauses.
+pub fn adjust_pauses(
+    samples: &[f32],
+    sample_rate: u32,
+    short_ms: f32,
+    long_ms: f32,
+) -> Vec<f32> {
+    if samples.is_empty()
+        || ((short_ms - 150.0).abs() <= 0.5 && (long_ms - 370.0).abs() <= 0.5)
+    {
+        return samples.to_vec();
+    }
+    let sr = sample_rate as f32;
+    let peak = samples.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
+    if peak <= 1e-6 {
+        return samples.to_vec();
+    }
+    let threshold = (peak * 0.01).max(0.0005);
+    let min_gap = ((sr * 0.04).round() as usize).max(1);
+    let Some(first) = samples.iter().position(|s| s.abs() >= threshold) else {
+        return samples.to_vec();
+    };
+    let Some(last) = samples.iter().rposition(|s| s.abs() >= threshold) else {
+        return samples.to_vec();
+    };
+    let mut out: Vec<f32> = Vec::with_capacity(samples.len());
+    out.extend_from_slice(&samples[..first]);
+    let mut last_copied = first;
+    let mut i = first;
+    while i <= last {
+        if samples[i].abs() >= threshold {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i <= last && samples[i].abs() < threshold {
+            i += 1;
+        }
+        let end = i;
+        if end - start < min_gap {
+            continue;
+        }
+        out.extend_from_slice(&samples[last_copied..start]);
+        let run_ms = (end - start) as f32 * 1000.0 / sr;
+        let target_ms = if run_ms < 280.0 { short_ms } else { long_ms };
+        let target_len = (target_ms.max(0.0) / 1000.0 * sr).round() as usize;
+        out.extend(std::iter::repeat(0.0f32).take(target_len));
+        last_copied = end;
+    }
+    out.extend_from_slice(&samples[last_copied..]);
+    out
+}
+
+/// Approximate intonation control: expand (factor > 1) or flatten (factor < 1) the
+/// short-time loudness envelope around its mean. 1.0 is a no-op.
+pub fn apply_intonation_dynamics(samples: &mut [f32], sample_rate: u32, intonation: f32) {
+    if samples.is_empty() || !intonation.is_finite() || (intonation - 1.0).abs() <= 0.02 {
+        return;
+    }
+    let hop = ((sample_rate as f32 * 0.01).round() as usize).max(1);
+    let windows = samples.len().div_ceil(hop);
+    let mut env = Vec::with_capacity(windows);
+    for w in 0..windows {
+        let start = w * hop;
+        let end = ((w + 1) * hop).min(samples.len());
+        let rms = (samples[start..end].iter().map(|s| s * s).sum::<f32>()
+            / (end - start) as f32)
+            .sqrt();
+        env.push(rms);
+    }
+    let mean = env.iter().sum::<f32>() / windows as f32;
+    if mean <= 1e-6 {
+        return;
+    }
+    let gains: Vec<f32> = env
+        .iter()
+        .map(|&e| {
+            let n = e / mean;
+            (1.0 + (intonation - 1.0) * (n - 1.0) * 0.5).clamp(0.25, 2.5)
+        })
+        .collect();
+    for (i, s) in samples.iter_mut().enumerate() {
+        let w = i / hop;
+        let pos = i % hop;
+        let g = if w + 1 < gains.len() {
+            let frac = pos as f32 / hop as f32;
+            gains[w] * (1.0 - frac) + gains[w + 1] * frac
+        } else {
+            gains[w]
+        };
+        *s = (*s * g).clamp(-1.0, 1.0);
+    }
+}
+
+/// Pitch shift preserving duration and formants using FFmpeg's rubberband filter.
+pub fn change_pitch(root: &Path, source: &Path, pitch: f32) -> Result<PathBuf, String> {
+    if !pitch.is_finite() || !(0.5..=2.0).contains(&pitch) {
+        return Err("高さは 0.50～2.00 倍で指定してください。".to_string());
+    }
+    if (pitch - 1.0).abs() < 1e-3 {
+        return Ok(source.to_path_buf());
+    }
+    let ffmpeg = find_ffmpeg(root)
+        .ok_or_else(|| "高さ変更には ffmpeg（rubberband 対応）が必要です。".to_string())?;
+    let stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or("audio");
+    let dir = source.parent().unwrap_or_else(|| Path::new("."));
+    let target = dir.join(format!(
+        "{stem}_pitch_{:.2}_{}.wav",
+        pitch,
+        &crate::store::uid()[..8]
+    ));
+    let partial = target.with_extension("partial.wav");
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-n", "-i"])
+        .arg(source)
+        .args([
+            "-map",
+            "0:a:0",
+            "-af",
+            &format!("rubberband=pitch={pitch:.4}:formant=preserved"),
+            "-c:a",
+            "pcm_s24le",
+        ])
+        .arg(&partial);
+    hidden(&mut cmd);
+    let output = cmd.output().map_err(|e| format!("ffmpeg を起動できません: {e}"))?;
+    if !output.status.success() {
+        let _ = fs::remove_file(&partial);
+        let err = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("高さの変更に失敗しました: {}", err.trim()));
+    }
+    fs::rename(&partial, &target).map_err(|e| {
+        let _ = fs::remove_file(&partial);
+        format!("高さ変更後のファイルを保存できません: {e}")
+    })?;
+    Ok(target)
+}
+
+#[cfg(test)]
+mod effect_tests {
+    use super::*;
+
+    #[test]
+    fn pauses_are_adjusted_only_when_changed() {
+        let sr = 1000u32;
+        let mut samples = Vec::new();
+        samples.extend(std::iter::repeat(0.5f32).take(100));
+        samples.extend(std::iter::repeat(0.0f32).take(100)); // 100 ms -> short
+        samples.extend(std::iter::repeat(0.5f32).take(100));
+        samples.extend(std::iter::repeat(0.0f32).take(500)); // 500 ms -> long
+        samples.extend(std::iter::repeat(0.5f32).take(100));
+        let unchanged = adjust_pauses(&samples, sr, 150.0, 370.0);
+        assert_eq!(unchanged, samples);
+        let adjusted = adjust_pauses(&samples, sr, 50.0, 300.0);
+        assert_eq!(adjusted.len(), 100 + 50 + 100 + 300 + 100);
+        assert!((adjusted[0] - 0.5).abs() < 1e-6);
+        assert_eq!(adjusted[120], 0.0);
+        // silence removal (0 ms)
+        let removed = adjust_pauses(&samples, sr, 0.0, 0.0);
+        assert_eq!(removed.len(), 300);
+    }
+
+    #[test]
+    fn intonation_expands_and_flattens_envelope() {
+        let sr = 1000u32;
+        let mut samples = Vec::new();
+        for i in 0..10 {
+            let amp = if i % 2 == 0 { 0.5f32 } else { 0.1f32 };
+            samples.extend(std::iter::repeat(amp).take(100));
+        }
+        let original = samples.clone();
+        let mut expanded = samples.clone();
+        apply_intonation_dynamics(&mut expanded, sr, 1.5);
+        let mut flattened = samples.clone();
+        apply_intonation_dynamics(&mut flattened, sr, 0.5);
+        let peak = |v: &[f32]| v.iter().fold(0.0f32, |m, &x| m.max(x.abs()));
+        let quiet = |v: &[f32]| v.iter().skip(100).take(100).fold(0.0f32, |m, &x| m.max(x.abs()));
+        let ratio = |v: &[f32]| peak(v) / quiet(v);
+        assert!(ratio(&expanded) > ratio(&original));
+        assert!(ratio(&flattened) < ratio(&original));
+        let mut same = samples.clone();
+        apply_intonation_dynamics(&mut same, sr, 1.0);
+        assert_eq!(same, samples);
+    }
+
+    #[test]
+    fn volume_scales_and_clamps() {
+        let mut s = vec![0.5f32, -0.25, 0.8];
+        apply_volume(&mut s, 2.0);
+        assert_eq!(s[0], 1.0);
+        assert_eq!(s[1], -0.5);
+        assert_eq!(s[2], 1.0);
+    }
+}
+
 // ---------------------------------------------------------------------- playback
 
 /// Encode mono f32 samples as a 16-bit stereo PCM WAV (duplicated to L/R).

@@ -451,6 +451,96 @@ impl Default for CardResult {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VoiceEffects {
+    pub volume: f32,
+    pub pitch: f32,
+    pub intonation: f32,
+    pub short_pause_ms: f32,
+    pub long_pause_ms: f32,
+    pub joy: f32,
+    pub anger: f32,
+    pub sadness: f32,
+}
+
+impl Default for VoiceEffects {
+    fn default() -> Self {
+        Self {
+            volume: 1.0,
+            pitch: 1.0,
+            intonation: 1.0,
+            short_pause_ms: 150.0,
+            long_pause_ms: 370.0,
+            joy: 0.0,
+            anger: 0.0,
+            sadness: 0.0,
+        }
+    }
+}
+
+impl VoiceEffects {
+    pub fn validate(&self) -> Result<(), String> {
+        for (name, value, low, high) in [
+            ("音量", self.volume, 0.0, 2.0),
+            ("高さ", self.pitch, 0.5, 2.0),
+            ("抑揚", self.intonation, 0.0, 2.0),
+            ("短ポーズ", self.short_pause_ms, 0.0, 500.0),
+            ("長ポーズ", self.long_pause_ms, 80.0, 2000.0),
+            ("喜び", self.joy, 0.0, 1.0),
+            ("怒り", self.anger, 0.0, 1.0),
+            ("悲しみ", self.sadness, 0.0, 1.0),
+        ] {
+            if !value.is_finite() || !(low..=high).contains(&value) {
+                return Err(format!("{name}は {low}～{high} で指定してください。"));
+            }
+        }
+        Ok(())
+    }
+
+    /// The default pause lengths keep the model's natural pauses untouched.
+    pub fn pause_adjust_active(&self) -> bool {
+        (self.short_pause_ms - 150.0).abs() > 0.5 || (self.long_pause_ms - 370.0).abs() > 0.5
+    }
+
+    /// Style Caption additions for emotions and intonation. Empty when neutral.
+    pub fn instruction_suffix(&self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        if self.joy > 0.02 {
+            parts.push(format!(
+                "喜びを{:.2}の強さで込めて、明るく楽しげで弾んだ口調で話す",
+                self.joy
+            ));
+        }
+        if self.anger > 0.02 {
+            parts.push(format!(
+                "怒りを{:.2}の強さで込めて、強く鋭い激しい口調で話す",
+                self.anger
+            ));
+        }
+        if self.sadness > 0.02 {
+            parts.push(format!(
+                "悲しみを{:.2}の強さで込めて、悲しげで沈んだ声で話す",
+                self.sadness
+            ));
+        }
+        if (self.intonation - 1.0).abs() > 0.05 {
+            if self.intonation > 1.0 {
+                parts.push(format!(
+                    "抑揚を大きめに、感情の起伏をはっきりつけて話す（抑揚 {:.2}）",
+                    self.intonation
+                ));
+            } else {
+                parts.push(format!(
+                    "抑揚を抑えて、平坦で落ち着いた調子で話す（抑揚 {:.2}）",
+                    self.intonation
+                ));
+            }
+        }
+        parts.join("。")
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Card {
@@ -461,6 +551,7 @@ pub struct Card {
     pub continuation: bool,
     pub speed: f32,
     pub silence: f32,
+    pub effects: VoiceEffects,
     pub filename: String,
     pub result: Option<CardResult>,
     pub status: String,
@@ -484,6 +575,7 @@ impl Card {
             continuation: false,
             speed: 1.0,
             silence: 0.0,
+            effects: VoiceEffects::default(),
             filename: String::new(),
             result: None,
             status: "未生成".to_string(),
@@ -1055,6 +1147,28 @@ mod tests {
         for part in &parts {
             assert_eq!(part.matches("<soft>").count(), part.matches("</soft>").count());
         }
+    }
+
+    #[test]
+    fn voice_effect_instruction_and_validation() {
+        let mut fx = VoiceEffects::default();
+        assert!(fx.instruction_suffix().is_empty());
+        assert!(!fx.pause_adjust_active());
+        assert!(!fx.pause_adjust_active());
+        fx.joy = 0.8;
+        fx.anger = 0.4;
+        fx.sadness = 0.2;
+        fx.intonation = 1.5;
+        let suffix = fx.instruction_suffix();
+        assert!(suffix.contains("喜び"));
+        assert!(suffix.contains("怒り"));
+        assert!(suffix.contains("悲しみ"));
+        assert!(suffix.contains("抑揚"));
+        fx.short_pause_ms = 200.0;
+        assert!(fx.pause_adjust_active());
+        let mut bad = VoiceEffects::default();
+        bad.pitch = 3.0;
+        assert!(bad.validate().is_err());
     }
 
     #[test]
