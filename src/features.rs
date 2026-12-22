@@ -8,6 +8,8 @@ use std::sync::OnceLock;
 use sha2::{Digest, Sha256};
 
 use crate::audio;
+use crate::i18n::t;
+use crate::trf;
 use crate::store::{
     apply_dictionary_preserving_tags, export_filename, today_yyyymmdd, uid, Card, CardResult,
     Dictionary, Generation, Project, Settings, Voice, VoiceEffects,
@@ -231,33 +233,33 @@ pub fn unpack_input_data(
 ) -> Result<(Vec<Card>, Generation, bool, usize), String> {
     let obj = value
         .as_object()
-        .ok_or_else(|| "入力済データを読み込めません。ファイルの形式を確認してください。".to_string())?;
+        .ok_or_else(|| t("入力済データを読み込めません。ファイルの形式を確認してください。").to_string())?;
     if obj.get("format").and_then(|v| v.as_str()) != Some(INPUT_FORMAT)
         || obj.get("version").and_then(|v| v.as_i64()) != Some(1)
     {
-        return Err("このアプリで保存した入力済データを選んでください。".to_string());
+        return Err(t("このアプリで保存した入力済データを選んでください。").to_string());
     }
     let items = obj
         .get("cards")
         .and_then(|v| v.as_array())
-        .ok_or_else(|| "入力済データを読み込めません。ファイルの形式を確認してください。".to_string())?;
+        .ok_or_else(|| t("入力済データを読み込めません。ファイルの形式を確認してください。").to_string())?;
     if items.is_empty() || items.len() > 1000 {
-        return Err("入力済データは1～1000枚のセリフにしてください。".to_string());
+        return Err(t("入力済データは1～1000枚のセリフにしてください。").to_string());
     }
     let gen_value = obj
         .get("generation")
         .cloned()
         .unwrap_or_else(|| serde_json::json!({}));
     if !gen_value.is_object() {
-        return Err("保存された生成設定を読み込めません。".to_string());
+        return Err(t("保存された生成設定を読み込めません。").to_string());
     }
     let mut generation: Generation = serde_json::from_value(gen_value)
-        .map_err(|_| "保存された生成設定を読み込めません。".to_string())?;
+        .map_err(|_| t("保存された生成設定を読み込めません。").to_string())?;
     generation.validate()?;
     let dictionary_enabled = match obj.get("dictionary_enabled") {
         None | Some(serde_json::Value::Null) => true,
         Some(serde_json::Value::Bool(v)) => *v,
-        _ => return Err("保存された設定の形式が不正です。".to_string()),
+        _ => return Err(t("保存された設定の形式が不正です。").to_string()),
     };
     let ids: std::collections::HashSet<&str> = voices.iter().map(|v| v.id.as_str()).collect();
     let mut cards = Vec::with_capacity(items.len());
@@ -265,13 +267,13 @@ pub fn unpack_input_data(
     for (idx, item) in items.iter().enumerate() {
         let item = item
             .as_object()
-            .ok_or_else(|| "セリフの形式または文章の長さが不正です。".to_string())?;
+            .ok_or_else(|| t("セリフの形式または文章の長さが不正です。").to_string())?;
         let text = item
             .get("text")
             .and_then(|v| v.as_str())
-            .ok_or_else(|| "セリフの形式または文章の長さが不正です。".to_string())?;
+            .ok_or_else(|| t("セリフの形式または文章の長さが不正です。").to_string())?;
         if text.chars().count() > 100_000 {
-            return Err("セリフの形式または文章の長さが不正です。".to_string());
+            return Err(t("セリフの形式または文章の長さが不正です。").to_string());
         }
         let vid = item
             .get("voice_id")
@@ -284,12 +286,12 @@ pub fn unpack_input_data(
             .unwrap_or("")
             .to_string();
         if vid.chars().count() > 100 || name.chars().count() > 80 {
-            return Err("話者の指定が不正です。".to_string());
+            return Err(t("話者の指定が不正です。").to_string());
         }
         let style = match item.get("style_caption") {
             None | Some(serde_json::Value::Null) => String::new(),
             Some(serde_json::Value::String(s)) => s.chars().take(2000).collect(),
-            _ => return Err("話し方（Style Caption）の形式が不正です。".to_string()),
+            _ => return Err(t("話し方（Style Caption）の形式が不正です。").to_string()),
         };
         let continuation = if idx == 0 {
             false
@@ -305,22 +307,22 @@ pub fn unpack_input_data(
             Some(v) => v.as_f64().map(|x| x as f32).unwrap_or(f32::NAN),
         };
         if !speed.is_finite() || !(0.75..=1.5).contains(&speed) {
-            return Err("話速または無音時間が不正です。".to_string());
+            return Err(t("話速または無音時間が不正です。").to_string());
         }
         let silence = match item.get("silence") {
             None | Some(serde_json::Value::Null) => 0.0f32,
             Some(v) => v.as_f64().map(|x| x as f32).unwrap_or(f32::NAN),
         };
         if !silence.is_finite() || !(0.0..=10.0).contains(&silence) {
-            return Err("話速または無音時間が不正です。".to_string());
+            return Err(t("話速または無音時間が不正です。").to_string());
         }
         let effects: VoiceEffects = match item.get("effects") {
             None | Some(serde_json::Value::Null) => VoiceEffects::default(),
             Some(v) => {
                 let e: VoiceEffects = serde_json::from_value(v.clone())
-                    .map_err(|_| "音声効果の形式が不正です。".to_string())?;
+                    .map_err(|_| t("音声効果の形式が不正です。").to_string())?;
                 e.validate()
-                    .map_err(|err| format!("音声効果の設定が不正です: {err}"))?;
+                    .map_err(|err| trf!("音声効果の設定が不正です: {}", err))?;
                 e
             }
         };
@@ -335,7 +337,7 @@ pub fn unpack_input_data(
             card.voice_id = vid;
         } else if !vid.is_empty() || !name.is_empty() {
             card.missing_voice_name = if name.is_empty() {
-                "未登録の声".to_string()
+                t("未登録の声").to_string()
             } else {
                 name
             };
@@ -397,14 +399,14 @@ pub fn ready_bundle_items(
     }
     if !missing.is_empty() {
         let shown: Vec<String> = missing.iter().take(30).cloned().collect();
-        let more = if missing.len() > 30 { " ほか" } else { "" };
-        return Err(format!(
+        let more = if missing.len() > 30 { t(" ほか") } else { "" };
+        return Err(trf!(
             "セリフ {} に、現在の入力内容に対応する音声がありません。未生成・失敗・変更分を生成してから操作してください。",
-            shown.join("・") + more
+            shown.join(t("・")) + more
         ));
     }
     if items.is_empty() {
-        return Err("再生・保存するセリフがありません。文章を入力して音声を作成してください。".to_string());
+        return Err(t("再生・保存するセリフがありません。文章を入力して音声を作成してください。").to_string());
     }
     Ok(items)
 }
@@ -430,7 +432,7 @@ fn resample_linear(samples: &[f32], from_sr: u32, to_sr: u32) -> Vec<f32> {
 /// Concatenate the rendered cards into one WAV (mono PCM24) at the first card's rate.
 pub fn write_bundle_wav(target: &Path, items: &[BundleItem]) -> Result<(), String> {
     if items.is_empty() {
-        return Err("まとめる音声がありません。".to_string());
+        return Err(t("まとめる音声がありません。").to_string());
     }
     let mut combined: Vec<f32> = Vec::new();
     let mut rate = 0u32;
@@ -445,7 +447,7 @@ pub fn write_bundle_wav(target: &Path, items: &[BundleItem]) -> Result<(), Strin
             combined.extend_from_slice(&resample_linear(&samples, sr, rate));
         }
         if combined.len() > 48_000 * 600 * 2 {
-            return Err("結合音声が大きすぎます。セリフを分けて保存してください。".to_string());
+            return Err(t("結合音声が大きすぎます。セリフを分けて保存してください。").to_string());
         }
     }
     let tmp = target.with_file_name(format!(
@@ -465,7 +467,7 @@ pub fn write_bundle_wav(target: &Path, items: &[BundleItem]) -> Result<(), Strin
     }
     fs::rename(&tmp, target).map_err(|e| {
         let _ = fs::remove_file(&tmp);
-        format!("まとめ音声を保存できません: {e}")
+        trf!("まとめ音声を保存できません: {}", e)
     })
 }
 
@@ -477,10 +479,10 @@ pub fn write_bundle_zip(
     settings: &Settings,
 ) -> Result<(), String> {
     if items.is_empty() {
-        return Err("まとめる音声がありません。".to_string());
+        return Err(t("まとめる音声がありません。").to_string());
     }
     if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("保存先を作成できません: {e}"))?;
+        fs::create_dir_all(parent).map_err(|e| trf!("保存先を作成できません: {}", e))?;
     }
     let tmp = target.with_file_name(format!(
         "{}.{}.tmp.zip",
@@ -491,7 +493,7 @@ pub fn write_bundle_zip(
         uid()
     ));
     let result = (|| -> Result<(), String> {
-        let file = fs::File::create(&tmp).map_err(|e| format!("ZIP を作成できません: {e}"))?;
+        let file = fs::File::create(&tmp).map_err(|e| trf!("ZIP を作成できません: {}", e))?;
         let mut writer = zip::ZipWriter::new(file);
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Stored);
@@ -508,28 +510,28 @@ pub fn write_bundle_zip(
             }
             names.insert(entry.to_lowercase());
             let wav_name = format!("{entry}.wav");
-            let bytes = fs::read(&item.path).map_err(|e| format!("音声を読み込めません: {e}"))?;
+            let bytes = fs::read(&item.path).map_err(|e| trf!("音声を読み込めません: {}", e))?;
             writer
                 .start_file(wav_name, options)
-                .map_err(|e| format!("ZIP に追加できません: {e}"))?;
+                .map_err(|e| trf!("ZIP に追加できません: {}", e))?;
             writer
                 .write_all(&bytes)
-                .map_err(|e| format!("ZIP に書き込めません: {e}"))?;
+                .map_err(|e| trf!("ZIP に書き込めません: {}", e))?;
             if settings.txt {
                 let txt_name = format!("{entry}.txt");
                 writer
                     .start_file(txt_name, options)
-                    .map_err(|e| format!("ZIP に追加できません: {e}"))?;
+                    .map_err(|e| trf!("ZIP に追加できません: {}", e))?;
                 let mut content = Vec::from([0xEFu8, 0xBB, 0xBF]);
                 content.extend_from_slice(item.card.text.as_bytes());
                 writer
                     .write_all(&content)
-                    .map_err(|e| format!("ZIP に書き込めません: {e}"))?;
+                    .map_err(|e| trf!("ZIP に書き込めません: {}", e))?;
             }
         }
         writer
             .finish()
-            .map_err(|e| format!("ZIP を保存できません: {e}"))?;
+            .map_err(|e| trf!("ZIP を保存できません: {}", e))?;
         Ok(())
     })();
     if let Err(e) = result {
@@ -541,7 +543,7 @@ pub fn write_bundle_zip(
     }
     fs::rename(&tmp, target).map_err(|e| {
         let _ = fs::remove_file(&tmp);
-        format!("ZIP を保存できません: {e}")
+        trf!("ZIP を保存できません: {}", e)
     })
 }
 

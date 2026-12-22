@@ -10,7 +10,7 @@
 
 Irodori-Rust-GUI は、**Irodori-TTS v5** 系の音声合成モデルをローカルで使うための Windows 向けネイティブデスクトップアプリです。
 
-- **UI**: Rust + egui（日本語表示・Zen Maru Gothic 同梱）
+- **UI**: Rust + egui（UI 言語 6 種: 日本語 / English / 简体中文 / 繁體中文 / Français / Español・Zen Maru Gothic 同梱）
 - **推論エンジン**: speech.cpp v0.19.0（GGML / Vulkan / CPU、MIT License）
 - **同梱物**: `runtime/speech/`（`speech.dll`・`speech.exe`・`ggml*.dll`）、フォント、各ライセンス
 - **対応モデル**: 標準 v5（Q5_K / Q8_0・40ステップ）、公式高速 v5-MF（Q8_0・4ステップ）、DeNA 蒸留 PDD-4 / PDD-2（Q8_0・4 / 2ステップ）
@@ -421,6 +421,7 @@ A.I.VOICE Editor と同様の調整項目を、エディタ上部の「音声効
 
 | 設定 | 既定 | 説明 |
 |---|---|---|
+| 言語 (Language) | 日本語 | 日本語 / English / 简体中文 / 繁體中文 / Français / Español。即時反映され `config/settings.json` に保存 |
 | 実行機器 | `auto`（自動・GPU優先） | `自動（GPU優先）` / `GPU` / `CPU` / 検出されたデバイス名。`auto`・`gpu` はメモリ容量最大の外付け GPU を優先し、次に内蔵 GPU、なければ CPU |
 | 軽量デコーダ（PDD向け） | 標準（原版デコーダ） | `標準（原版デコーダ）` / `高速（バランス）`（`w768-48k`） / `最速（超軽量）`（`w384-48k`）。軽量デコーダに対応するモデル（PDD 系）でのみ有効 |
 | 画面の配色 | `light` | `light` / `dark` / `system`。即時反映 |
@@ -436,6 +437,7 @@ A.I.VOICE Editor と同様の調整項目を、エディタ上部の「音声効
 - **モデルをメモリから解放**: 読み込み済みモデルを解放します（生成中は実行不可）。次回の生成時に自動で再読み込みされます。
 - **ローカル HTTP API**: 「API サーバーを開始」「API サーバーを停止」ボタンと稼働状況を表示します。
 - 実行機器・軽量デコーダは次回のモデル読み込みから反映されます。画面の配色は即時反映されます。
+- UI 言語は即時反映され、保存されます。中国語表示では Windows の CJK フォント（Microsoft YaHei / JhengHei）を利用します（環境にない場合は Zen Maru Gothic にフォールバック）。
 
 ---
 

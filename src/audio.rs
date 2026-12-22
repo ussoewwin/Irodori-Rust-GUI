@@ -1,6 +1,9 @@
 //! WAV I/O (PCM 24-bit output) and FFmpeg-based helpers.
 
 use std::fs;
+
+use crate::i18n::t;
+use crate::trf;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -89,16 +92,16 @@ pub fn wav_bytes_pcm24(samples: &[f32], sample_rate: u32) -> Vec<u8> {
 /// Write mono f32 samples as 24-bit PCM WAV.
 pub fn write_wav_pcm24(path: &Path, samples: &[f32], sample_rate: u32) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("フォルダを作成できません {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|e| trf!("フォルダを作成できません {}: {}", parent.display(), e))?;
     }
     fs::write(path, wav_bytes_pcm24(samples, sample_rate))
-        .map_err(|e| format!("WAV を書き込めません {}: {e}", path.display()))
+        .map_err(|e| trf!("WAV を書き込めません {}: {}", path.display(), e))
 }
 
 /// Read a WAV as mono f32 (channels are averaged) and its sample rate.
 pub fn read_wav_mono(path: &Path) -> Result<(Vec<f32>, u32), String> {
     let mut reader = hound::WavReader::open(path)
-        .map_err(|e| format!("WAV を読み込めません {}: {e}", path.display()))?;
+        .map_err(|e| trf!("WAV を読み込めません {}: {}", path.display(), e))?;
     let spec = reader.spec();
     let channels = spec.channels.max(1) as usize;
     let bits = spec.bits_per_sample;
@@ -108,7 +111,7 @@ pub fn read_wav_mono(path: &Path) -> Result<(Vec<f32>, u32), String> {
             let mut acc = 0.0f32;
             let mut n = 0usize;
             for (i, s) in reader.samples::<f32>().enumerate() {
-                let v = s.map_err(|e| format!("WAV 読み込みエラー: {e}"))?;
+                let v = s.map_err(|e| trf!("WAV 読み込みエラー: {}", e))?;
                 acc += v;
                 n += 1;
                 if n == channels {
@@ -130,7 +133,7 @@ pub fn read_wav_mono(path: &Path) -> Result<(Vec<f32>, u32), String> {
             let mut acc = 0.0f32;
             let mut n = 0usize;
             for s in reader.samples::<i32>() {
-                let v = s.map_err(|e| format!("WAV 読み込みエラー: {e}"))? as f32 / scale;
+                let v = s.map_err(|e| trf!("WAV 読み込みエラー: {}", e))? as f32 / scale;
                 acc += v;
                 n += 1;
                 if n == channels {
@@ -146,7 +149,7 @@ pub fn read_wav_mono(path: &Path) -> Result<(Vec<f32>, u32), String> {
 
 pub fn wav_duration_seconds(path: &Path) -> Result<f64, String> {
     let reader = hound::WavReader::open(path)
-        .map_err(|e| format!("WAV を開けません {}: {e}", path.display()))?;
+        .map_err(|e| trf!("WAV を開けません {}: {}", path.display(), e))?;
     let spec = reader.spec();
     let frames = reader.len() as f64 / spec.channels.max(1) as f64;
     Ok(frames / spec.sample_rate.max(1) as f64)
@@ -155,7 +158,7 @@ pub fn wav_duration_seconds(path: &Path) -> Result<f64, String> {
 /// Decode any FFmpeg-readable audio file to mono 48 kHz WAV (used for uploads / references).
 pub fn normalize_to_wav(root: &Path, source: &Path, dest: &Path) -> Result<(), String> {
     if !source.is_file() {
-        return Err(format!("音声ファイルが見つかりません: {}", source.display()));
+        return Err(trf!("音声ファイルが見つかりません: {}", source.display()));
     }
     let is_wav = source
         .extension()
@@ -170,7 +173,7 @@ pub fn normalize_to_wav(root: &Path, source: &Path, dest: &Path) -> Result<(), S
         }
     }
     let ffmpeg = find_ffmpeg(root).ok_or_else(|| {
-        "ffmpeg が見つかりません。WAV 以外の音声を読み込むには ffmpeg が必要です。".to_string()
+        t("ffmpeg が見つかりません。WAV 以外の音声を読み込むには ffmpeg が必要です。").to_string()
     })?;
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -181,10 +184,10 @@ pub fn normalize_to_wav(root: &Path, source: &Path, dest: &Path) -> Result<(), S
         .args(["-t", "121", "-vn", "-ac", "1", "-ar", "48000", "-c:a", "pcm_s24le"])
         .arg(dest);
     hidden(&mut cmd);
-    let output = cmd.output().map_err(|e| format!("ffmpeg を起動できません: {e}"))?;
+    let output = cmd.output().map_err(|e| trf!("ffmpeg を起動できません: {}", e))?;
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("音声を変換できません: {}", err.trim()));
+        return Err(trf!("音声を変換できません: {}", err.trim()));
     }
     Ok(())
 }
@@ -192,13 +195,13 @@ pub fn normalize_to_wav(root: &Path, source: &Path, dest: &Path) -> Result<(), S
 /// Pitch-preserving tempo change through FFmpeg `atempo`.
 pub fn change_speed(root: &Path, source: &Path, speed: f32) -> Result<PathBuf, String> {
     if !speed.is_finite() || !(0.75..=1.5).contains(&speed) {
-        return Err("話速は 0.75～1.50 倍で指定してください。".to_string());
+        return Err(t("話速は 0.75～1.50 倍で指定してください。").to_string());
     }
     if (speed - 1.0).abs() < 1e-6 {
         return Ok(source.to_path_buf());
     }
     let ffmpeg = find_ffmpeg(root)
-        .ok_or_else(|| "話速変更には ffmpeg が必要です（PATH または runtime/ffmpeg/bin）。".to_string())?;
+        .ok_or_else(|| t("話速変更には ffmpeg が必要です（PATH または runtime/ffmpeg/bin）。").to_string())?;
     let stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or("audio");
     let dir = source.parent().unwrap_or_else(|| Path::new("."));
     let target = dir.join(format!(
@@ -220,15 +223,15 @@ pub fn change_speed(root: &Path, source: &Path, speed: f32) -> Result<PathBuf, S
         ])
         .arg(&partial);
     hidden(&mut cmd);
-    let output = cmd.output().map_err(|e| format!("ffmpeg を起動できません: {e}"))?;
+    let output = cmd.output().map_err(|e| trf!("ffmpeg を起動できません: {}", e))?;
     if !output.status.success() {
         let _ = fs::remove_file(&partial);
         let err = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("話速の変更に失敗しました: {}", err.trim()));
+        return Err(trf!("話速の変更に失敗しました: {}", err.trim()));
     }
     fs::rename(&partial, &target).map_err(|e| {
         let _ = fs::remove_file(&partial);
-        format!("話速変更後のファイルを保存できません: {e}")
+        trf!("話速変更後のファイルを保存できません: {}", e)
     })?;
     Ok(target)
 }
@@ -236,7 +239,7 @@ pub fn change_speed(root: &Path, source: &Path, speed: f32) -> Result<PathBuf, S
 /// Append trailing silence (0..=10 s) to a generated WAV.
 pub fn add_silence(source: &Path, seconds: f32) -> Result<PathBuf, String> {
     if !seconds.is_finite() || !(0.0..=10.0).contains(&seconds) {
-        return Err("終了無音は 0～10 秒で指定してください。".to_string());
+        return Err(t("終了無音は 0～10 秒で指定してください。").to_string());
     }
     if seconds <= 0.0 {
         return Ok(source.to_path_buf());
@@ -384,13 +387,13 @@ pub fn apply_intonation_dynamics(samples: &mut [f32], sample_rate: u32, intonati
 /// Pitch shift preserving duration and formants using FFmpeg's rubberband filter.
 pub fn change_pitch(root: &Path, source: &Path, pitch: f32) -> Result<PathBuf, String> {
     if !pitch.is_finite() || !(0.5..=2.0).contains(&pitch) {
-        return Err("高さは 0.50～2.00 倍で指定してください。".to_string());
+        return Err(t("高さは 0.50～2.00 倍で指定してください。").to_string());
     }
     if (pitch - 1.0).abs() < 1e-3 {
         return Ok(source.to_path_buf());
     }
     let ffmpeg = find_ffmpeg(root)
-        .ok_or_else(|| "高さ変更には ffmpeg（rubberband 対応）が必要です。".to_string())?;
+        .ok_or_else(|| t("高さ変更には ffmpeg（rubberband 対応）が必要です。").to_string())?;
     let stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or("audio");
     let dir = source.parent().unwrap_or_else(|| Path::new("."));
     let target = dir.join(format!(
@@ -412,15 +415,15 @@ pub fn change_pitch(root: &Path, source: &Path, pitch: f32) -> Result<PathBuf, S
         ])
         .arg(&partial);
     hidden(&mut cmd);
-    let output = cmd.output().map_err(|e| format!("ffmpeg を起動できません: {e}"))?;
+    let output = cmd.output().map_err(|e| trf!("ffmpeg を起動できません: {}", e))?;
     if !output.status.success() {
         let _ = fs::remove_file(&partial);
         let err = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("高さの変更に失敗しました: {}", err.trim()));
+        return Err(trf!("高さの変更に失敗しました: {}", err.trim()));
     }
     fs::rename(&partial, &target).map_err(|e| {
         let _ = fs::remove_file(&partial);
-        format!("高さ変更後のファイルを保存できません: {e}")
+        trf!("高さ変更後のファイルを保存できません: {}", e)
     })?;
     Ok(target)
 }
@@ -513,6 +516,9 @@ pub fn wav_bytes_pcm16_stereo(samples: &[f32], sample_rate: u32) -> Vec<u8> {
 mod playback {
     use std::ffi::{c_void, OsStr};
     use std::fs;
+
+use crate::i18n::t;
+use crate::trf;
     use std::num::NonZero;
     use std::os::windows::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
@@ -608,28 +614,28 @@ mod playback {
             std::process::id()
         ));
         fs::write(&temp, super::wav_bytes_pcm16_stereo(samples, sample_rate))
-            .map_err(|e| format!("一時 WAV を作成できません: {e}"))?;
+            .map_err(|e| trf!("一時 WAV を作成できません: {}", e))?;
         let path_str = temp.to_string_lossy().to_string();
         let open = format!("open \"{path_str}\" type waveaudio alias irplay");
         if let Err(first) = send(&open) {
             let _ = fs::remove_file(&temp);
-            return Err(format!("音声を開けません: {first}"));
+            return Err(trf!("音声を開けません: {}", first));
         }
         if let Err(e) = send("play irplay") {
             mci_stop();
             let _ = fs::remove_file(&temp);
-            return Err(format!("再生を開始できません: {e}"));
+            return Err(trf!("再生を開始できません: {}", e));
         }
         Ok(temp)
     }
 
     pub fn play(path: &Path) -> Result<(), String> {
         if !path.is_file() {
-            return Err(format!("音声ファイルが見つかりません: {}", path.display()));
+            return Err(trf!("音声ファイルが見つかりません: {}", path.display()));
         }
         let (samples, sample_rate) = super::read_wav_mono(path)?;
         if samples.is_empty() {
-            return Err("音声が空です。".to_string());
+            return Err(t("音声が空です。").to_string());
         }
         stop();
 
@@ -643,7 +649,7 @@ mod playback {
             let mut sink = match rodio::DeviceSinkBuilder::open_default_sink() {
                 Ok(s) => s,
                 Err(e) => {
-                    let _ = ready_tx.send(Err(format!("音声デバイスを開けません: {e}")));
+                    let _ = ready_tx.send(Err(trf!("音声デバイスを開けません: {}", e)));
                     return;
                 }
             };
@@ -651,14 +657,14 @@ mod playback {
             let channels = match NonZero::new(2u16) {
                 Some(v) => v,
                 None => {
-                    let _ = ready_tx.send(Err("チャンネル数が不正です。".to_string()));
+                    let _ = ready_tx.send(Err(t("チャンネル数が不正です。").to_string()));
                     return;
                 }
             };
             let rate = match NonZero::new(sample_rate) {
                 Some(v) => v,
                 None => {
-                    let _ = ready_tx.send(Err("サンプルレートが不正です。".to_string()));
+                    let _ = ready_tx.send(Err(t("サンプルレートが不正です。").to_string()));
                     return;
                 }
             };
@@ -707,7 +713,7 @@ mod playback {
                 stop_flag.store(true, Ordering::Relaxed);
                 let _ = thread.join();
                 let temp = play_mci_fallback(&samples, sample_rate)
-                    .map_err(|fallback_err| format!("音声デバイスの初期化がタイムアウトしました / {fallback_err}"))?;
+                    .map_err(|fallback_err| trf!("音声デバイスの初期化がタイムアウトしました / {}", fallback_err))?;
                 if let Ok(mut g) = ACTIVE.lock() {
                     *g = Some(Active::Mci { temp });
                 }
@@ -722,7 +728,7 @@ mod playback {
     use std::path::Path;
     pub fn stop() {}
     pub fn play(_path: &Path) -> Result<(), String> {
-        Err("音声再生は Windows のみ対応しています。".to_string())
+        Err(t("音声再生は Windows のみ対応しています。").to_string())
     }
 }
 

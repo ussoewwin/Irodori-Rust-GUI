@@ -25,6 +25,8 @@ use serde_json::{json, Value};
 use tiny_http::{Header, Method, Request, Response};
 
 use crate::audio;
+use crate::i18n::t;
+use crate::trf;
 use crate::engine::{Engine, SynthJob};
 use crate::models::{self, ModelSpec};
 use crate::store::{self, Generation, Settings};
@@ -466,7 +468,7 @@ fn synthesize_text(
     let mut engine = state
         .engine
         .lock()
-        .map_err(|e| format!("エンジンのロックに失敗しました: {e}"))?;
+        .map_err(|e| trf!("エンジンのロックに失敗しました: {}", e))?;
     let out = engine.synthesize(&state.root, &job, None, "", 0.0, 1.0, cancel)?;
     Ok((out.audio, out.sample_rate, out.seed))
 }
@@ -734,10 +736,10 @@ pub fn start_server(
 ) -> Result<(String, Arc<AtomicBool>), String> {
     let host_trim = host.trim();
     if !matches!(host_trim, "127.0.0.1" | "localhost" | "::1") {
-        return Err("HTTP API はローカル接続専用です（host は 127.0.0.1 / localhost / ::1 のみ）。".to_string());
+        return Err(t("HTTP API はローカル接続専用です（host は 127.0.0.1 / localhost / ::1 のみ）。").to_string());
     }
     if port == 0 {
-        return Err("ポート番号を 1～65535 で指定してください。".to_string());
+        return Err(t("ポート番号を 1～65535 で指定してください。").to_string());
     }
     let addr = if host_trim.contains(':') {
         format!("[{host_trim}]:{port}")
@@ -745,14 +747,14 @@ pub fn start_server(
         format!("{host_trim}:{port}")
     };
     let server = tiny_http::Server::http(&addr)
-        .map_err(|e| format!("HTTP サーバーを開始できません ({addr}): {e}"))?;
+        .map_err(|e| trf!("HTTP サーバーを開始できません ({}): {}", addr, e))?;
     let bound = match server.server_addr() {
         tiny_http::ListenAddr::IP(addr) => addr.to_string(),
     };
     let (speech_version, devices) = {
         let eng = engine
             .lock()
-            .map_err(|e| format!("エンジンのロックに失敗しました: {e}"))?;
+            .map_err(|e| trf!("エンジンのロックに失敗しました: {}", e))?;
         (eng.library_version.clone(), eng.devices.clone())
     };
     let cancel = Arc::new(AtomicBool::new(false));

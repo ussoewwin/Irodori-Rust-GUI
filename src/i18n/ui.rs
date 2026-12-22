@@ -1,0 +1,1970 @@
+//! UI strings used by the desktop app and shared messages (part 1).
+
+macro_rules! e {
+    ($k:expr, $en:expr, $zh:expr, $tw:expr, $fr:expr, $es:expr) => {
+        ($k, [$en, $zh, $tw, $fr, $es])
+    };
+}
+
+pub static TABLE: &[(&str, [&str; 5])] = &[
+    e!(
+        "speech.cpp を初期化できません: {}",
+        "Could not initialize speech.cpp: {}",
+        "无法初始化 speech.cpp：{}",
+        "無法初始化 speech.cpp：{}",
+        "Impossible d'initialiser speech.cpp : {}",
+        "No se pudo inicializar speech.cpp: {}"
+    ),
+    e!(
+        "API サーバー停止中",
+        "API server stopped",
+        "API 服务器已停止",
+        "API 伺服器已停止",
+        "Serveur API arrêté",
+        "Servidor API detenido"
+    ),
+    e!(
+        "API サーバー起動失敗: {}",
+        "Failed to start API server: {}",
+        "API 服务器启动失败：{}",
+        "API 伺服器啟動失敗：{}",
+        "Échec du démarrage du serveur API : {}",
+        "Error al iniciar el servidor API: {}"
+    ),
+    e!(
+        "API サーバー稼働中: http://{}",
+        "API server running: http://{}",
+        "API 服务器运行中：http://{}",
+        "API 伺服器運作中：http://{}",
+        "Serveur API actif : http://{}",
+        "Servidor API activo: http://{}"
+    ),
+    e!(
+        "ローカル HTTP API を開始しました: http://{}",
+        "Local HTTP API started: http://{}",
+        "已启动本地 HTTP API：http://{}",
+        "已啟動本機 HTTP API：http://{}",
+        "API HTTP locale démarrée : http://{}",
+        "API HTTP local iniciada: http://{}"
+    ),
+    e!(
+        "停止",
+        "Stop",
+        "停止",
+        "停止",
+        "Arrêter",
+        "Detener"
+    ),
+    e!(
+        "待機中",
+        "Idle",
+        "待机中",
+        "待機中",
+        "Prêt",
+        "En espera"
+    ),
+    e!(
+        "未生成",
+        "Not generated",
+        "未生成",
+        "未生成",
+        "Non généré",
+        "Sin generar"
+    ),
+    e!(
+        "生成中",
+        "Generating",
+        "生成中",
+        "生成中",
+        "Génération",
+        "Generando"
+    ),
+    e!(
+        "失敗",
+        "Failed",
+        "失败",
+        "失敗",
+        "Échec",
+        "Error"
+    ),
+    e!(
+        "完了",
+        "Done",
+        "完成",
+        "完成",
+        "Terminé",
+        "Completado"
+    ),
+    e!(
+        "生成完了・書き出し失敗",
+        "Generated; export failed",
+        "生成完成・导出失败",
+        "生成完成・匯出失敗",
+        "Généré ; échec de l'export",
+        "Generado; fallo al exportar"
+    ),
+    e!(
+        "中断（再生成できます）",
+        "Interrupted (can regenerate)",
+        "中断（可重新生成）",
+        "中斷（可重新生成）",
+        "Interrompu (régénération possible)",
+        "Interrumpido (se puede regenerar)"
+    ),
+    e!(
+        "モデルをダウンロード中… {} / {} MB",
+        "Downloading model… {} / {} MB",
+        "正在下载模型… {} / {} MB",
+        "正在下載模型… {} / {} MB",
+        "Téléchargement du modèle… {} / {} Mo",
+        "Descargando modelo… {} / {} MB"
+    ),
+    e!(
+        "実行機器:",
+        "Device:",
+        "设备：",
+        "裝置：",
+        "Périphérique :",
+        "Dispositivo:"
+    ),
+    e!(
+        "実行機器",
+        "Device",
+        "设备",
+        "裝置",
+        "Périphérique",
+        "Dispositivo"
+    ),
+    e!(
+        "実行機器: {}",
+        "Device: {}",
+        "设备：{}",
+        "裝置：{}",
+        "Périphérique : {}",
+        "Dispositivo: {}"
+    ),
+    e!(
+        "自動（GPU優先）",
+        "Auto (GPU first)",
+        "自动（GPU 优先）",
+        "自動（GPU 優先）",
+        "Auto (GPU prioritaire)",
+        "Automático (GPU primero)"
+    ),
+    e!(
+        "{}（{}）",
+        "{} ({})",
+        "{}（{}）",
+        "{}（{}）",
+        "{} ({})",
+        "{} ({})"
+    ),
+    e!(
+        "{} 【{}】",
+        "{} [{}]",
+        "{}【{}】",
+        "{}【{}】",
+        "{} [{}]",
+        "{} [{}]"
+    ),
+    e!(
+        "音声作成",
+        "Audio",
+        "音频",
+        "音訊",
+        "Audio",
+        "Audio"
+    ),
+    e!(
+        "声の登録・管理",
+        "Voices",
+        "声音管理",
+        "聲音管理",
+        "Voix",
+        "Voces"
+    ),
+    e!(
+        "モデル",
+        "Models",
+        "模型",
+        "模型",
+        "Modèles",
+        "Modelos"
+    ),
+    e!(
+        "読み辞書",
+        "Dictionary",
+        "读音词典",
+        "讀音辭典",
+        "Dictionnaire",
+        "Diccionario"
+    ),
+    e!(
+        "オプション設定",
+        "Settings",
+        "选项设置",
+        "選項設定",
+        "Paramètres",
+        "Ajustes"
+    ),
+    e!(
+        "クレジット",
+        "Credits",
+        "鸣谢",
+        "鳴謝",
+        "Crédits",
+        "Créditos"
+    ),
+    e!(
+        "出力フォルダを開く",
+        "Open output folder",
+        "打开输出文件夹",
+        "開啟輸出資料夾",
+        "Ouvrir le dossier de sortie",
+        "Abrir carpeta de salida"
+    ),
+    e!(
+        "話者: {} 件",
+        "Voices: {}",
+        "声音：{} 个",
+        "聲音：{} 個",
+        "Voix : {}",
+        "Voces: {}"
+    ),
+    e!(
+        "モデル: {} 種",
+        "Models: {}",
+        "模型：{} 种",
+        "模型：{} 種",
+        "Modèles : {}",
+        "Modelos: {}"
+    ),
+    e!(
+        "台本名:",
+        "Script name:",
+        "台本名称：",
+        "腳本名稱：",
+        "Nom du script :",
+        "Nombre del guion:"
+    ),
+    e!(
+        "無題の台本",
+        "Untitled script",
+        "未命名台本",
+        "未命名腳本",
+        "Script sans titre",
+        "Guion sin título"
+    ),
+    e!(
+        "新規台本",
+        "New script",
+        "新建台本",
+        "新增腳本",
+        "Nouveau script",
+        "Nuevo guion"
+    ),
+    e!(
+        "新しい台本を作成しました。",
+        "Created a new script.",
+        "已创建新台本。",
+        "已建立新腳本。",
+        "Nouveau script créé.",
+        "Se creó un nuevo guion."
+    ),
+    e!(
+        "保存",
+        "Save",
+        "保存",
+        "儲存",
+        "Enregistrer",
+        "Guardar"
+    ),
+    e!(
+        "台本を保存しました。",
+        "Script saved.",
+        "台本已保存。",
+        "腳本已儲存。",
+        "Script enregistré.",
+        "Guion guardado."
+    ),
+    e!(
+        "↶ 元に戻す",
+        "↶ Undo",
+        "↶ 撤销",
+        "↶ 復原",
+        "↶ Annuler",
+        "↶ Deshacer"
+    ),
+    e!(
+        "↷ やり直し",
+        "↷ Redo",
+        "↷ 重做",
+        "↷ 重做",
+        "↷ Rétablir",
+        "↷ Rehacer"
+    ),
+    e!(
+        "入力データを保存…",
+        "Save input data…",
+        "保存输入数据…",
+        "儲存輸入資料…",
+        "Enregistrer les entrées…",
+        "Guardar datos de entrada…"
+    ),
+    e!(
+        "入力データを読み込む…",
+        "Load input data…",
+        "读取输入数据…",
+        "讀取輸入資料…",
+        "Charger les entrées…",
+        "Cargar datos de entrada…"
+    ),
+    e!(
+        "まとめWAV保存…",
+        "Save combined WAV…",
+        "保存合并 WAV…",
+        "儲存合併 WAV…",
+        "Enregistrer le WAV combiné…",
+        "Guardar WAV combinado…"
+    ),
+    e!(
+        "まとめZIP保存…",
+        "Save combined ZIP…",
+        "保存合并 ZIP…",
+        "儲存合併 ZIP…",
+        "Enregistrer le ZIP combiné…",
+        "Guardar ZIP combinado…"
+    ),
+    e!(
+        "■ 再生停止",
+        "■ Stop playback",
+        "■ 停止播放",
+        "■ 停止播放",
+        "■ Arrêter la lecture",
+        "■ Detener reproducción"
+    ),
+    e!(
+        "再生を停止しました。",
+        "Playback stopped.",
+        "已停止播放。",
+        "已停止播放。",
+        "Lecture arrêtée.",
+        "Reproducción detenida."
+    ),
+    e!(
+        "セリフ:",
+        "Lines:",
+        "台词：",
+        "臺詞：",
+        "Répliques :",
+        "Líneas:"
+    ),
+    e!(
+        "(空欄)",
+        "(empty)",
+        "（空）",
+        "（空白）",
+        "(vide)",
+        "(vacío)"
+    ),
+    e!(
+        "＋ 追加",
+        "+ Add",
+        "＋ 添加",
+        "＋ 新增",
+        "＋ Ajouter",
+        "＋ Añadir"
+    ),
+    e!(
+        "↑ 上へ",
+        "↑ Up",
+        "↑ 上移",
+        "↑ 上移",
+        "↑ Monter",
+        "↑ Subir"
+    ),
+    e!(
+        "↓ 下へ",
+        "↓ Down",
+        "↓ 下移",
+        "↓ 下移",
+        "↓ Descendre",
+        "↓ Bajar"
+    ),
+    e!(
+        "複製",
+        "Duplicate",
+        "复制",
+        "複製",
+        "Dupliquer",
+        "Duplicar"
+    ),
+    e!(
+        "削除",
+        "Delete",
+        "删除",
+        "刪除",
+        "Supprimer",
+        "Eliminar"
+    ),
+    e!(
+        "長文を自動分割",
+        "Auto-split long text",
+        "自动拆分长文",
+        "自動分割長文",
+        "Découper le texte long",
+        "Dividir texto largo"
+    ),
+    e!(
+        "音声効果（音量・高さ・抑揚・ポーズ・感情）",
+        "Voice effects (volume, pitch, intonation, pauses, emotion)",
+        "语音效果（音量・音高・语调・停顿・情感）",
+        "語音效果（音量・音高・語調・停頓・情感）",
+        "Effets vocaux (volume, hauteur, intonation, pauses, émotion)",
+        "Efectos de voz (volumen, tono, entonación, pausas, emoción)"
+    ),
+    e!(
+        "音量",
+        "Volume",
+        "音量",
+        "音量",
+        "Volume",
+        "Volumen"
+    ),
+    e!(
+        " 倍",
+        "×",
+        " 倍",
+        " 倍",
+        "×",
+        "×"
+    ),
+    e!(
+        "高さ",
+        "Pitch",
+        "音高",
+        "音高",
+        "Hauteur",
+        "Tono"
+    ),
+    e!(
+        "抑揚",
+        "Intonation",
+        "语调",
+        "語調",
+        "Intonation",
+        "Entonación"
+    ),
+    e!(
+        "初期値に戻す",
+        "Reset defaults",
+        "恢复默认",
+        "還原預設",
+        "Réinitialiser",
+        "Restablecer"
+    ),
+    e!(
+        "短ポーズ",
+        "Short pause",
+        "短停顿",
+        "短停頓",
+        "Pause courte",
+        "Pausa corta"
+    ),
+    e!(
+        "長ポーズ",
+        "Long pause",
+        "长停顿",
+        "長停頓",
+        "Pause longue",
+        "Pausa larga"
+    ),
+    e!(
+        "喜び",
+        "Joy",
+        "喜悦",
+        "喜悅",
+        "Joie",
+        "Alegría"
+    ),
+    e!(
+        "怒り",
+        "Anger",
+        "愤怒",
+        "憤怒",
+        "Colère",
+        "Ira"
+    ),
+    e!(
+        "悲しみ",
+        "Sadness",
+        "悲伤",
+        "悲傷",
+        "Tristesse",
+        "Tristeza"
+    ),
+    e!(
+        "※ 喜び/怒り/悲しみ/抑揚は Style Caption 指示＋音声処理、高さはピッチ変換（rubberband）、音量・ポーズは波形処理。ポーズ初期値(150/370ms)では自然な間を維持。",
+        "Joy/anger/sadness/intonation use Style Caption hints plus audio processing; pitch uses rubberband; volume and pauses are waveform processing. Default pauses (150/370 ms) keep natural timing.",
+        "※ 喜悦/愤怒/悲伤/语调通过 Style Caption 提示＋音频处理，音高使用变调（rubberband），音量与停顿为波形处理。默认停顿（150/370ms）保持自然间隔。",
+        "※ 喜悅/憤怒/悲傷/語調透過 Style Caption 提示＋音訊處理，音高使用變調（rubberband），音量與停頓為波形處理。預設停頓（150/370ms）保持自然間隔。",
+        "Joie/colère/tristesse/intonation : indications Style Caption et traitement audio ; la hauteur utilise rubberband ; volume et pauses sont traités sur la forme d'onde. Les pauses par défaut (150/370 ms) gardent un rythme naturel.",
+        "Alegría/ira/tristeza/entonación usan indicaciones Style Caption y procesado de audio; el tono usa rubberband; volumen y pausas se procesan en la onda. Las pausas por defecto (150/370 ms) mantienen un ritmo natural."
+    ),
+    e!(
+        "読み上げ文章（タグ可）:",
+        "Text to read (tags allowed):",
+        "朗读文本（可用标签）：",
+        "朗讀文字（可用標籤）：",
+        "Texte à lire (balises autorisées) :",
+        "Texto a leer (etiquetas permitidas):"
+    ),
+    e!(
+        "[calm, measured narration]こんにちは。",
+        "[calm, measured narration]Hello.",
+        "[calm, measured narration]你好。",
+        "[calm, measured narration]你好。",
+        "[calm, measured narration]Bonjour.",
+        "[calm, measured narration]Hola."
+    ),
+    e!(
+        "読み辞書適用後: {}",
+        "After dictionary: {}",
+        "应用词典后：{}",
+        "套用辭典後：{}",
+        "Après dictionnaire : {}",
+        "Tras diccionario: {}"
+    ),
+    e!(
+        "推定長: {} 秒 ／ タグ除外文字数: {} （目安 {} 秒・{} 文字）",
+        "Est. length: {} s / chars excl. tags: {} (guide {} s, {} chars)",
+        "预计时长：{} 秒 ／ 去标签字数：{} （参考 {} 秒・{} 字）",
+        "預估時長：{} 秒 ／ 去標籤字數：{} （參考 {} 秒・{} 字）",
+        "Durée est. : {} s / car. hors balises : {} (repère {} s, {} car.)",
+        "Duración est.: {} s / car. sin etiquetas: {} (guía {} s, {} car.)"
+    ),
+    e!(
+        "話者:",
+        "Voice:",
+        "声音：",
+        "聲音：",
+        "Voix :",
+        "Voz:"
+    ),
+    e!(
+        "（未選択）",
+        "(none)",
+        "（未选择）",
+        "（未選擇）",
+        "(aucune)",
+        "(ninguna)"
+    ),
+    e!(
+        "先に「声の登録・管理」で声を登録してください。",
+        "Register a voice in Voices first.",
+        "请先在“声音管理”中注册声音。",
+        "請先在「聲音管理」中註冊聲音。",
+        "Enregistrez d'abord une voix dans Voix.",
+        "Registra primero una voz en Voces."
+    ),
+    e!(
+        "※ 未登録の話者「{}」です。話者を選び直してください。",
+        "Unregistered voice: {}. Select a voice.",
+        "未注册的声音「{}」。请重新选择声音。",
+        "未註冊的聲音「{}」。請重新選擇聲音。",
+        "Voix non enregistrée : {}. Sélectionnez une voix.",
+        "Voz no registrada: {}. Selecciona una voz."
+    ),
+    e!(
+        "話し方（Style Caption・空なら話者の設定を使用）:",
+        "Style Caption (empty = voice style):",
+        "语气说明（Style Caption・留空使用声音设定）：",
+        "語氣說明（Style Caption・留空使用聲音設定）：",
+        "Style Caption (vide = style de la voix) :",
+        "Style Caption (vacío = estilo de la voz):"
+    ),
+    e!(
+        "落ち着いたナレーション。一定のペースで、明瞭に語る。",
+        "Calm narration. Steady pace, clear delivery.",
+        "沉稳的旁白。语速平稳，吐字清晰。",
+        "沉穩的旁白。語速平穩，吐字清晰。",
+        "Narration posée. Rythme régulier, articulation claire.",
+        "Narración serena. Ritmo constante y dicción clara."
+    ),
+    e!(
+        "前のセリフの続きとして生成",
+        "Continue from previous line",
+        "作为上一句的延续生成",
+        "作為上一句的延續生成",
+        "Continuer la réplique précédente",
+        "Continuar desde la línea anterior"
+    ),
+    e!(
+        "（前のセリフを先に生成してください）",
+        "(generate the previous line first)",
+        "（请先生成上一句）",
+        "（請先生成上一句）",
+        "(générez d'abord la réplique précédente)",
+        "(genera primero la línea anterior)"
+    ),
+    e!(
+        "話速:",
+        "Speed:",
+        "语速：",
+        "語速：",
+        "Vitesse :",
+        "Velocidad:"
+    ),
+    e!(
+        "倍（0.75〜1.50）",
+        "× (0.75–1.50)",
+        " 倍（0.75〜1.50）",
+        " 倍（0.75〜1.50）",
+        "× (0,75–1,50)",
+        "× (0,75–1,50)"
+    ),
+    e!(
+        "終了無音:",
+        "Trailing silence:",
+        "尾部静音：",
+        "尾部靜音：",
+        "Silence final :",
+        "Silencio final:"
+    ),
+    e!(
+        "秒（0〜10）",
+        "s (0–10)",
+        " 秒（0〜10）",
+        " 秒（0〜10）",
+        "s (0–10)",
+        "s (0–10)"
+    ),
+    e!(
+        "状態: {}",
+        "Status: {}",
+        "状态：{}",
+        "狀態：{}",
+        "État : {}",
+        "Estado: {}"
+    ),
+    e!(
+        "▶ 再生",
+        "▶ Play",
+        "▶ 播放",
+        "▶ 播放",
+        "▶ Lire",
+        "▶ Reproducir"
+    ),
+    e!(
+        "音声を再生中…（■ 再生停止で停止）",
+        "Playing audio… (press ■ Stop playback to stop)",
+        "正在播放…（按 ■ 停止播放可停止）",
+        "正在播放…（按 ■ 停止播放可停止）",
+        "Lecture en cours… (■ Arrêter la lecture pour stopper)",
+        "Reproduciendo… (pulsa ■ Detener reproducción)"
+    ),
+    e!(
+        "書き出し: {}",
+        "Exported: {}",
+        "导出：{}",
+        "匯出：{}",
+        "Exporté : {}",
+        "Exportado: {}"
+    ),
+    e!(
+        "生成設定（全カード共通）",
+        "Generation settings (all lines)",
+        "生成设置（所有台词共用）",
+        "生成設定（所有臺詞共用）",
+        "Paramètres de génération (toutes les lignes)",
+        "Ajustes de generación (todas las líneas)"
+    ),
+    e!(
+        "計算回数 steps",
+        "Steps",
+        "步数 steps",
+        "步數 steps",
+        "Étapes steps",
+        "Pasos steps"
+    ),
+    e!(
+        "シード seed",
+        "Seed",
+        "种子 seed",
+        "種子 seed",
+        "Graine seed",
+        "Semilla seed"
+    ),
+    e!(
+        "長さ秒 seconds",
+        "Length (s)",
+        "时长秒 seconds",
+        "時長秒 seconds",
+        "Durée (s) seconds",
+        "Duración (s) seconds"
+    ),
+    e!(
+        "CFG（標準 v5 のみ有効・MF/PDD では無視）",
+        "CFG (standard v5 only; ignored for MF/PDD)",
+        "CFG（仅标准 v5 有效，MF/PDD 忽略）",
+        "CFG（僅標準 v5 有效，MF/PDD 忽略）",
+        "CFG (v5 standard uniquement ; ignoré pour MF/PDD)",
+        "CFG (solo v5 estándar; ignorado en MF/PDD)"
+    ),
+    e!(
+        "このセリフを生成",
+        "Generate this line",
+        "生成这句台词",
+        "生成這句臺詞",
+        "Générer cette réplique",
+        "Generar esta línea"
+    ),
+    e!(
+        "すべて生成",
+        "Generate all",
+        "全部生成",
+        "全部生成",
+        "Tout générer",
+        "Generar todo"
+    ),
+    e!(
+        "生成中です。完了するか「停止」を押してください。",
+        "Generating. Wait for completion or press Stop.",
+        "生成中。请等待完成或点击“停止”。",
+        "生成中。請等待完成或按「停止」。",
+        "Génération en cours. Attendez la fin ou cliquez sur Arrêter.",
+        "Generando. Espera a que termine o pulsa Detener."
+    ),
+    e!(
+        "{} 枚のセリフに分割しました。",
+        "Split into {} lines.",
+        "已拆分为 {} 句台词。",
+        "已拆分為 {} 句臺詞。",
+        "Découpé en {} répliques.",
+        "Dividido en {} líneas."
+    ),
+    e!(
+        "分割は不要です（1枚に収まっています）。",
+        "No split needed (fits in one line).",
+        "无需拆分（已在一句内）。",
+        "無需拆分（已在一句內）。",
+        "Aucun découpage nécessaire.",
+        "No hace falta dividir."
+    ),
+    e!(
+        "生成対象の文章がありません。",
+        "No text to generate.",
+        "没有可生成的文本。",
+        "沒有可生成的文字。",
+        "Aucun texte à générer.",
+        "No hay texto para generar."
+    ),
+    e!(
+        "{}番のカードの話者を選んでください。",
+        "Select a voice for line {}.",
+        "请为第 {} 句选择声音。",
+        "請為第 {} 句選擇聲音。",
+        "Sélectionnez une voix pour la réplique {}.",
+        "Selecciona una voz para la línea {}."
+    ),
+    e!(
+        "{}番のカードの話者モデルが未対応です。話者を選び直してください。",
+        "The voice model for line {} is unsupported. Select another voice.",
+        "第 {} 句的声音模型不受支持。请重新选择声音。",
+        "第 {} 句的聲音模型不受支援。請重新選擇聲音。",
+        "Le modèle de voix de la réplique {} n'est pas pris en charge. Choisissez une autre voix.",
+        "El modelo de voz de la línea {} no es compatible. Selecciona otra voz."
+    ),
+    e!(
+        "モデル「{}」が未ダウンロードです。モデルタブからダウンロードしてください。",
+        "Model {} is not downloaded. Download it from Models.",
+        "模型「{}」尚未下载。请从模型标签页下载。",
+        "模型「{}」尚未下載。請從模型分頁下載。",
+        "Le modèle {} n'est pas téléchargé. Téléchargez-le dans Modèles.",
+        "El modelo {} no está descargado. Descárgalo en Modelos."
+    ),
+    e!(
+        "{}番の話者「{}」のお手本音声が見つかりません。",
+        "Reference audio not found for line {} voice {}.",
+        "第 {} 句的声音「{}」的参考音频未找到。",
+        "第 {} 句的聲音「{}」的參考音訊未找到。",
+        "Audio de référence introuvable pour la réplique {}, voix {}.",
+        "No se encontró el audio de referencia de la línea {}, voz {}."
+    ),
+    e!(
+        "1番のカードでは続き生成をオンにできません。",
+        "Continuation cannot be enabled on line 1.",
+        "第一句不能开启延续生成。",
+        "第一句不能開啟延續生成。",
+        "La continuation est impossible sur la réplique 1.",
+        "No se puede activar la continuación en la línea 1."
+    ),
+    e!(
+        "{}番のカードを続き生成するには、先に前のセリフ（{}番）の音声を生成してください。",
+        "To continue line {}, generate the previous line ({}) first.",
+        "要继续生成第 {} 句，请先生成上一句（第 {} 句）的音频。",
+        "要繼續生成第 {} 句，請先生成上一句（第 {} 句）的音訊。",
+        "Pour continuer la réplique {}, générez d'abord la précédente ({}).",
+        "Para continuar la línea {}, genera primero la anterior ({})."
+    ),
+    e!(
+        "{}番の音声効果: {}",
+        "Voice effects on line {}: {}",
+        "第 {} 句的语音效果：{}",
+        "第 {} 句的語音效果：{}",
+        "Effets vocaux de la réplique {} : {}",
+        "Efectos de voz de la línea {}: {}"
+    ),
+    e!(
+        "音声生成中…",
+        "Generating audio…",
+        "正在生成音频…",
+        "正在生成音訊…",
+        "Génération audio…",
+        "Generando audio…"
+    ),
+    e!(
+        "準備中…",
+        "Preparing…",
+        "准备中…",
+        "準備中…",
+        "Préparation…",
+        "Preparando…"
+    ),
+    e!(
+        "登録済みの声",
+        "Registered voices",
+        "已注册的声音",
+        "已註冊的聲音",
+        "Voix enregistrées",
+        "Voces registradas"
+    ),
+    e!(
+        "まだ声が登録されていません。下の「新しい声を登録する」から追加してください。",
+        "No voices yet. Add one under Register a new voice below.",
+        "尚未注册声音。请在下方“注册新声音”中添加。",
+        "尚未註冊聲音。請在下方「註冊新聲音」中新增。",
+        "Aucune voix. Ajoutez-en une sous Enregistrer une nouvelle voix.",
+        "Aún no hay voces. Añade una en Registrar una nueva voz."
+    ),
+    e!(
+        "▶ 試聴",
+        "▶ Preview",
+        "▶ 试听",
+        "▶ 試聽",
+        "▶ Écouter",
+        "▶ Escuchar"
+    ),
+    e!(
+        "試聴再生中: {}",
+        "Previewing: {}",
+        "正在试听：{}",
+        "正在試聽：{}",
+        "Écoute : {}",
+        "Reproduciendo: {}"
+    ),
+    e!(
+        "登録を削除しました。",
+        "Registration deleted.",
+        "已删除注册。",
+        "已刪除註冊。",
+        "Enregistrement supprimé.",
+        "Registro eliminado."
+    ),
+    e!(
+        "選択中の声を編集",
+        "Edit selected voice",
+        "编辑所选声音",
+        "編輯所選聲音",
+        "Modifier la voix sélectionnée",
+        "Editar voz seleccionada"
+    ),
+    e!(
+        "名前",
+        "Name",
+        "名称",
+        "名稱",
+        "Nom",
+        "Nombre"
+    ),
+    e!(
+        "話し方（Style Caption）",
+        "Style Caption",
+        "语气说明（Style Caption）",
+        "語氣說明（Style Caption）",
+        "Style Caption",
+        "Style Caption"
+    ),
+    e!(
+        "アイコンを選ぶ…",
+        "Choose icon…",
+        "选择图标…",
+        "選擇圖示…",
+        "Choisir une icône…",
+        "Elegir icono…"
+    ),
+    e!(
+        "画像",
+        "Image",
+        "图片",
+        "圖片",
+        "Image",
+        "Imagen"
+    ),
+    e!(
+        "アイコン画像を設定しました。",
+        "Icon image set.",
+        "已设置图标图片。",
+        "已設定圖示圖片。",
+        "Icône définie.",
+        "Icono establecido."
+    ),
+    e!(
+        "アイコンを削除",
+        "Remove icon",
+        "删除图标",
+        "刪除圖示",
+        "Supprimer l'icône",
+        "Eliminar icono"
+    ),
+    e!(
+        "アイコン画像を削除しました。",
+        "Icon image removed.",
+        "已删除图标图片。",
+        "已刪除圖示圖片。",
+        "Icône supprimée.",
+        "Icono eliminado."
+    ),
+    e!(
+        "変更を保存",
+        "Save changes",
+        "保存更改",
+        "儲存變更",
+        "Enregistrer",
+        "Guardar cambios"
+    ),
+    e!(
+        "話者の設定を更新しました。",
+        "Voice settings updated.",
+        "已更新声音设置。",
+        "已更新聲音設定。",
+        "Paramètres de la voix mis à jour.",
+        "Ajustes de voz actualizados."
+    ),
+    e!(
+        "別の音声で置き換え",
+        "Replace audio",
+        "替换音频",
+        "替換音訊",
+        "Remplacer l'audio",
+        "Sustituir audio"
+    ),
+    e!(
+        "音声",
+        "Audio",
+        "音频",
+        "音訊",
+        "Audio",
+        "Audio"
+    ),
+    e!(
+        "参照音声を置き換えました。",
+        "Reference audio replaced.",
+        "已替换参考音频。",
+        "已替換參考音訊。",
+        "Audio de référence remplacé.",
+        "Audio de referencia sustituido."
+    ),
+    e!(
+        "＋ 新しい声を登録する",
+        "+ Register a new voice",
+        "＋ 注册新声音",
+        "＋ 註冊新聲音",
+        "＋ Enregistrer une nouvelle voix",
+        "＋ Registrar una nueva voz"
+    ),
+    e!(
+        "例: 落ち着いた男性",
+        "e.g. Calm male",
+        "例：沉稳的男性",
+        "例：沉穩的男性",
+        "ex. Voix masculine posée",
+        "ej. Voz masculina serena"
+    ),
+    e!(
+        "話し方（Style Caption・任意）",
+        "Style Caption (optional)",
+        "语气说明（Style Caption・可选）",
+        "語氣說明（Style Caption・選填）",
+        "Style Caption (facultatif)",
+        "Style Caption (opcional)"
+    ),
+    e!(
+        "手元の音声からクローン登録（1〜120秒）",
+        "Clone from local audio (1–120 s)",
+        "从本地音频克隆注册（1〜120 秒）",
+        "從本機音訊複製註冊（1〜120 秒）",
+        "Cloner depuis un audio local (1–120 s)",
+        "Clonar desde audio local (1–120 s)"
+    ),
+    e!(
+        "音声ファイル:",
+        "Audio file:",
+        "音频文件：",
+        "音訊檔案：",
+        "Fichier audio :",
+        "Archivo de audio:"
+    ),
+    e!(
+        "選ぶ…",
+        "Choose…",
+        "选择…",
+        "選擇…",
+        "Choisir…",
+        "Elegir…"
+    ),
+    e!(
+        "この音声で登録",
+        "Register with this audio",
+        "用此音频注册",
+        "用此音訊註冊",
+        "Enregistrer avec cet audio",
+        "Registrar con este audio"
+    ),
+    e!(
+        "話者を登録しました。",
+        "Voice registered.",
+        "已注册声音。",
+        "已註冊聲音。",
+        "Voix enregistrée.",
+        "Voz registrada."
+    ),
+    e!(
+        "言葉から声を作る（ボイスデザイン）",
+        "Design a voice from words (voice design)",
+        "根据文字设计声音（语音设计）",
+        "依文字設計聲音（語音設計）",
+        "Créer une voix à partir de mots (voice design)",
+        "Diseñar una voz con palabras (voice design)"
+    ),
+    e!(
+        "声の説明（Voice Caption）:",
+        "Voice Caption:",
+        "声音说明（Voice Caption）：",
+        "聲音說明（Voice Caption）：",
+        "Voice Caption :",
+        "Voice Caption:"
+    ),
+    e!(
+        "落ち着いた低めの声の男性",
+        "Calm, low male voice",
+        "沉稳低沉的男声",
+        "沉穩低沉的男聲",
+        "Voix masculine calme et grave",
+        "Voz masculina serena y grave"
+    ),
+    e!(
+        "話し方（Style Caption・任意）:",
+        "Style Caption (optional):",
+        "语气说明（Style Caption・可选）：",
+        "語氣說明（Style Caption・選填）：",
+        "Style Caption (facultatif) :",
+        "Style Caption (opcional):"
+    ),
+    e!(
+        "候補数:",
+        "Candidates:",
+        "候选数：",
+        "候選數：",
+        "Candidats :",
+        "Candidatos:"
+    ),
+    e!(
+        "候補を生成",
+        "Generate candidates",
+        "生成候选",
+        "生成候選",
+        "Générer des candidats",
+        "Generar candidatos"
+    ),
+    e!(
+        "このモデルは言葉からの声作成に非対応です（v5-MF）",
+        "This model does not support voice design (v5-MF)",
+        "此模型不支持根据文字生成声音（v5-MF）",
+        "此模型不支援依文字生成聲音（v5-MF）",
+        "Ce modèle ne prend pas en charge le voice design (v5-MF)",
+        "Este modelo no admite diseño de voz (v5-MF)"
+    ),
+    e!(
+        "生成された候補（気に入ったものを選んで登録）:",
+        "Generated candidates (pick one to register):",
+        "已生成的候选（选择喜欢的进行注册）：",
+        "已生成的候選（選擇喜歡的進行註冊）：",
+        "Candidats générés (choisissez-en un) :",
+        "Candidatos generados (elige uno):"
+    ),
+    e!(
+        "候補 {}: {}",
+        "Candidate {}: {}",
+        "候选 {}：{}",
+        "候選 {}：{}",
+        "Candidat {} : {}",
+        "Candidato {}: {}"
+    ),
+    e!(
+        "候補 {} を再生中…",
+        "Playing candidate {}…",
+        "正在播放候选 {}…",
+        "正在播放候選 {}…",
+        "Lecture du candidat {}…",
+        "Reproduciendo candidato {}…"
+    ),
+    e!(
+        "この候補を声として登録",
+        "Register this candidate as a voice",
+        "将此候选用作声音注册",
+        "將此候選用作聲音註冊",
+        "Enregistrer ce candidat comme voix",
+        "Registrar este candidato como voz"
+    ),
+    e!(
+        "候補を話者として登録しました。",
+        "Candidate registered as a voice.",
+        "已将该候选注册为声音。",
+        "已將該候選註冊為聲音。",
+        "Candidat enregistré comme voix.",
+        "Candidato registrado como voz."
+    ),
+    e!(
+        "※ お手本音声と「声の説明（Voice Caption）」は同時に指定できません。登録した声は「音声作成」の話者一覧に表示されます。",
+        "Reference audio and Voice Caption cannot be combined. Registered voices appear in the Audio voice list.",
+        "参考音频与“声音说明（Voice Caption）”不能同时指定。注册的声音会显示在“音频”的声音列表中。",
+        "參考音訊與「聲音說明（Voice Caption）」不能同時指定。註冊的聲音會顯示在「音訊」的聲音列表中。",
+        "L'audio de référence et le Voice Caption ne peuvent pas être combinés. Les voix enregistrées apparaissent dans Audio.",
+        "El audio de referencia y Voice Caption no pueden combinarse. Las voces registradas aparecen en Audio."
+    ),
+    e!(
+        "話者名を1～80文字で入力してください。",
+        "Enter a voice name of 1–80 characters.",
+        "请输入 1～80 个字符的声音名称。",
+        "請輸入 1～80 個字元的聲音名稱。",
+        "Saisissez un nom de voix de 1 à 80 caractères.",
+        "Introduce un nombre de voz de 1 a 80 caracteres."
+    ),
+    e!(
+        "モデルを選んでください。",
+        "Select a model.",
+        "请选择模型。",
+        "請選擇模型。",
+        "Sélectionnez un modèle.",
+        "Selecciona un modelo."
+    ),
+    e!(
+        "編集対象の話者が見つかりません。",
+        "The voice to edit was not found.",
+        "找不到要编辑的声音。",
+        "找不到要編輯的聲音。",
+        "Voix à modifier introuvable.",
+        "No se encontró la voz que se va a editar."
+    ),
+    e!(
+        "参照音声は 1～120 秒にしてください。",
+        "Reference audio must be 1–120 seconds.",
+        "参考音频须为 1～120 秒。",
+        "參考音訊須為 1～120 秒。",
+        "L'audio de référence doit durer 1 à 120 secondes.",
+        "El audio de referencia debe durar entre 1 y 120 segundos."
+    ),
+    e!(
+        "音声ファイルを選んでください。",
+        "Select an audio file.",
+        "请选择音频文件。",
+        "請選擇音訊檔案。",
+        "Sélectionnez un fichier audio.",
+        "Selecciona un archivo de audio."
+    ),
+    e!(
+        "使用するモデルを選んでください。",
+        "Select a model to use.",
+        "请选择要使用的模型。",
+        "請選擇要使用的模型。",
+        "Sélectionnez le modèle à utiliser.",
+        "Selecciona el modelo que se va a usar."
+    ),
+    e!(
+        "声の説明（Voice Caption）を入力してください。",
+        "Enter a Voice Caption.",
+        "请输入声音说明（Voice Caption）。",
+        "請輸入聲音說明（Voice Caption）。",
+        "Saisissez un Voice Caption.",
+        "Introduce un Voice Caption."
+    ),
+    e!(
+        "先に登録する話者名を入力してください。",
+        "Enter the voice name to register first.",
+        "请先输入要注册的声音名称。",
+        "請先輸入要註冊的聲音名稱。",
+        "Saisissez d'abord le nom de la voix à enregistrer.",
+        "Introduce primero el nombre de la voz a registrar."
+    ),
+    e!(
+        "声の候補を生成中…",
+        "Generating voice candidates…",
+        "正在生成声音候选…",
+        "正在生成聲音候選…",
+        "Génération des candidats de voix…",
+        "Generando candidatos de voz…"
+    ),
+    e!(
+        "モデル（Irodori-TTS v5 系 5種・すべて MIT）",
+        "Models (5 Irodori-TTS v5 models, all MIT)",
+        "模型（Irodori-TTS v5 系列 5 种・全部 MIT）",
+        "模型（Irodori-TTS v5 系列 5 種・全部 MIT）",
+        "Modèles (5 modèles Irodori-TTS v5, tous MIT)",
+        "Modelos (5 modelos Irodori-TTS v5, todos MIT)"
+    ),
+    e!(
+        "更新",
+        "Refresh",
+        "刷新",
+        "重新整理",
+        "Actualiser",
+        "Actualizar"
+    ),
+    e!(
+        "モデルカタログの取得に失敗しました: {}",
+        "Failed to load the model catalog: {}",
+        "获取模型目录失败：{}",
+        "取得模型目錄失敗：{}",
+        "Échec du chargement du catalogue de modèles : {}",
+        "Error al obtener el catálogo de modelos: {}"
+    ),
+    e!(
+        "[{} / {}]",
+        "[{} / {}]",
+        "[{} / {}]",
+        "[{} / {}]",
+        "[{} / {}]",
+        "[{} / {}]"
+    ),
+    e!(
+        "既定 {} steps",
+        "Default {} steps",
+        "默认 {} 步",
+        "預設 {} 步",
+        "{} étapes par défaut",
+        "{} pasos por defecto"
+    ),
+    e!(
+        "CFG 対応",
+        "CFG supported",
+        "支持 CFG",
+        "支援 CFG",
+        "CFG pris en charge",
+        "CFG compatible"
+    ),
+    e!(
+        "guidance 蒸留済み（CFG 設定は無視されます）",
+        "Guidance-distilled (CFG settings ignored)",
+        "已蒸馏 guidance（CFG 设置将被忽略）",
+        "已蒸餾 guidance（CFG 設定將被忽略）",
+        "Distillé par guidance (paramètres CFG ignorés)",
+        "Destilado con guidance (ajustes CFG ignorados)"
+    ),
+    e!(
+        "ダウンロード済み",
+        "Downloaded",
+        "已下载",
+        "已下載",
+        "Téléchargé",
+        "Descargado"
+    ),
+    e!(
+        "「{}」を削除しました。",
+        "Deleted {}.",
+        "已删除「{}」。",
+        "已刪除「{}」。",
+        "{} supprimé.",
+        "Se eliminó {}."
+    ),
+    e!(
+        "途中: {} MB / {} MB",
+        "Partial: {} MB / {} MB",
+        "已下载部分：{} MB / {} MB",
+        "已下載部分：{} MB / {} MB",
+        "Partiel : {} Mo / {} Mo",
+        "Parcial: {} MB / {} MB"
+    ),
+    e!(
+        "未取得（{} MB）",
+        "Not downloaded ({} MB)",
+        "未获取（{} MB）",
+        "未取得（{} MB）",
+        "Non téléchargé ({} Mo)",
+        "No descargado ({} MB)"
+    ),
+    e!(
+        "未取得",
+        "Not downloaded",
+        "未获取",
+        "未取得",
+        "Non téléchargé",
+        "No descargado"
+    ),
+    e!(
+        "ダウンロード",
+        "Download",
+        "下载",
+        "下載",
+        "Télécharger",
+        "Descargar"
+    ),
+    e!(
+        "現在の処理が終わるか中止してから実行してください。",
+        "Wait for the current task to finish or cancel it first.",
+        "请等待当前处理结束或中止后再执行。",
+        "請等待目前處理結束或中止後再執行。",
+        "Attendez la fin de la tâche en cours ou annulez-la.",
+        "Espera a que termine la tarea actual o cancélala."
+    ),
+    e!(
+        "「{}」をダウンロード中…",
+        "Downloading {}…",
+        "正在下载「{}」…",
+        "正在下載「{}」…",
+        "Téléchargement de {}…",
+        "Descargando {}…"
+    ),
+    e!(
+        "ダウンロードを準備中…",
+        "Preparing download…",
+        "正在准备下载…",
+        "正在準備下載…",
+        "Préparation du téléchargement…",
+        "Preparando descarga…"
+    ),
+    e!(
+        "表記:",
+        "Word:",
+        "表记：",
+        "表記：",
+        "Mot :",
+        "Término:"
+    ),
+    e!(
+        "読み方:",
+        "Reading:",
+        "读音：",
+        "讀音：",
+        "Lecture :",
+        "Lectura:"
+    ),
+    e!(
+        "登録 / 更新",
+        "Add / Update",
+        "注册 / 更新",
+        "註冊 / 更新",
+        "Ajouter / Mettre à jour",
+        "Añadir / Actualizar"
+    ),
+    e!(
+        "「表記」と「読み方」の両方を入力してください。",
+        "Enter both a word and its reading.",
+        "请同时输入“表记”和“读音”。",
+        "請同時輸入「表記」和「讀音」。",
+        "Saisissez le mot et sa lecture.",
+        "Introduce el término y su lectura."
+    ),
+    e!(
+        "1行で入力してください。表記は100文字、読み方は200文字までです。",
+        "Enter on one line. Word up to 100 chars, reading up to 200 chars.",
+        "请单行输入。表记最多 100 字，读音最多 200 字。",
+        "請單行輸入。表記最多 100 字，讀音最多 200 字。",
+        "Saisissez sur une ligne. Mot : 100 caractères max, lecture : 200 max.",
+        "Introduce en una línea. Término: hasta 100 caracteres; lectura: hasta 200."
+    ),
+    e!(
+        "読み方を更新しました。",
+        "Reading updated.",
+        "已更新读音。",
+        "已更新讀音。",
+        "Lecture mise à jour.",
+        "Lectura actualizada."
+    ),
+    e!(
+        "読み方を登録しました。",
+        "Reading added.",
+        "已注册读音。",
+        "已註冊讀音。",
+        "Lecture enregistrée.",
+        "Lectura registrada."
+    ),
+    e!(
+        "登録はありません。",
+        "No entries.",
+        "暂无注册。",
+        "暫無註冊。",
+        "Aucune entrée.",
+        "No hay entradas."
+    ),
+    e!(
+        "選んだ登録を削除しました。",
+        "Selected entry deleted.",
+        "已删除所选注册。",
+        "已刪除所選註冊。",
+        "Entrée supprimée.",
+        "Entrada eliminada."
+    ),
+    e!(
+        "表記 → 読み方の置換。タグ表記（[...] や <soft> など）は壊さず、本文に適用されます（<soft>…</soft> 内の本文も置換対象）。元の文章は変更しません。",
+        "Replace written words with readings. Tags such as [...] and <soft> are preserved; the body text is replaced (including inside <soft>…</soft>). The original text is not modified.",
+        "将表记替换为读音。不会破坏标签（[...] 或 <soft> 等），仅应用于正文（<soft>…</soft> 内的正文也会替换）。不会修改原文章。",
+        "將表記替換為讀音。不會破壞標籤（[...] 或 <soft> 等），僅套用於正文（<soft>…</soft> 內正文也會替換）。不會修改原文章。",
+        "Remplace les mots par leur lecture. Les balises ([...], <soft>) sont préservées ; le texte est remplacé (y compris dans <soft>…</soft>). Le texte d'origine n'est pas modifié.",
+        "Sustituye palabras por su lectura. Las etiquetas ([...] y <soft>) se conservan; se aplica al texto (también dentro de <soft>…</soft>). El texto original no se modifica."
+    ),
+    e!(
+        "軽量デコーダ（PDD向け）",
+        "Lightweight decoder (for PDD)",
+        "轻量解码器（适用于 PDD）",
+        "輕量解碼器（適用於 PDD）",
+        "Décodeur léger (pour PDD)",
+        "Decodificador ligero (para PDD)"
+    ),
+    e!(
+        "高速（バランス）",
+        "Fast (balanced)",
+        "高速（均衡）",
+        "高速（均衡）",
+        "Rapide (équilibré)",
+        "Rápido (equilibrado)"
+    ),
+    e!(
+        "最速（超軽量）",
+        "Fastest (ultra-light)",
+        "最快（超轻量）",
+        "最快（超輕量）",
+        "Le plus rapide (ultra-léger)",
+        "El más rápido (ultraligero)"
+    ),
+    e!(
+        "標準（原版デコーダ）",
+        "Standard (original decoder)",
+        "标准（原版解码器）",
+        "標準（原版解碼器）",
+        "Standard (décodeur d'origine)",
+        "Estándar (decodificador original)"
+    ),
+    e!(
+        "画面の配色",
+        "Color theme",
+        "界面配色",
+        "介面配色",
+        "Thème de couleurs",
+        "Tema de color"
+    ),
+    e!(
+        "ライト",
+        "Light",
+        "浅色",
+        "淺色",
+        "Clair",
+        "Claro"
+    ),
+    e!(
+        "ダーク",
+        "Dark",
+        "深色",
+        "深色",
+        "Sombre",
+        "Oscuro"
+    ),
+    e!(
+        "システム",
+        "System",
+        "跟随系统",
+        "跟隨系統",
+        "Système",
+        "Sistema"
+    ),
+    e!(
+        "UIの表示倍率",
+        "UI scale",
+        "UI 显示倍率",
+        "UI 顯示倍率",
+        "Échelle de l'interface",
+        "Escala de la interfaz"
+    ),
+    e!(
+        "自動書き出し",
+        "Auto export",
+        "自动导出",
+        "自動匯出",
+        "Export automatique",
+        "Exportación automática"
+    ),
+    e!(
+        "生成後に outputs/exports へ自動保存する",
+        "Save automatically to outputs/exports after generation",
+        "生成后自动保存到 outputs/exports",
+        "生成後自動儲存到 outputs/exports",
+        "Enregistrer automatiquement dans outputs/exports après la génération",
+        "Guardar automáticamente en outputs/exports tras generar"
+    ),
+    e!(
+        "保存先",
+        "Save location",
+        "保存位置",
+        "儲存位置",
+        "Destination",
+        "Ubicación de guardado"
+    ),
+    e!(
+        "カスタム保存先",
+        "Custom save location",
+        "自定义保存位置",
+        "自訂儲存位置",
+        "Destination personnalisée",
+        "Ubicación personalizada"
+    ),
+    e!(
+        "フォルダを選ぶ…",
+        "Choose folder…",
+        "选择文件夹…",
+        "選擇資料夾…",
+        "Choisir un dossier…",
+        "Elegir carpeta…"
+    ),
+    e!(
+        "絶対パス",
+        "Absolute path",
+        "绝对路径",
+        "絕對路徑",
+        "Chemin absolu",
+        "Ruta absoluta"
+    ),
+    e!(
+        "ファイル名パターン",
+        "File name pattern",
+        "文件名模式",
+        "檔名模式",
+        "Modèle de nom de fichier",
+        "Patrón de nombre de archivo"
+    ),
+    e!(
+        "カスタムパターン",
+        "Custom pattern",
+        "自定义模式",
+        "自訂模式",
+        "Modèle personnalisé",
+        "Patrón personalizado"
+    ),
+    e!(
+        "使えるトークン: $連番$ / $話者名$ / $テキスト$ / $日付$",
+        "Available tokens: $連番$ / $話者名$ / $テキスト$ / $日付$",
+        "可用标记：$連番$ / $話者名$ / $テキスト$ / $日付$",
+        "可用標記：$連番$ / $話者名$ / $テキスト$ / $日付$",
+        "Jetons disponibles : $連番$ / $話者名$ / $テキスト$ / $日付$",
+        "Tokens disponibles: $連番$ / $話者名$ / $テキスト$ / $日付$"
+    ),
+    e!(
+        "テキスト保存",
+        "Save text",
+        "保存文本",
+        "儲存文字",
+        "Enregistrer le texte",
+        "Guardar texto"
+    ),
+    e!(
+        "書き出し時に同名の .txt（読み上げ文章）も保存する",
+        "Also save a .txt with the same name (text to read) on export",
+        "导出时同时保存同名 .txt（朗读文本）",
+        "匯出時同時儲存同名 .txt（朗讀文字）",
+        "Enregistrer aussi un .txt du même nom (texte à lire) lors de l'export",
+        "Guardar también un .txt con el mismo nombre (texto a leer) al exportar"
+    ),
+    e!(
+        "ローカル HTTP API",
+        "Local HTTP API",
+        "本地 HTTP API",
+        "本機 HTTP API",
+        "API HTTP locale",
+        "API HTTP local"
+    ),
+    e!(
+        "GUI 起動時に API サーバーを自動開始（127.0.0.1 のみ）",
+        "Start the API server automatically when the GUI starts (127.0.0.1 only)",
+        "启动 GUI 时自动启动 API 服务器（仅 127.0.0.1）",
+        "啟動 GUI 時自動啟動 API 伺服器（僅 127.0.0.1）",
+        "Démarrer le serveur API à l'ouverture (127.0.0.1 uniquement)",
+        "Iniciar el servidor API al abrir la interfaz (solo 127.0.0.1)"
+    ),
+    e!(
+        "ポート:",
+        "Port:",
+        "端口：",
+        "連接埠：",
+        "Port :",
+        "Puerto:"
+    ),
+    e!(
+        "API サーバーを開始",
+        "Start API server",
+        "启动 API 服务器",
+        "啟動 API 伺服器",
+        "Démarrer le serveur API",
+        "Iniciar servidor API"
+    ),
+    e!(
+        "API サーバーを停止",
+        "Stop API server",
+        "停止 API 服务器",
+        "停止 API 伺服器",
+        "Arrêter le serveur API",
+        "Detener servidor API"
+    ),
+    e!(
+        "API サーバーを停止しました。",
+        "API server stopped.",
+        "已停止 API 服务器。",
+        "已停止 API 伺服器。",
+        "Serveur API arrêté.",
+        "Servidor API detenido."
+    ),
+    e!(
+        "POST /v1/irodori/synthesize ・ POST /v1/audio/speech ・ stream=true で句単位ストリーミング。詳細は GET / を参照。",
+        "POST /v1/irodori/synthesize, POST /v1/audio/speech; stream=true streams per phrase. See GET / for details.",
+        "POST /v1/irodori/synthesize ・ POST /v1/audio/speech ・ stream=true 按句流式输出。详情见 GET /。",
+        "POST /v1/irodori/synthesize ・ POST /v1/audio/speech ・ stream=true 逐句串流輸出。詳見 GET /。",
+        "POST /v1/irodori/synthesize, POST /v1/audio/speech ; stream=true diffuse phrase par phrase. Détails via GET /.",
+        "POST /v1/irodori/synthesize, POST /v1/audio/speech; stream=true emite por frase. Consulta GET / para más detalles."
+    ),
+    e!(
+        "設定を保存",
+        "Save settings",
+        "保存设置",
+        "儲存設定",
+        "Enregistrer les paramètres",
+        "Guardar ajustes"
+    ),
+    e!(
+        "設定を保存しました。",
+        "Settings saved.",
+        "设置已保存。",
+        "設定已儲存。",
+        "Paramètres enregistrés.",
+        "Ajustes guardados."
+    ),
+    e!(
+        "モデルをメモリから解放",
+        "Unload model from memory",
+        "从内存释放模型",
+        "從記憶體釋放模型",
+        "Décharger le modèle de la mémoire",
+        "Liberar modelo de la memoria"
+    ),
+    e!(
+        "生成完了後に実行してください。",
+        "Run this after generation finishes.",
+        "请在生成完成后执行。",
+        "請在生成完成後執行。",
+        "À exécuter une fois la génération terminée.",
+        "Ejecútalo cuando termine la generación."
+    ),
+    e!(
+        "エンジンのロックに失敗しました: {}",
+        "Failed to lock the engine: {}",
+        "引擎加锁失败：{}",
+        "引擎上鎖失敗：{}",
+        "Échec du verrouillage du moteur : {}",
+        "Error al bloquear el motor: {}"
+    ),
+    e!(
+        "モデルをメモリから解放しました。",
+        "Model unloaded from memory.",
+        "已从内存释放模型。",
+        "已從記憶體釋放模型。",
+        "Modèle déchargé de la mémoire.",
+        "Modelo liberado de la memoria."
+    ),
+    e!(
+        "※ 実行機器・軽量デコーダは次回の生成（モデル読み込み）から反映されます。",
+        "Device and lightweight decoder take effect on the next generation (model load).",
+        "※ 设备与轻量解码器将在下次生成（加载模型）时生效。",
+        "※ 裝置與輕量解碼器將於下次生成（載入模型）時生效。",
+        "Le périphérique et le décodeur léger s'appliquent à la génération suivante (chargement du modèle).",
+        "El dispositivo y el decodificador ligero se aplican en la próxima generación (carga del modelo)."
+    ),
+    e!(
+        "Irodori-TTS v5 をローカルで使える Windows 向けネイティブデスクトップ音声スタジオです。",
+        "A native Windows desktop voice studio for using Irodori-TTS v5 locally.",
+        "可在本地使用 Irodori-TTS v5 的 Windows 原生桌面语音工作室。",
+        "可在本機使用 Irodori-TTS v5 的 Windows 原生桌面語音工作室。",
+        "Studio vocal de bureau natif pour Windows permettant d'utiliser Irodori-TTS v5 localement.",
+        "Estudio de voz de escritorio nativo para Windows que permite usar Irodori-TTS v5 localmente."
+    ),
+    e!(
+        "{}（{} / {}）",
+        "{} ({} / {})",
+        "{}（{} / {}）",
+        "{}（{} / {}）",
+        "{} ({} / {})",
+        "{} ({} / {})"
+    ),
+    e!(
+        "、",
+        ", ",
+        "、",
+        "、",
+        ", ",
+        ", "
+    ),
+    e!(
+        "クレジット・ライセンス",
+        "Credits and licenses",
+        "鸣谢与许可",
+        "鳴謝與授權",
+        "Crédits et licences",
+        "Créditos y licencias"
+    ),
+    e!(
+        "・本プロジェクト: MIT License",
+        "This project: MIT License",
+        "本项目：MIT License",
+        "本專案：MIT License",
+        "Ce projet : MIT License",
+        "Este proyecto: MIT License"
+    ),
+    e!(
+        "・推論エンジン: nyosegawa / speech.cpp v0.19.0（MIT・GGML / Vulkan / CPU）",
+        "Inference engine: nyosegawa / speech.cpp v0.19.0 (MIT; GGML / Vulkan / CPU)",
+        "推理引擎：nyosegawa / speech.cpp v0.19.0（MIT・GGML / Vulkan / CPU）",
+        "推理引擎：nyosegawa / speech.cpp v0.19.0（MIT・GGML / Vulkan / CPU）",
+        "Moteur d'inférence : nyosegawa / speech.cpp v0.19.0 (MIT ; GGML / Vulkan / CPU)",
+        "Motor de inferencia: nyosegawa / speech.cpp v0.19.0 (MIT; GGML / Vulkan / CPU)"
+    ),
+    e!(
+        "・標準 v5 / v5-MF モデル: Aratako / Irodori-TTS-v5-Small（MIT）",
+        "Standard v5 / v5-MF models: Aratako / Irodori-TTS-v5-Small (MIT)",
+        "标准 v5 / v5-MF 模型：Aratako / Irodori-TTS-v5-Small（MIT）",
+        "標準 v5 / v5-MF 模型：Aratako / Irodori-TTS-v5-Small（MIT）",
+        "Modèles v5 / v5-MF standard : Aratako / Irodori-TTS-v5-Small (MIT)",
+        "Modelos v5 / v5-MF estándar: Aratako / Irodori-TTS-v5-Small (MIT)"
+    ),
+    e!(
+        "・PDD 蒸留モデル: DeNA / Irodori-TTS-v5-Small-PDD-4step・PDD-2step（MIT）",
+        "PDD distilled models: DeNA / Irodori-TTS-v5-Small-PDD-4step, PDD-2step (MIT)",
+        "PDD 蒸馏模型：DeNA / Irodori-TTS-v5-Small-PDD-4step・PDD-2step（MIT）",
+        "PDD 蒸餾模型：DeNA / Irodori-TTS-v5-Small-PDD-4step・PDD-2step（MIT）",
+        "Modèles distillés PDD : DeNA / Irodori-TTS-v5-Small-PDD-4step, PDD-2step (MIT)",
+        "Modelos destilados PDD: DeNA / Irodori-TTS-v5-Small-PDD-4step, PDD-2step (MIT)"
+    ),
+    e!(
+        "・GGUF 変換: sakasegawa（MIT）",
+        "GGUF conversion: sakasegawa (MIT)",
+        "GGUF 转换：sakasegawa（MIT）",
+        "GGUF 轉換：sakasegawa（MIT）",
+        "Conversion GGUF : sakasegawa (MIT)",
+        "Conversión GGUF: sakasegawa (MIT)"
+    ),
+    e!(
+        "・フォント: Zen Maru Gothic（SIL OFL 1.1）",
+        "Font: Zen Maru Gothic (SIL OFL 1.1)",
+        "字体：Zen Maru Gothic（SIL OFL 1.1）",
+        "字型：Zen Maru Gothic（SIL OFL 1.1）",
+        "Police : Zen Maru Gothic (SIL OFL 1.1)",
+        "Fuente: Zen Maru Gothic (SIL OFL 1.1)"
+    ),
+    e!(
+        "・FFmpeg（LGPL ビルド）をシステムまたは runtime/ffmpeg から使用",
+        "Uses FFmpeg (LGPL build) from the system or runtime/ffmpeg",
+        "使用系统或 runtime/ffmpeg 中的 FFmpeg（LGPL 构建）",
+        "使用系統或 runtime/ffmpeg 中的 FFmpeg（LGPL 建置）",
+        "Utilise FFmpeg (build LGPL) du système ou de runtime/ffmpeg",
+        "Usa FFmpeg (compilación LGPL) del sistema o de runtime/ffmpeg"
+    ),
+    e!(
+        "詳細は licenses/ フォルダ内の各ファイルを参照してください。",
+        "See the files in the licenses/ folder for details.",
+        "详情请参阅 licenses/ 文件夹中的各个文件。",
+        "詳情請參閱 licenses/ 資料夾中的各檔案。",
+        "Voir les fichiers du dossier licenses/ pour plus de détails.",
+        "Consulta los archivos de la carpeta licenses/ para más detalles."
+    ),
+    e!(
+        "注意: 本人の明示的な同意のない声の複製・なりすまし、人をだます音声や誤情報の拡散は禁止されています。",
+        "Note: cloning or impersonating a voice without explicit consent, and deceptive audio or disinformation, are prohibited.",
+        "注意：禁止未经本人明确同意复制或冒充他人声音，以及制造欺骗性音频或传播虚假信息。",
+        "注意：禁止未經本人明確同意複製或冒充他人聲音，以及製造欺騙性音訊或散布虛假資訊。",
+        "Remarque : interdiction de cloner ou usurper une voix sans consentement explicite, ainsi que de diffuser des audios trompeurs ou de la désinformation.",
+        "Nota: se prohíbe clonar o suplantar una voz sin consentimiento explícito, así como difundir audio engañoso o desinformación."
+    ),
+    e!(
+        "元に戻しました。",
+        "Undone.",
+        "已撤销。",
+        "已復原。",
+        "Annulé.",
+        "Deshecho."
+    ),
+    e!(
+        "やり直しました。",
+        "Redone.",
+        "已重做。",
+        "已重做。",
+        "Rétabli.",
+        "Rehecho."
+    ),
+    e!(
+        "入力データ JSON",
+        "Input data JSON",
+        "输入数据 JSON",
+        "輸入資料 JSON",
+        "Données d'entrée JSON",
+        "Datos de entrada JSON"
+    ),
+    e!(
+        "JSON に変換できません: {}",
+        "Cannot convert to JSON: {}",
+        "无法转换为 JSON：{}",
+        "無法轉換為 JSON：{}",
+        "Conversion JSON impossible : {}",
+        "No se puede convertir a JSON: {}"
+    ),
+    e!(
+        "保存できません: {}",
+        "Cannot save: {}",
+        "无法保存：{}",
+        "無法儲存：{}",
+        "Enregistrement impossible : {}",
+        "No se puede guardar: {}"
+    ),
+    e!(
+        "入力データを保存しました: {}",
+        "Input data saved: {}",
+        "已保存输入数据：{}",
+        "已儲存輸入資料：{}",
+        "Données d'entrée enregistrées : {}",
+        "Datos de entrada guardados: {}"
+    ),
+    e!(
+        "音声の作成が終わってから呼び出してください。",
+        "Load this after audio generation finishes.",
+        "请在音频生成完成后再读取。",
+        "請在音訊生成完成後再讀取。",
+        "Chargez ceci une fois la génération audio terminée.",
+        "Carga esto cuando termine la generación de audio."
+    ),
+    e!(
+        "入力済データを読み込めません: {}",
+        "Cannot load input data: {}",
+        "无法读取输入数据：{}",
+        "無法讀取輸入資料：{}",
+        "Chargement des données d'entrée impossible : {}",
+        "No se pueden cargar los datos de entrada: {}"
+    ),
+    e!(
+        "入力済データは8MB以内にしてください。",
+        "Input data must be 8 MB or less.",
+        "输入数据须在 8MB 以内。",
+        "輸入資料須在 8MB 以內。",
+        "Les données d'entrée doivent faire 8 Mo max.",
+        "Los datos de entrada deben ocupar 8 MB o menos."
+    ),
+    e!(
+        "入力済データを読み込めません。ファイルの形式を確認してください。",
+        "Cannot load input data. Check the file format.",
+        "无法读取输入数据。请检查文件格式。",
+        "無法讀取輸入資料。請確認檔案格式。",
+        "Impossible de charger les données d'entrée. Vérifiez le format du fichier.",
+        "No se pueden cargar los datos de entrada. Comprueba el formato del archivo."
+    ),
+    e!(
+        " {}枚の話者を選び直してください。",
+        " Re-select voices for {} lines.",
+        " 请重新选择 {} 句的声音。",
+        " 請重新選擇 {} 句的聲音。",
+        " Sélectionnez à nouveau les voix pour {} répliques.",
+        " Vuelve a seleccionar la voz de {} líneas."
+    ),
+    e!(
+        "入力済データを呼び出しました。{}",
+        "Input data loaded.{}",
+        "已读取输入数据。{}",
+        "已讀取輸入資料。{}",
+        "Données d'entrée chargées.{}",
+        "Datos de entrada cargados.{}"
+    ),
+    e!(
+        "音声の生成が終わってから実行してください。",
+        "Run this after audio generation finishes.",
+        "请在音频生成完成后再执行。",
+        "請在音訊生成完成後再執行。",
+        "À exécuter une fois la génération audio terminée.",
+        "Ejecútalo cuando termine la generación de audio."
+    ),
+    e!(
+        "まとめ音声を保存しました: {}",
+        "Combined audio saved: {}",
+        "已保存合并音频：{}",
+        "已儲存合併音訊：{}",
+        "Audio combiné enregistré : {}",
+        "Audio combinado guardado: {}"
+    ),
+    e!(
+        "アイコン画像を読み込めません: {}",
+        "Cannot load icon image: {}",
+        "无法读取图标图片：{}",
+        "無法讀取圖示圖片：{}",
+        "Impossible de charger l'icône : {}",
+        "No se puede cargar la imagen del icono: {}"
+    ),
+    e!(
+        "アイコン画像は2MB以内にしてください。",
+        "Icon image must be 2 MB or less.",
+        "图标图片须在 2MB 以内。",
+        "圖示圖片須在 2MB 以內。",
+        "L'icône doit faire 2 Mo max.",
+        "La imagen del icono debe ocupar 2 MB o menos."
+    ),
+    e!(
+        "保存先を作成できません: {}",
+        "Cannot create the save location: {}",
+        "无法创建保存位置：{}",
+        "無法建立儲存位置：{}",
+        "Impossible de créer la destination : {}",
+        "No se puede crear la ubicación de guardado: {}"
+    ),
+    e!(
+        "アイコン画像を保存できません: {}",
+        "Cannot save icon image: {}",
+        "无法保存图标图片：{}",
+        "無法儲存圖示圖片：{}",
+        "Impossible d'enregistrer l'icône : {}",
+        "No se puede guardar la imagen del icono: {}"
+    ),
+    e!(
+        "{}（{}・{}steps）",
+        "{} ({} · {} steps)",
+        "{}（{}・{}steps）",
+        "{}（{}・{}steps）",
+        "{} ({} · {} étapes)",
+        "{} ({} · {} pasos)"
+    ),
+    e!(
+        "GUI を起動できません: {}",
+        "Cannot start the GUI: {}",
+        "无法启动 GUI：{}",
+        "無法啟動 GUI：{}",
+        "Impossible de lancer l'interface : {}",
+        "No se puede iniciar la GUI: {}"
+    ),
+    e!(
+        "言語 (Language):",
+        "Language:",
+        "语言：",
+        "語言：",
+        "Langue :",
+        "Idioma:"
+    ),
+];

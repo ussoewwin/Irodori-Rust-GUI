@@ -2,6 +2,7 @@ mod app;
 mod audio;
 mod engine;
 mod features;
+mod i18n;
 mod models;
 mod server;
 mod speech;
@@ -42,6 +43,8 @@ fn fail(message: impl std::fmt::Display) -> ! {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let root = store::workspace_root();
+    let startup_settings = store::Settings::load(&root);
+    i18n::set_lang(i18n::lang_index(&startup_settings.language));
     if let Err(e) = store::ensure_workspace(&root) {
         fail(e);
     }

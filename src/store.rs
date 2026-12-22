@@ -11,7 +11,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::i18n::t;
 use crate::models::{normalize_model_id, ModelSpec};
+use crate::trf;
 
 pub const MAX_SEED: i64 = (1i64 << 53) - 1;
 pub const REGISTRATION_SAMPLE_TEXT: &str = "おはようございます。今日は空が晴れて気持ちのよい朝ですね。窓を開けると涼しい風が入ってきました。温かいお茶を飲んでゆっくり出かける準備をしましょう。";
@@ -116,25 +118,25 @@ pub fn ensure_workspace(root: &Path) -> Result<(), String> {
         "outputs/exports",
         "temp",
     ] {
-        fs::create_dir_all(root.join(sub)).map_err(|e| format!("フォルダを作成できません ({sub}): {e}"))?;
+        fs::create_dir_all(root.join(sub)).map_err(|e| trf!("フォルダを作成できません ({}): {}", sub, e))?;
     }
     Ok(())
 }
 
 pub fn atomic_write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("フォルダを作成できません: {e}"))?;
+        fs::create_dir_all(parent).map_err(|e| trf!("フォルダを作成できません: {}", e))?;
     }
     let tmp = path.with_file_name(format!(
         "{}.{}.tmp",
         path.file_name().and_then(|n| n.to_str()).unwrap_or("data"),
         uid()
     ));
-    let text = serde_json::to_string_pretty(value).map_err(|e| format!("JSON 変換エラー: {e}"))?;
+    let text = serde_json::to_string_pretty(value).map_err(|e| trf!("JSON 変換エラー: {}", e))?;
     let result = fs::write(&tmp, text).and_then(|_| fs::rename(&tmp, path));
     if let Err(e) = result {
         let _ = fs::remove_file(&tmp);
-        return Err(format!("保存できません {}: {e}", path.display()));
+        return Err(trf!("保存できません {}: {}", path.display(), e));
     }
     Ok(())
 }
@@ -155,6 +157,7 @@ pub struct Settings {
     pub device: String,
     pub codec_decoder: String,
     pub theme: String,
+    pub language: String,
     pub ui_scale: f32,
     pub show_startup_guide: bool,
     pub auto_browser: bool,
@@ -178,6 +181,7 @@ impl Default for Settings {
             device: "auto".to_string(),
             codec_decoder: "original".to_string(),
             theme: "light".to_string(),
+            language: "Japanese".to_string(),
             ui_scale: 1.25,
             show_startup_guide: true,
             auto_browser: true,
@@ -208,6 +212,9 @@ impl Settings {
         }
         if !matches!(settings.theme.as_str(), "light" | "dark" | "system") {
             settings.theme = "light".to_string();
+        }
+        if !crate::i18n::is_valid_language(&settings.language) {
+            settings.language = "Japanese".to_string();
         }
         if !settings.ui_scale.is_finite() || !(0.8..=1.6).contains(&settings.ui_scale) {
             settings.ui_scale = 1.25;
@@ -298,7 +305,7 @@ impl Default for Generation {
 impl Generation {
     pub fn validate(&mut self) -> Result<(), String> {
         if !(0.5..=1.5).contains(&self.duration_scale) || !self.duration_scale.is_finite() {
-            return Err("duration_scale は 0.5～1.5 で指定してください。".to_string());
+            return Err(t("duration_scale は 0.5～1.5 で指定してください。").to_string());
         }
         for (name, value) in [
             ("cfg_scale_text", self.cfg_scale_text),
@@ -308,7 +315,7 @@ impl Generation {
             ("cfg_scale_tag", self.cfg_scale_tag),
         ] {
             if !value.is_finite() || !(0.0..=10.0).contains(&value) {
-                return Err(format!("{name} は 0～10 で指定してください。"));
+                return Err(trf!("{} は 0～10 で指定してください。", name));
             }
         }
         for (name, value) in [
@@ -319,31 +326,31 @@ impl Generation {
             ("cfg_min_t_tag", self.cfg_min_t_tag),
         ] {
             if !value.is_finite() || !(0.0..=1.0).contains(&value) {
-                return Err(format!("{name} は 0～1 で指定してください。"));
+                return Err(trf!("{} は 0～1 で指定してください。", name));
             }
         }
         if self.cfg_min_t > self.cfg_max_t {
-            return Err("条件反映の開始位置は終了位置以下にしてください。".to_string());
+            return Err(t("条件反映の開始位置は終了位置以下にしてください。").to_string());
         }
         if !self.sway_coeff.is_finite() || !(-1.0..=1.5).contains(&self.sway_coeff) {
-            return Err("sway_coeff は -1～1.5 で指定してください。".to_string());
+            return Err(t("sway_coeff は -1～1.5 で指定してください。").to_string());
         }
         if !matches!(self.cfg_guidance_mode.as_str(), "independent" | "alternating") {
-            return Err("条件反映方式が不正です。".to_string());
+            return Err(t("条件反映方式が不正です。").to_string());
         }
         if let Some(steps) = self.steps {
             if !(1..=120).contains(&steps) {
-                return Err("計算回数は 1～120 で指定してください。".to_string());
+                return Err(t("計算回数は 1～120 で指定してください。").to_string());
             }
         }
         if let Some(seed) = self.seed {
             if !(0..=MAX_SEED).contains(&seed) {
-                return Err(format!("シードは 0～{MAX_SEED} で指定してください。"));
+                return Err(trf!("シードは 0～{} で指定してください。", MAX_SEED));
             }
         }
         if let Some(sec) = self.seconds {
             if !sec.is_finite() || !(0.5..=60.0).contains(&sec) {
-                return Err("長さ（秒）は 0.5～60 で指定してください。".to_string());
+                return Err(t("長さ（秒）は 0.5～60 で指定してください。").to_string());
             }
         }
         for (name, value, low, high) in [
@@ -354,12 +361,12 @@ impl Generation {
         ] {
             if let Some(v) = value {
                 if !v.is_finite() || !(low..=high).contains(&v) {
-                    return Err(format!("{name} は {low}～{high} で指定してください。"));
+                    return Err(trf!("{} は {}～{} で指定してください。", name, low, high));
                 }
             }
         }
         if self.rescale_k.is_some() != self.rescale_sigma.is_some() {
-            return Err("再スケーリングの2項目は両方指定してください。".to_string());
+            return Err(t("再スケーリングの2項目は両方指定してください。").to_string());
         }
         Ok(())
     }
@@ -497,7 +504,7 @@ impl VoiceEffects {
             ("悲しみ", self.sadness, 0.0, 1.0),
         ] {
             if !value.is_finite() || !(low..=high).contains(&value) {
-                return Err(format!("{name}は {low}～{high} で指定してください。"));
+                return Err(trf!("{}は {}～{} で指定してください。", t(name), low, high));
             }
         }
         Ok(())
@@ -616,7 +623,7 @@ impl Project {
             schema: 2,
             id: uid(),
             revision: 0,
-            name: "無題の台本".to_string(),
+            name: t("無題の台本").to_string(),
             selected: card.id.clone(),
             dictionary_enabled: true,
             generation: Generation::default(),
@@ -901,7 +908,7 @@ pub fn split_text(text: &str, dict: &Dictionary, scale: f64, target: f64) -> Res
                 reading_seconds(&unit.reading)
             };
             if amount > limit {
-                return Err("読み辞書の1語が長すぎます。登録した読み方を短くしてください。".to_string());
+                return Err(t("読み辞書の1語が長すぎます。登録した読み方を短くしてください。").to_string());
             }
             if end > start && plain_chars > 0 && (weight + amount > limit || plain_chars + unit.chars > MAX_PLAIN_CHARS) {
                 break;
@@ -993,7 +1000,7 @@ pub fn safe_name(value: &str) -> String {
         out = out.chars().take(100).collect::<String>().trim().to_string();
     }
     if out.is_empty() {
-        out = "音声".to_string();
+        out = t("音声").to_string();
     }
     let upper = out.to_ascii_uppercase();
     let base = upper.split('.').next().unwrap_or("");
@@ -1045,11 +1052,11 @@ pub fn export_audio(
 ) -> Result<ExportOutcome, String> {
     let folder = settings.export_folder(root);
     if settings.custom_output && !folder.is_absolute() {
-        return Err("保存先は絶対パスで指定してください。".to_string());
+        return Err(t("保存先は絶対パスで指定してください。").to_string());
     }
-    fs::create_dir_all(&folder).map_err(|e| format!("保存先を作成できません: {e}"))?;
+    fs::create_dir_all(&folder).map_err(|e| trf!("保存先を作成できません: {}", e))?;
     if !source.is_file() {
-        return Err("書き出す音声ファイルが見つかりません。".to_string());
+        return Err(t("書き出す音声ファイルが見つかりません。").to_string());
     }
     let base = export_filename(settings, card, voice_name, ordinal, date);
     let mut index = 0usize;
@@ -1067,17 +1074,17 @@ pub fn export_audio(
         match fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
             Ok(mut dest) => {
                 use std::io::Write;
-                let bytes = fs::read(source).map_err(|e| format!("音声を読み込めません: {e}"))?;
+                let bytes = fs::read(source).map_err(|e| trf!("音声を読み込めません: {}", e))?;
                 dest.write_all(&bytes).map_err(|e| {
                     let _ = fs::remove_file(&candidate);
-                    format!("書き出しに失敗しました: {e}")
+                    trf!("書き出しに失敗しました: {}", e)
                 })?;
                 break candidate;
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                 index += 1;
             }
-            Err(e) => return Err(format!("書き出しに失敗しました: {e}")),
+            Err(e) => return Err(trf!("書き出しに失敗しました: {}", e)),
         }
     };
     let mut txt_path = None;
@@ -1092,17 +1099,17 @@ pub fn export_audio(
                 if f.write_all(&content).is_ok() {
                     txt_path = Some(txt);
                 } else {
-                    error = Some("WAVは保存済みですがTXT保存に失敗しました。".to_string());
+                    error = Some(t("WAVは保存済みですがTXT保存に失敗しました。").to_string());
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                 if fs::read_to_string(&txt).map(|t| t.trim_start_matches('\u{feff}') == card.text).unwrap_or(false) {
                     txt_path = Some(txt);
                 } else {
-                    error = Some("TXTが同名で存在します。保存先を確認してください。".to_string());
+                    error = Some(t("TXTが同名で存在します。保存先を確認してください。").to_string());
                 }
             }
-            Err(e) => error = Some(format!("WAVは保存済みですがTXT保存に失敗しました: {e}")),
+            Err(e) => error = Some(trf!("WAVは保存済みですがTXT保存に失敗しました: {}", e)),
         }
     }
     Ok(ExportOutcome {

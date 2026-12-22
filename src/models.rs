@@ -10,6 +10,9 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
+use crate::i18n::{self, t};
+use crate::trf;
+
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
@@ -161,10 +164,10 @@ pub struct ModelStatus {
 fn catalog_entries(root: &Path) -> Result<HashMap<String, serde_json::Value>, String> {
     let exe = speech_exe(root);
     if !exe.is_file() {
-        return Err(format!("speech.exe が見つかりません: {}", exe.display()));
+        return Err(trf!("speech.exe が見つかりません: {}", exe.display()));
     }
     let models_dir = root.join("models");
-    std::fs::create_dir_all(&models_dir).map_err(|e| format!("models フォルダを作成できません: {e}"))?;
+    std::fs::create_dir_all(&models_dir).map_err(|e| trf!("models フォルダを作成できません: {}", e))?;
     let mut cmd = Command::new(&exe);
     cmd.args(["models", "--json"])
         .env("SPEECH_MODEL_DIR", &models_dir)
@@ -173,15 +176,15 @@ fn catalog_entries(root: &Path) -> Result<HashMap<String, serde_json::Value>, St
         .stdout(Stdio::piped());
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
-    let output = cmd.output().map_err(|e| format!("speech.exe を起動できません: {e}"))?;
+    let output = cmd.output().map_err(|e| trf!("speech.exe を起動できません: {}", e))?;
     if !output.status.success() {
-        return Err(format!(
+        return Err(trf!(
             "speech.exe models が失敗しました: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
     let payload: serde_json::Value = serde_json::from_slice(&output.stdout)
-        .map_err(|e| format!("モデルカタログ JSON を解析できません: {e}"))?;
+        .map_err(|e| trf!("モデルカタログ JSON を解析できません: {}", e))?;
     let mut entries = HashMap::new();
     if let Some(models) = payload.get("models").and_then(|v| v.as_array()) {
         for model in models {
@@ -217,17 +220,17 @@ pub fn resolve_source(
     };
     let info = entries
         .get(spec.catalog)
-        .ok_or_else(|| format!("モデルカタログから取得情報が見つかりません: {}", spec.catalog))?;
+        .ok_or_else(|| trf!("モデルカタログから取得情報が見つかりません: {}", spec.catalog))?;
     let path = info
         .get("path")
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| format!("モデルの保存先がカタログにありません: {}", spec.catalog))?;
+        .ok_or_else(|| trf!("モデルの保存先がカタログにありません: {}", spec.catalog))?;
     let url = info
         .get("url")
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| format!("モデルの URL がカタログにありません: {}", spec.catalog))?;
+        .ok_or_else(|| trf!("モデルの URL がカタログにありません: {}", spec.catalog))?;
     Ok(ModelSource {
         path: PathBuf::from(path),
         url: url.to_string(),
@@ -310,14 +313,14 @@ pub fn partial_path(target: &Path) -> PathBuf {
 }
 
 pub fn sha256_file(path: &Path, cancel: &AtomicBool) -> Result<String, String> {
-    let mut file = std::fs::File::open(path).map_err(|e| format!("ファイルを開けません: {e}"))?;
+    let mut file = std::fs::File::open(path).map_err(|e| trf!("ファイルを開けません: {}", e))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1024 * 1024];
     loop {
         if cancel.load(Ordering::Relaxed) {
-            return Err("ダウンロードを中止しました。".to_string());
+            return Err(t("ダウンロードを中止しました。").to_string());
         }
-        let n = file.read(&mut buf).map_err(|e| format!("読み込みエラー: {e}"))?;
+        let n = file.read(&mut buf).map_err(|e| trf!("読み込みエラー: {}", e))?;
         if n == 0 {
             break;
         }
@@ -358,12 +361,12 @@ fn run_curl_once(
     cmd.arg("-o").arg(partial).arg(url);
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
-    let mut child = cmd.spawn().map_err(|e| format!("curl を起動できません: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| trf!("curl を起動できません: {}", e))?;
     loop {
         if cancel.load(Ordering::Relaxed) {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("ダウンロードを中止しました。".to_string());
+            return Err(t("ダウンロードを中止しました。").to_string());
         }
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             let mut err = String::new();
@@ -375,7 +378,7 @@ fn run_curl_once(
                 on_progress(size, total.max(size));
                 return Ok(true);
             }
-            return Err(format!(
+            return Err(trf!(
                 "curl が失敗しました ({}): {}",
                 status.code().unwrap_or(-1),
                 err.trim()
@@ -399,7 +402,7 @@ pub fn download_model(
         return Ok(src.path);
     }
     if let Some(parent) = src.path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("保存先を作成できません: {e}"))?;
+        std::fs::create_dir_all(parent).map_err(|e| trf!("保存先を作成できません: {}", e))?;
     }
     let partial = partial_path(&src.path);
     let existing = std::fs::metadata(&partial).map(|m| m.len()).unwrap_or(0);
@@ -411,7 +414,7 @@ pub fn download_model(
     let result = if resume {
         match run_curl_once(&partial, &src.url, src.size_bytes, true, on_progress, cancel) {
             Ok(v) => Ok(v),
-            Err(e) if e.contains("中止") => Err(e),
+            Err(e) if i18n::is_cancel_message(&e) => Err(e),
             Err(_) => {
                 let _ = std::fs::remove_file(&partial);
                 run_curl_once(&partial, &src.url, src.size_bytes, false, on_progress, cancel)
@@ -426,9 +429,10 @@ pub fn download_model(
         let actual = std::fs::metadata(&partial).map(|m| m.len()).unwrap_or(0);
         if actual != src.size_bytes {
             let _ = std::fs::remove_file(&partial);
-            return Err(format!(
-                "ダウンロードサイズが一致しません（期待 {src_bytes} / 実際 {actual}）。もう一度お試しください。",
-                src_bytes = src.size_bytes
+            return Err(trf!(
+                "ダウンロードサイズが一致しません（期待 {} / 実際 {}）。もう一度お試しください。",
+                src.size_bytes,
+                actual
             ));
         }
     }
@@ -438,10 +442,10 @@ pub fn download_model(
         })?;
         if !digest.eq_ignore_ascii_case(src.sha256.trim()) {
             let _ = std::fs::remove_file(&partial);
-            return Err("ダウンロードしたモデルファイルの整合性確認に失敗しました。もう一度お試しください。".to_string());
+            return Err(t("ダウンロードしたモデルファイルの整合性確認に失敗しました。もう一度お試しください。").to_string());
         }
     }
-    std::fs::rename(&partial, &src.path).map_err(|e| format!("モデルを保存できません: {e}"))?;
+    std::fs::rename(&partial, &src.path).map_err(|e| trf!("モデルを保存できません: {}", e))?;
     Ok(src.path)
 }
 
@@ -469,11 +473,11 @@ pub fn remove_model(root: &Path, spec: &ModelSpec) -> Result<bool, String> {
     let mut removed = false;
     let partial = partial_path(&src.path);
     if partial.is_file() {
-        std::fs::remove_file(&partial).map_err(|e| format!("削除できません: {e}"))?;
+        std::fs::remove_file(&partial).map_err(|e| trf!("削除できません: {}", e))?;
         removed = true;
     }
     if src.path.is_file() {
-        std::fs::remove_file(&src.path).map_err(|e| format!("削除できません: {e}"))?;
+        std::fs::remove_file(&src.path).map_err(|e| trf!("削除できません: {}", e))?;
         removed = true;
     }
     Ok(removed)

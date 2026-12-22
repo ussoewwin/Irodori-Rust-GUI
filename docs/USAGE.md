@@ -10,7 +10,7 @@ This manual covers every feature, setting, data format, HTTP API endpoint, CLI c
 
 Irodori-Rust-GUI is a native Windows desktop app for running **Irodori-TTS v5** speech synthesis models locally.
 
-- **UI**: Rust + egui (Japanese UI text, Zen Maru Gothic font bundled)
+- **UI**: Rust + egui (6 UI languages: Japanese / English / Simplified Chinese / Traditional Chinese / French / Spanish; Zen Maru Gothic font bundled, Windows CJK fonts used for Chinese)
 - **Inference engine**: speech.cpp v0.19.0 (GGML / Vulkan / CPU, MIT License)
 - **Bundled**: `runtime/speech/` (`speech.dll`, `speech.exe`, `ggml*.dll`), fonts, license notices
 - **Models**: standard v5 (Q5_K / Q8_0, 40 steps), official fast v5-MF (Q8_0, 4 steps), DeNA distilled PDD-4 / PDD-2 (Q8_0, 4 / 2 steps)
@@ -419,6 +419,7 @@ If any card fails, the app reports "Line N has no audio for the current inputs�
 
 | Setting | Default | Description |
 |---|---|---|
+| Language | `Japanese` | `日本語` / `English` / `简体中文` / `繁體中文` / `Français` / `Español`. Applied immediately and saved to `config/settings.json` |
 | Device | `auto` (GPU first) | `Auto (GPU first)` / `GPU` / `CPU` / detected device names. `auto` and `gpu` prefer the discrete GPU with the largest total memory, then an integrated GPU, then CPU |
 | Lightweight decoder (for PDD) | Standard (original decoder) | `Standard` / `Fast (balanced)` (`w768-48k`) / `Fastest (ultra-light)` (`w384-48k`). Only effective on models that support it (PDD series) |
 | Theme | `light` | `light` / `dark` / `system`; applied immediately |
@@ -434,6 +435,7 @@ If any card fails, the app reports "Line N has no audio for the current inputs�
 - **Unload model from memory** frees the loaded model (not allowed while generating); it reloads on the next generation.
 - **Local HTTP API** shows Start/Stop buttons and the running status.
 - Device and lightweight decoder take effect on the next model load; the theme applies immediately.
+- Language switches the whole UI immediately and is saved; Chinese UI uses Windows CJK fonts (Microsoft YaHei / JhengHei) when available.
 
 ---
 

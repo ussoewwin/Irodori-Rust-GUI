@@ -1,0 +1,955 @@
+//! Error and status messages from the engine, audio helpers, storage,
+//! features, speech loader and server (part 1: engine and audio).
+
+macro_rules! e {
+    ($k:expr, $en:expr, $zh:expr, $tw:expr, $fr:expr, $es:expr) => {
+        ($k, [$en, $zh, $tw, $fr, $es])
+    };
+}
+
+pub static TABLE: &[(&str, [&str; 5])] = &[
+    e!(
+        "・外付けGPU",
+        " · Discrete GPU",
+        "・独立显卡",
+        "・獨立顯示卡",
+        " · GPU dédié",
+        " · GPU dedicada"
+    ),
+    e!(
+        "・内蔵GPU",
+        " · Integrated GPU",
+        "・集成显卡",
+        "・內建顯示卡",
+        " · GPU intégré",
+        " · GPU integrada"
+    ),
+    e!(
+        "CPU（{}）",
+        "CPU ({})",
+        "CPU（{}）",
+        "CPU（{}）",
+        "CPU ({})",
+        "CPU ({})"
+    ),
+    e!(
+        "{}（{}{}）",
+        "{} ({}{})",
+        "{}（{}{}）",
+        "{}（{}{}）",
+        "{} ({}{})",
+        "{} ({}{})"
+    ),
+    e!(
+        "モデル未読み込み",
+        "No model loaded",
+        "未加载模型",
+        "未載入模型",
+        "Aucun modèle chargé",
+        "Ningún modelo cargado"
+    ),
+    e!(
+        "モデルをダウンロード中：{}",
+        "Downloading model: {}",
+        "正在下载模型：{}",
+        "正在下載模型：{}",
+        "Téléchargement du modèle : {}",
+        "Descargando modelo: {}"
+    ),
+    e!(
+        "{}モデルをメモリに読み込み中：{}",
+        "{}Loading model into memory: {}",
+        "{}正在将模型加载到内存：{}",
+        "{}正在將模型載入記憶體：{}",
+        "{}Chargement du modèle en mémoire : {}",
+        "{}Cargando modelo en memoria: {}"
+    ),
+    e!(
+        "モデルを読み込めません: {}",
+        "Cannot load model: {}",
+        "无法加载模型：{}",
+        "無法載入模型：{}",
+        "Impossible de charger le modèle : {}",
+        "No se puede cargar el modelo: {}"
+    ),
+    e!(
+        "対応していないモデルです。Irodori v5 のモデルを選んでください。",
+        "Unsupported model. Select an Irodori v5 model.",
+        "不支持的模型。请选择 Irodori v5 模型。",
+        "不支援的模型。請選擇 Irodori v5 模型。",
+        "Modèle non pris en charge. Sélectionnez un modèle Irodori v5.",
+        "Modelo no compatible. Selecciona un modelo Irodori v5."
+    ),
+    e!(
+        "モデルが読み込まれていません。",
+        "No model is loaded.",
+        "未加载模型。",
+        "未載入模型。",
+        "Aucun modèle n'est chargé.",
+        "No hay ningún modelo cargado."
+    ),
+    e!(
+        "お手本音声ファイルが見つかりません。話者を登録し直してください。",
+        "Reference audio file not found. Register the voice again.",
+        "找不到参考音频文件。请重新注册声音。",
+        "找不到參考音訊檔案。請重新註冊聲音。",
+        "Audio de référence introuvable. Enregistrez à nouveau la voix.",
+        "No se encontró el audio de referencia. Vuelve a registrar la voz."
+    ),
+    e!(
+        "お手本音声を読めません: {}",
+        "Cannot read reference audio: {}",
+        "无法读取参考音频：{}",
+        "無法讀取參考音訊：{}",
+        "Impossible de lire l'audio de référence : {}",
+        "No se puede leer el audio de referencia: {}"
+    ),
+    e!(
+        "お手本音声を登録できません: {}",
+        "Cannot register reference audio: {}",
+        "无法注册参考音频：{}",
+        "無法註冊參考音訊：{}",
+        "Impossible d'enregistrer l'audio de référence : {}",
+        "No se puede registrar el audio de referencia: {}"
+    ),
+    e!(
+        "トークン数を数えられません: {}",
+        "Cannot count tokens: {}",
+        "无法统计 token 数：{}",
+        "無法統計 token 數：{}",
+        "Impossible de compter les tokens : {}",
+        "No se pueden contar los tokens: {}"
+    ),
+    e!(
+        "文章がモデルの処理上限（{}トークン）を超えています。カードを短く分割してください。",
+        "Text exceeds the model limit ({} tokens). Shorten or split the line.",
+        "文本超出模型处理上限（{} 个 token）。请拆分台词。",
+        "文字超出模型處理上限（{} 個 token）。請拆分臺詞。",
+        "Le texte dépasse la limite du modèle ({} tokens). Découpez la réplique.",
+        "El texto supera el límite del modelo ({} tokens). Divide la línea."
+    ),
+    e!(
+        "前のセリフの音声ファイルが見つかりません。前のセリフを再生成してください。",
+        "Previous line audio not found. Regenerate the previous line.",
+        "找不到上一句的音频文件。请重新生成上一句。",
+        "找不到上一句的音訊檔案。請重新生成上一句。",
+        "Audio de la réplique précédente introuvable. Régénérez-la.",
+        "No se encontró el audio de la línea anterior. Vuelve a generarla."
+    ),
+    e!(
+        "{}音声を作成中…",
+        "{}Generating audio…",
+        "{}正在生成音频…",
+        "{}正在生成音訊…",
+        "{}Génération audio…",
+        "{}Generando audio…"
+    ),
+    e!(
+        "音声生成に失敗しました: {}",
+        "Audio generation failed: {}",
+        "音频生成失败：{}",
+        "音訊生成失敗：{}",
+        "Échec de la génération audio : {}",
+        "Falló la generación de audio: {}"
+    ),
+    e!(
+        "生成された音声が空でした。文章や設定を見直してください。",
+        "Generated audio was empty. Check the text and settings.",
+        "生成的音频为空。请检查文本和设置。",
+        "生成的音訊為空。請檢查文字與設定。",
+        "L'audio généré est vide. Vérifiez le texte et les réglages.",
+        "El audio generado está vacío. Revisa el texto y los ajustes."
+    ),
+    e!(
+        "前のセリフの音声が空です。",
+        "Previous line audio is empty.",
+        "上一句的音频为空。",
+        "上一句的音訊為空。",
+        "L'audio de la réplique précédente est vide.",
+        "El audio de la línea anterior está vacío."
+    ),
+    e!(
+        "セリフ {}（{}/{}）：",
+        "Line {} ({}/{}): ",
+        "第 {} 句（{}/{}）：",
+        "第 {} 句（{}/{}）：",
+        "Réplique {} ({}/{}) : ",
+        "Línea {} ({}/{}): "
+    ),
+    e!(
+        "セリフ {}：",
+        "Line {}: ",
+        "第 {} 句：",
+        "第 {} 句：",
+        "Réplique {} : ",
+        "Línea {}: "
+    ),
+    e!(
+        "続き生成には、先に前のセリフを生成してください。",
+        "To continue, generate the previous line first.",
+        "要继续生成，请先生成上一句。",
+        "要繼續生成，請先生成上一句。",
+        "Pour continuer, générez d'abord la réplique précédente.",
+        "Para continuar, genera primero la línea anterior."
+    ),
+    e!(
+        "{}完了",
+        "{}Done",
+        "{}完成",
+        "{}完成",
+        "{}Terminé",
+        "{}Listo"
+    ),
+    e!(
+        "生成が完了しました。",
+        "Generation completed.",
+        "生成完成。",
+        "生成完成。",
+        "Génération terminée.",
+        "Generación completada."
+    ),
+    e!(
+        "生成に失敗しました。",
+        "Generation failed.",
+        "生成失败。",
+        "生成失敗。",
+        "Échec de la génération.",
+        "Falló la generación."
+    ),
+    e!(
+        "生成が完了しました（{} 件失敗）。",
+        "Generation completed ({} failed).",
+        "生成完成（{} 件失败）。",
+        "生成完成（{} 件失敗）。",
+        "Génération terminée ({} échecs).",
+        "Generación completada ({} errores)."
+    ),
+    e!(
+        "公式高速版（v5-MF）は「言葉から声を作る」に対応していません。標準 v5 または高速 PDD モデルを選んでください。",
+        "The official fast v5-MF does not support voice design. Select standard v5 or a fast PDD model.",
+        "官方高速版（v5-MF）不支持根据文字生成声音。请选择标准 v5 或高速 PDD 模型。",
+        "官方高速版（v5-MF）不支援依文字生成聲音。請選擇標準 v5 或高速 PDD 模型。",
+        "Le v5-MF rapide officiel ne prend pas en charge le voice design. Choisissez v5 standard ou un modèle PDD rapide.",
+        "La v5-MF rápida oficial no admite diseño de voz. Selecciona v5 estándar o un modelo PDD rápido."
+    ),
+    e!(
+        "声の候補（{}/{}）：",
+        "Voice candidates ({}/{}): ",
+        "声音候选（{}/{}）：",
+        "聲音候選（{}/{}）：",
+        "Candidats de voix ({}/{}) : ",
+        "Candidatos de voz ({}/{}): "
+    ),
+    e!(
+        "声の候補：",
+        "Voice candidates: ",
+        "声音候选：",
+        "聲音候選：",
+        "Candidats de voix : ",
+        "Candidatos de voz: "
+    ),
+    e!(
+        "声の候補を生成しました。",
+        "Voice candidates generated.",
+        "已生成声音候选。",
+        "已生成聲音候選。",
+        "Candidats de voix générés.",
+        "Candidatos de voz generados."
+    ),
+    e!(
+        "対象のモデルが見つかりません。",
+        "Target model not found.",
+        "找不到目标模型。",
+        "找不到目標模型。",
+        "Modèle cible introuvable.",
+        "No se encontró el modelo de destino."
+    ),
+    e!(
+        "「{}」をダウンロードしました。",
+        "Downloaded {}.",
+        "已下载「{}」。",
+        "已下載「{}」。",
+        "{} téléchargé.",
+        "Se descargó {}."
+    ),
+    e!(
+        "参照音声ファイルが見つかりません。",
+        "Reference audio file not found.",
+        "找不到参考音频文件。",
+        "找不到參考音訊檔案。",
+        "Fichier audio de référence introuvable.",
+        "No se encontró el archivo de audio de referencia."
+    ),
+    e!(
+        "フォルダを作成できません {}: {}",
+        "Cannot create folder {}: {}",
+        "无法创建文件夹 {}：{}",
+        "無法建立資料夾 {}：{}",
+        "Impossible de créer le dossier {} : {}",
+        "No se puede crear la carpeta {}: {}"
+    ),
+    e!(
+        "WAV を書き込めません {}: {}",
+        "Cannot write WAV {}: {}",
+        "无法写入 WAV {}：{}",
+        "無法寫入 WAV {}：{}",
+        "Impossible d'écrire le WAV {} : {}",
+        "No se puede escribir el WAV {}: {}"
+    ),
+    e!(
+        "WAV を読み込めません {}: {}",
+        "Cannot read WAV {}: {}",
+        "无法读取 WAV {}：{}",
+        "無法讀取 WAV {}：{}",
+        "Impossible de lire le WAV {} : {}",
+        "No se puede leer el WAV {}: {}"
+    ),
+    e!(
+        "WAV 読み込みエラー: {}",
+        "WAV read error: {}",
+        "WAV 读取错误：{}",
+        "WAV 讀取錯誤：{}",
+        "Erreur de lecture WAV : {}",
+        "Error de lectura WAV: {}"
+    ),
+    e!(
+        "WAV を開けません {}: {}",
+        "Cannot open WAV {}: {}",
+        "无法打开 WAV {}：{}",
+        "無法開啟 WAV {}：{}",
+        "Impossible d'ouvrir le WAV {} : {}",
+        "No se puede abrir el WAV {}: {}"
+    ),
+    e!(
+        "音声ファイルが見つかりません: {}",
+        "Audio file not found: {}",
+        "找不到音频文件：{}",
+        "找不到音訊檔案：{}",
+        "Fichier audio introuvable : {}",
+        "No se encontró el archivo de audio: {}"
+    ),
+    e!(
+        "ffmpeg が見つかりません。WAV 以外の音声を読み込むには ffmpeg が必要です。",
+        "ffmpeg not found. ffmpeg is required to load non-WAV audio.",
+        "找不到 ffmpeg。读取非 WAV 音频需要 ffmpeg。",
+        "找不到 ffmpeg。讀取非 WAV 音訊需要 ffmpeg。",
+        "ffmpeg introuvable. ffmpeg est requis pour charger un audio non WAV.",
+        "No se encontró ffmpeg. Se necesita ffmpeg para cargar audio que no sea WAV."
+    ),
+    e!(
+        "ffmpeg を起動できません: {}",
+        "Cannot start ffmpeg: {}",
+        "无法启动 ffmpeg：{}",
+        "無法啟動 ffmpeg：{}",
+        "Impossible de lancer ffmpeg : {}",
+        "No se puede iniciar ffmpeg: {}"
+    ),
+    e!(
+        "音声を変換できません: {}",
+        "Cannot convert audio: {}",
+        "无法转换音频：{}",
+        "無法轉換音訊：{}",
+        "Impossible de convertir l'audio : {}",
+        "No se puede convertir el audio: {}"
+    ),
+    e!(
+        "話速は 0.75～1.50 倍で指定してください。",
+        "Speed must be between 0.75 and 1.50×.",
+        "语速须在 0.75～1.50 倍之间。",
+        "語速須在 0.75～1.50 倍之間。",
+        "La vitesse doit être comprise entre 0,75 et 1,50×.",
+        "La velocidad debe estar entre 0,75 y 1,50×."
+    ),
+    e!(
+        "話速変更には ffmpeg が必要です（PATH または runtime/ffmpeg/bin）。",
+        "ffmpeg is required to change speed (PATH or runtime/ffmpeg/bin).",
+        "更改语速需要 ffmpeg（PATH 或 runtime/ffmpeg/bin）。",
+        "變更語速需要 ffmpeg（PATH 或 runtime/ffmpeg/bin）。",
+        "ffmpeg est requis pour modifier la vitesse (PATH ou runtime/ffmpeg/bin).",
+        "Se necesita ffmpeg para cambiar la velocidad (PATH o runtime/ffmpeg/bin)."
+    ),
+    e!(
+        "話速の変更に失敗しました: {}",
+        "Failed to change speed: {}",
+        "更改语速失败：{}",
+        "變更語速失敗：{}",
+        "Échec de la modification de vitesse : {}",
+        "Error al cambiar la velocidad: {}"
+    ),
+    e!(
+        "話速変更後のファイルを保存できません: {}",
+        "Cannot save the speed-changed file: {}",
+        "无法保存变速后的文件：{}",
+        "無法儲存變速後的檔案：{}",
+        "Impossible d'enregistrer le fichier après changement de vitesse : {}",
+        "No se puede guardar el archivo tras cambiar la velocidad: {}"
+    ),
+    e!(
+        "終了無音は 0～10 秒で指定してください。",
+        "Trailing silence must be 0–10 seconds.",
+        "尾部静音须为 0〜10 秒。",
+        "尾部靜音須為 0〜10 秒。",
+        "Le silence final doit être compris entre 0 et 10 secondes.",
+        "El silencio final debe estar entre 0 y 10 segundos."
+    ),
+    e!(
+        "高さは 0.50～2.00 倍で指定してください。",
+        "Pitch must be between 0.50 and 2.00×.",
+        "音高须在 0.50～2.00 倍之间。",
+        "音高須在 0.50～2.00 倍之間。",
+        "La hauteur doit être comprise entre 0,50 et 2,00×.",
+        "El tono debe estar entre 0,50 y 2,00×."
+    ),
+    e!(
+        "高さ変更には ffmpeg（rubberband 対応）が必要です。",
+        "ffmpeg with rubberband is required to change pitch.",
+        "更改音高需要支持 rubberband 的 ffmpeg。",
+        "變更音高需要支援 rubberband 的 ffmpeg。",
+        "ffmpeg avec rubberband est requis pour modifier la hauteur.",
+        "Se necesita ffmpeg con rubberband para cambiar el tono."
+    ),
+    e!(
+        "高さの変更に失敗しました: {}",
+        "Failed to change pitch: {}",
+        "更改音高失败：{}",
+        "變更音高失敗：{}",
+        "Échec de la modification de hauteur : {}",
+        "Error al cambiar el tono: {}"
+    ),
+    e!(
+        "高さ変更後のファイルを保存できません: {}",
+        "Cannot save the pitch-changed file: {}",
+        "无法保存变调后的文件：{}",
+        "無法儲存變調後的檔案：{}",
+        "Impossible d'enregistrer le fichier après changement de hauteur : {}",
+        "No se puede guardar el archivo tras cambiar el tono: {}"
+    ),
+    e!(
+        "一時 WAV を作成できません: {}",
+        "Cannot create temporary WAV: {}",
+        "无法创建临时 WAV：{}",
+        "無法建立暫存 WAV：{}",
+        "Impossible de créer le WAV temporaire : {}",
+        "No se puede crear el WAV temporal: {}"
+    ),
+    e!(
+        "音声を開けません: {}",
+        "Cannot open audio: {}",
+        "无法打开音频：{}",
+        "無法開啟音訊：{}",
+        "Impossible d'ouvrir l'audio : {}",
+        "No se puede abrir el audio: {}"
+    ),
+    e!(
+        "再生を開始できません: {}",
+        "Cannot start playback: {}",
+        "无法开始播放：{}",
+        "無法開始播放：{}",
+        "Impossible de démarrer la lecture : {}",
+        "No se puede iniciar la reproducción: {}"
+    ),
+    e!(
+        "音声が空です。",
+        "Audio is empty.",
+        "音频为空。",
+        "音訊為空。",
+        "L'audio est vide.",
+        "El audio está vacío."
+    ),
+    e!(
+        "音声デバイスを開けません: {}",
+        "Cannot open audio device: {}",
+        "无法打开音频设备：{}",
+        "無法開啟音訊裝置：{}",
+        "Impossible d'ouvrir le périphérique audio : {}",
+        "No se puede abrir el dispositivo de audio: {}"
+    ),
+    e!(
+        "チャンネル数が不正です。",
+        "Invalid channel count.",
+        "声道数无效。",
+        "聲道數無效。",
+        "Nombre de canaux invalide.",
+        "Número de canales no válido."
+    ),
+    e!(
+        "サンプルレートが不正です。",
+        "Invalid sample rate.",
+        "采样率无效。",
+        "取樣率無效。",
+        "Fréquence d'échantillonnage invalide.",
+        "Frecuencia de muestreo no válida."
+    ),
+    e!(
+        "音声デバイスの初期化がタイムアウトしました / {}",
+        "Audio device initialization timed out / {}",
+        "音频设备初始化超时 / {}",
+        "音訊裝置初始化逾時 / {}",
+        "Délai dépassé pour l'initialisation du périphérique audio / {}",
+        "Se agotó el tiempo de inicialización del dispositivo de audio / {}"
+    ),
+    e!(
+        "音声再生は Windows のみ対応しています。",
+        "Audio playback is supported on Windows only.",
+        "音频播放仅支持 Windows。",
+        "音訊播放僅支援 Windows。",
+        "La lecture audio n'est prise en charge que sous Windows.",
+        "La reproducción de audio solo es compatible con Windows."
+    ),
+    e!(
+        "フォルダを作成できません ({}): {}",
+        "Cannot create folder ({}): {}",
+        "无法创建文件夹（{}）：{}",
+        "無法建立資料夾（{}）：{}",
+        "Impossible de créer le dossier ({}) : {}",
+        "No se puede crear la carpeta ({}): {}"
+    ),
+    e!(
+        "フォルダを作成できません: {}",
+        "Cannot create folder: {}",
+        "无法创建文件夹：{}",
+        "無法建立資料夾：{}",
+        "Impossible de créer le dossier : {}",
+        "No se puede crear la carpeta: {}"
+    ),
+    e!(
+        "JSON 変換エラー: {}",
+        "JSON conversion error: {}",
+        "JSON 转换错误：{}",
+        "JSON 轉換錯誤：{}",
+        "Erreur de conversion JSON : {}",
+        "Error de conversión JSON: {}"
+    ),
+    e!(
+        "保存できません {}: {}",
+        "Cannot save {}: {}",
+        "无法保存 {}：{}",
+        "無法儲存 {}：{}",
+        "Impossible d'enregistrer {} : {}",
+        "No se puede guardar {}: {}"
+    ),
+    e!(
+        "duration_scale は 0.5～1.5 で指定してください。",
+        "duration_scale must be between 0.5 and 1.5.",
+        "duration_scale 须在 0.5～1.5 之间。",
+        "duration_scale 須在 0.5～1.5 之間。",
+        "duration_scale doit être compris entre 0,5 et 1,5.",
+        "duration_scale debe estar entre 0,5 y 1,5."
+    ),
+    e!(
+        "{} は 0～10 で指定してください。",
+        "{} must be between 0 and 10.",
+        "{} 须在 0～10 之间。",
+        "{} 須在 0～10 之間。",
+        "{} doit être compris entre 0 et 10.",
+        "{} debe estar entre 0 y 10."
+    ),
+    e!(
+        "{} は 0～1 で指定してください。",
+        "{} must be between 0 and 1.",
+        "{} 须在 0～1 之间。",
+        "{} 須在 0～1 之間。",
+        "{} doit être compris entre 0 et 1.",
+        "{} debe estar entre 0 y 1."
+    ),
+    e!(
+        "条件反映の開始位置は終了位置以下にしてください。",
+        "Condition start must not exceed the end.",
+        "条件生效的起始位置须不大于结束位置。",
+        "條件生效的起始位置須不大於結束位置。",
+        "Le début de la condition doit être inférieur ou égal à la fin.",
+        "El inicio de la condición debe ser menor o igual que el final."
+    ),
+    e!(
+        "sway_coeff は -1～1.5 で指定してください。",
+        "sway_coeff must be between -1 and 1.5.",
+        "sway_coeff 须在 -1～1.5 之间。",
+        "sway_coeff 須在 -1～1.5 之間。",
+        "sway_coeff doit être compris entre -1 et 1,5.",
+        "sway_coeff debe estar entre -1 y 1,5."
+    ),
+    e!(
+        "条件反映方式が不正です。",
+        "Invalid condition application mode.",
+        "条件生效方式无效。",
+        "條件生效方式無效。",
+        "Mode d'application de condition invalide.",
+        "Modo de aplicación de condiciones no válido."
+    ),
+    e!(
+        "計算回数は 1～120 で指定してください。",
+        "Steps must be between 1 and 120.",
+        "计算次数须在 1～120 之间。",
+        "計算次數須在 1～120 之間。",
+        "Le nombre d'étapes doit être compris entre 1 et 120.",
+        "El número de pasos debe estar entre 1 y 120."
+    ),
+    e!(
+        "シードは 0～{} で指定してください。",
+        "Seed must be between 0 and {}.",
+        "种子须在 0～{} 之间。",
+        "種子須在 0～{} 之間。",
+        "La graine doit être comprise entre 0 et {}.",
+        "La semilla debe estar entre 0 y {}."
+    ),
+    e!(
+        "長さ（秒）は 0.5～60 で指定してください。",
+        "Length (seconds) must be between 0.5 and 60.",
+        "时长（秒）须在 0.5～60 之间。",
+        "時長（秒）須在 0.5～60 之間。",
+        "La durée (secondes) doit être comprise entre 0,5 et 60.",
+        "La duración (segundos) debe estar entre 0,5 y 60."
+    ),
+    e!(
+        "{} は {}～{} で指定してください。",
+        "{} must be between {} and {}.",
+        "{} 须在 {}～{} 之间。",
+        "{} 須在 {}～{} 之間。",
+        "{} doit être compris entre {} et {}.",
+        "{} debe estar entre {} y {}."
+    ),
+    e!(
+        "{}は {}～{} で指定してください。",
+        "{} must be between {} and {}.",
+        "{}须在 {}～{} 之间。",
+        "{}須在 {}～{} 之間。",
+        "{} doit être compris entre {} et {}.",
+        "{} debe estar entre {} y {}."
+    ),
+    e!(
+        "再スケーリングの2項目は両方指定してください。",
+        "Specify both rescale fields.",
+        "请同时指定重新缩放的两个项目。",
+        "請同時指定重新縮放的兩個項目。",
+        "Indiquez les deux champs de remise à l'échelle.",
+        "Especifica los dos campos de reescalado."
+    ),
+    e!(
+        "読み辞書の1語が長すぎます。登録した読み方を短くしてください。",
+        "A dictionary entry is too long. Shorten its reading.",
+        "读音词典中的某个词条过长。请缩短已注册的读音。",
+        "讀音辭典中的某個詞條過長。請縮短已註冊的讀音。",
+        "Une entrée du dictionnaire est trop longue. Raccourcissez sa lecture.",
+        "Una entrada del diccionario es demasiado larga. Acorta su lectura."
+    ),
+    e!(
+        "保存先は絶対パスで指定してください。",
+        "Specify an absolute path for the save location.",
+        "请以绝对路径指定保存位置。",
+        "請以絕對路徑指定儲存位置。",
+        "Indiquez un chemin absolu pour la destination.",
+        "Especifica una ruta absoluta para la ubicación de guardado."
+    ),
+    e!(
+        "書き出す音声ファイルが見つかりません。",
+        "Audio file to export was not found.",
+        "找不到要导出的音频文件。",
+        "找不到要匯出的音訊檔案。",
+        "Fichier audio à exporter introuvable.",
+        "No se encontró el archivo de audio que se va a exportar."
+    ),
+    e!(
+        "音声を読み込めません: {}",
+        "Cannot read audio: {}",
+        "无法读取音频：{}",
+        "無法讀取音訊：{}",
+        "Impossible de lire l'audio : {}",
+        "No se puede leer el audio: {}"
+    ),
+    e!(
+        "書き出しに失敗しました: {}",
+        "Export failed: {}",
+        "导出失败：{}",
+        "匯出失敗：{}",
+        "Échec de l'export : {}",
+        "Falló la exportación: {}"
+    ),
+    e!(
+        "WAVは保存済みですがTXT保存に失敗しました。",
+        "WAV was saved, but saving the TXT failed.",
+        "WAV 已保存，但保存 TXT 失败。",
+        "WAV 已儲存，但儲存 TXT 失敗。",
+        "Le WAV est enregistré, mais l'enregistrement du TXT a échoué.",
+        "El WAV se guardó, pero falló el guardado del TXT."
+    ),
+    e!(
+        "WAVは保存済みですがTXT保存に失敗しました: {}",
+        "WAV was saved, but saving the TXT failed: {}",
+        "WAV 已保存，但保存 TXT 失败：{}",
+        "WAV 已儲存，但儲存 TXT 失敗：{}",
+        "Le WAV est enregistré, mais l'enregistrement du TXT a échoué : {}",
+        "El WAV se guardó, pero falló el guardado del TXT: {}"
+    ),
+    e!(
+        "TXTが同名で存在します。保存先を確認してください。",
+        "A TXT with the same name exists. Check the save location.",
+        "存在同名 TXT。请检查保存位置。",
+        "存在同名 TXT。請確認儲存位置。",
+        "Un TXT du même nom existe. Vérifiez la destination.",
+        "Ya existe un TXT con el mismo nombre. Revisa la ubicación de guardado."
+    ),
+    e!(
+        " ほか",
+        " and more",
+        " 等",
+        " 等",
+        " et plus",
+        " y más"
+    ),
+    e!(
+        "・",
+        ", ",
+        "、",
+        "、",
+        ", ",
+        ", "
+    ),
+    e!(
+        "このアプリで保存した入力済データを選んでください。",
+        "Select input data saved by this app.",
+        "请选择本应用保存的输入数据。",
+        "請選擇本應用程式儲存的輸入資料。",
+        "Choisissez des données d'entrée enregistrées par cette application.",
+        "Selecciona datos de entrada guardados por esta app."
+    ),
+    e!(
+        "入力済データは1～1000枚のセリフにしてください。",
+        "Input data must contain 1–1000 lines.",
+        "输入数据须包含 1～1000 句台词。",
+        "輸入資料須包含 1～1000 句臺詞。",
+        "Les données d'entrée doivent contenir 1 à 1000 répliques.",
+        "Los datos de entrada deben contener entre 1 y 1000 líneas."
+    ),
+    e!(
+        "保存された生成設定を読み込めません。",
+        "Cannot load the saved generation settings.",
+        "无法读取已保存的生成设置。",
+        "無法讀取已儲存的生成設定。",
+        "Impossible de charger les paramètres de génération enregistrés.",
+        "No se pueden cargar los ajustes de generación guardados."
+    ),
+    e!(
+        "保存された設定の形式が不正です。",
+        "The saved settings format is invalid.",
+        "已保存的设置格式无效。",
+        "已儲存的設定格式無效。",
+        "Le format des paramètres enregistrés est invalide.",
+        "El formato de los ajustes guardados no es válido."
+    ),
+    e!(
+        "セリフの形式または文章の長さが不正です。",
+        "The line format or text length is invalid.",
+        "台词格式或文本长度无效。",
+        "臺詞格式或文字長度無效。",
+        "Le format de la réplique ou la longueur du texte est invalide.",
+        "El formato de la línea o la longitud del texto no es válido."
+    ),
+    e!(
+        "話者の指定が不正です。",
+        "Invalid voice selection.",
+        "声音指定无效。",
+        "聲音指定無效。",
+        "Sélection de voix invalide.",
+        "Selección de voz no válida."
+    ),
+    e!(
+        "話し方（Style Caption）の形式が不正です。",
+        "The Style Caption format is invalid.",
+        "语气说明（Style Caption）格式无效。",
+        "語氣說明（Style Caption）格式無效。",
+        "Le format du Style Caption est invalide.",
+        "El formato de Style Caption no es válido."
+    ),
+    e!(
+        "話速または無音時間が不正です。",
+        "Invalid speed or silence duration.",
+        "语速或静音时间无效。",
+        "語速或靜音時間無效。",
+        "Vitesse ou durée de silence invalide.",
+        "Velocidad o tiempo de silencio no válido."
+    ),
+    e!(
+        "音声効果の形式が不正です。",
+        "The voice effects format is invalid.",
+        "语音效果格式无效。",
+        "語音效果格式無效。",
+        "Le format des effets vocaux est invalide.",
+        "El formato de los efectos de voz no es válido."
+    ),
+    e!(
+        "音声効果の設定が不正です: {}",
+        "Invalid voice effect settings: {}",
+        "语音效果设置无效：{}",
+        "語音效果設定無效：{}",
+        "Paramètres d'effets vocaux invalides : {}",
+        "Ajustes de efectos de voz no válidos: {}"
+    ),
+    e!(
+        "未登録の声",
+        "Unregistered voice",
+        "未注册的声音",
+        "未註冊的聲音",
+        "Voix non enregistrée",
+        "Voz no registrada"
+    ),
+    e!(
+        "セリフ {} に、現在の入力内容に対応する音声がありません。未生成・失敗・変更分を生成してから操作してください。",
+        "Line {} has no audio matching the current input. Generate missing, failed or changed lines first.",
+        "第 {} 句没有与当前输入对应的音频。请先生成未生成・失败・已变更的部分。",
+        "第 {} 句沒有與目前輸入對應的音訊。請先生成未生成・失敗・已變更的部分。",
+        "La réplique {} n'a pas d'audio correspondant à la saisie actuelle. Générez les répliques manquantes, en échec ou modifiées.",
+        "La línea {} no tiene audio que corresponda a la entrada actual. Genera las líneas faltantes, fallidas o modificadas."
+    ),
+    e!(
+        "再生・保存するセリフがありません。文章を入力して音声を作成してください。",
+        "No lines to play or save. Enter text and generate audio first.",
+        "没有可播放或保存的台词。请输入文本并生成音频。",
+        "沒有可播放或儲存的臺詞。請輸入文字並生成音訊。",
+        "Aucune réplique à lire ou enregistrer. Saisissez du texte et générez l'audio.",
+        "No hay líneas para reproducir o guardar. Introduce texto y genera audio."
+    ),
+    e!(
+        "まとめる音声がありません。",
+        "No audio to combine.",
+        "没有可合并的音频。",
+        "沒有可合併的音訊。",
+        "Aucun audio à combiner.",
+        "No hay audio para combinar."
+    ),
+    e!(
+        "結合音声が大きすぎます。セリフを分けて保存してください。",
+        "Combined audio is too large. Save lines separately.",
+        "合并音频过大。请分开保存台词。",
+        "合併音訊過大。請分開儲存臺詞。",
+        "L'audio combiné est trop long. Enregistrez les répliques séparément.",
+        "El audio combinado es demasiado grande. Guarda las líneas por separado."
+    ),
+    e!(
+        "まとめ音声を保存できません: {}",
+        "Cannot save combined audio: {}",
+        "无法保存合并音频：{}",
+        "無法儲存合併音訊：{}",
+        "Impossible d'enregistrer l'audio combiné : {}",
+        "No se puede guardar el audio combinado: {}"
+    ),
+    e!(
+        "ZIP を作成できません: {}",
+        "Cannot create ZIP: {}",
+        "无法创建 ZIP：{}",
+        "無法建立 ZIP：{}",
+        "Impossible de créer le ZIP : {}",
+        "No se puede crear el ZIP: {}"
+    ),
+    e!(
+        "ZIP に追加できません: {}",
+        "Cannot add to ZIP: {}",
+        "无法添加到 ZIP：{}",
+        "無法加入 ZIP：{}",
+        "Impossible d'ajouter au ZIP : {}",
+        "No se puede añadir al ZIP: {}"
+    ),
+    e!(
+        "ZIP に書き込めません: {}",
+        "Cannot write to ZIP: {}",
+        "无法写入 ZIP：{}",
+        "無法寫入 ZIP：{}",
+        "Impossible d'écrire dans le ZIP : {}",
+        "No se puede escribir en el ZIP: {}"
+    ),
+    e!(
+        "ZIP を保存できません: {}",
+        "Cannot save ZIP: {}",
+        "无法保存 ZIP：{}",
+        "無法儲存 ZIP：{}",
+        "Impossible d'enregistrer le ZIP : {}",
+        "No se puede guardar el ZIP: {}"
+    ),
+    e!(
+        "speech ディレクトリが見つかりません: {} ({})",
+        "Speech directory not found: {} ({})",
+        "找不到 speech 目录：{}（{}）",
+        "找不到 speech 目錄：{}（{}）",
+        "Dossier speech introuvable : {} ({})",
+        "No se encontró el directorio speech: {} ({})"
+    ),
+    e!(
+        "speech.dll が見つかりません: {}",
+        "speech.dll not found: {}",
+        "找不到 speech.dll：{}",
+        "找不到 speech.dll：{}",
+        "speech.dll introuvable : {}",
+        "No se encontró speech.dll: {}"
+    ),
+    e!(
+        "speech.dll を読み込めません: {}",
+        "Cannot load speech.dll: {}",
+        "无法加载 speech.dll：{}",
+        "無法載入 speech.dll：{}",
+        "Impossible de charger speech.dll : {}",
+        "No se puede cargar speech.dll: {}"
+    ),
+    e!(
+        "speech.dll のシンボル {} が見つかりません: {}",
+        "Symbol {} not found in speech.dll: {}",
+        "speech.dll 中找不到符号 {}：{}",
+        "speech.dll 中找不到符號 {}：{}",
+        "Symbole {} introuvable dans speech.dll : {}",
+        "No se encontró el símbolo {} en speech.dll: {}"
+    ),
+    e!(
+        "音声生成を中止しました。",
+        "Audio generation cancelled.",
+        "已中止音频生成。",
+        "已中止音訊生成。",
+        "Génération audio annulée.",
+        "Generación de audio cancelada."
+    ),
+    e!(
+        "speech.cpp エラー (code={})",
+        "speech.cpp error (code={})",
+        "speech.cpp 错误（code={}）",
+        "speech.cpp 錯誤（code={}）",
+        "Erreur speech.cpp (code={})",
+        "Error de speech.cpp (code={})"
+    ),
+    e!(
+        "model_load が空のハンドルを返しました",
+        "model_load returned a null handle",
+        "model_load 返回了空句柄",
+        "model_load 回傳了空控制代碼",
+        "model_load a renvoyé un handle nul",
+        "model_load devolvió un identificador nulo"
+    ),
+    e!(
+        "音声が生成上限で途切れました。文章を分割してください。",
+        "Audio was cut off at the generation limit. Split the text.",
+        "音频因达到生成长度上限而被截断。请分割文本。",
+        "音訊因達到生成長度上限而被截斷。請分割文字。",
+        "L'audio a été coupé à la limite de génération. Divisez le texte.",
+        "El audio se cortó al alcanzar el límite de generación. Divide el texto."
+    ),
+    e!(
+        "HTTP API はローカル接続専用です（host は 127.0.0.1 / localhost / ::1 のみ）。",
+        "The HTTP API is for local connections only (host must be 127.0.0.1 / localhost / ::1).",
+        "HTTP API 仅限本地连接（host 仅限 127.0.0.1 / localhost / ::1）。",
+        "HTTP API 僅限本機連線（host 僅限 127.0.0.1 / localhost / ::1）。",
+        "L'API HTTP est réservée aux connexions locales (hôte : 127.0.0.1 / localhost / ::1 uniquement).",
+        "La API HTTP es solo para conexiones locales (host: solo 127.0.0.1 / localhost / ::1)."
+    ),
+    e!(
+        "ポート番号を 1～65535 で指定してください。",
+        "Specify a port number from 1 to 65535.",
+        "请指定 1～65535 的端口号。",
+        "請指定 1～65535 的連接埠號。",
+        "Indiquez un numéro de port entre 1 et 65535.",
+        "Especifica un número de puerto entre 1 y 65535."
+    ),
+    e!(
+        "HTTP サーバーを開始できません ({}): {}",
+        "Cannot start HTTP server ({}): {}",
+        "无法启动 HTTP 服务器（{}）：{}",
+        "無法啟動 HTTP 伺服器（{}）：{}",
+        "Impossible de démarrer le serveur HTTP ({}) : {}",
+        "No se puede iniciar el servidor HTTP ({}): {}"
+    ),
+];

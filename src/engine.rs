@@ -11,6 +11,8 @@ use std::time::UNIX_EPOCH;
 use sha2::{Digest, Sha256};
 
 use crate::audio;
+use crate::i18n::t;
+use crate::trf;
 use crate::models::{self, ModelSpec};
 use crate::speech::{Device, OptValue, SpeechLib};
 use crate::store::{
@@ -78,16 +80,16 @@ pub fn device_label(name: &str, devices: &[Device]) -> String {
     match found {
         Some(d) => {
             let suffix = match d.kind.as_str() {
-                "gpu" => "・外付けGPU",
-                "igpu" => "・内蔵GPU",
+                "gpu" => t("・外付けGPU"),
+                "igpu" => t("・内蔵GPU"),
                 _ => "",
             };
             if d.kind == "cpu" {
-                format!("CPU（{}）", d.description.trim())
+                trf!("CPU（{}）", d.description.trim())
             } else if d.description.trim().is_empty() {
                 d.name.clone()
             } else {
-                format!("{}（{}{}）", d.name, d.description.trim(), suffix)
+                trf!("{}（{}{}）", d.name, d.description.trim(), suffix)
             }
         }
         None => name.to_string(),
@@ -126,7 +128,7 @@ impl Engine {
     pub fn active_summary(&self) -> String {
         match &self.model {
             Some(m) => format!("{} @ {}", m.id, m.actual_device),
-            None => "モデル未読み込み".to_string(),
+            None => t("モデル未読み込み").to_string(),
         }
     }
 
@@ -159,7 +161,7 @@ impl Engine {
                     None
                 };
                 let _ = sender.send(JobMsg::Progress {
-                    label: format!("モデルをダウンロード中：{}", spec.name),
+                    label: trf!("モデルをダウンロード中：{}", crate::i18n::t(spec.name)),
                     fraction,
                 });
             }
@@ -167,14 +169,14 @@ impl Engine {
         let path = models::ensure_model(root, spec, Some(&mut dl_cb), cancel)?;
         if let Some(sender) = tx {
             let _ = sender.send(JobMsg::Progress {
-                label: format!("{label}モデルをメモリに読み込み中：{}", spec.name),
+                label: trf!("{}モデルをメモリに読み込み中：{}", label, t(spec.name)),
                 fraction: Some((offset + span * 0.55).min(1.0)),
             });
         }
         let handle = self
             .lib
             .load_model(&path, &target, false)
-            .map_err(|e| format!("モデルを読み込めません: {e}"))?;
+            .map_err(|e| trf!("モデルを読み込めません: {}", e))?;
         let actual = match self.lib.model_info(handle) {
             Ok(info) => info.device(),
             Err(_) => target.clone(),
@@ -202,22 +204,22 @@ impl Engine {
         cancel: Arc<AtomicBool>,
     ) -> Result<SynthAudio, String> {
         let spec = models::find_model(&job.model_id)
-            .ok_or_else(|| "対応していないモデルです。Irodori v5 のモデルを選んでください。".to_string())?;
+            .ok_or_else(|| t("対応していないモデルです。Irodori v5 のモデルを選んでください。").to_string())?;
         self.ensure_loaded(root, spec, &job.device, tx, label, offset, span, &cancel)?;
 
         let handle = self
             .model
             .as_ref()
             .map(|m| m.handle)
-            .ok_or_else(|| "モデルが読み込まれていません。".to_string())?;
+            .ok_or_else(|| t("モデルが読み込まれていません。").to_string())?;
 
         // Voice registration for the reference audio.
         let mut voice_name = "none".to_string();
         if let Some(ref_wav) = &job.reference_wav {
             if !ref_wav.is_file() {
-                return Err("お手本音声ファイルが見つかりません。話者を登録し直してください。".to_string());
+                return Err(t("お手本音声ファイルが見つかりません。話者を登録し直してください。").to_string());
             }
-            let meta = std::fs::metadata(ref_wav).map_err(|e| format!("お手本音声を読めません: {e}"))?;
+            let meta = std::fs::metadata(ref_wav).map_err(|e| trf!("お手本音声を読めません: {}", e))?;
             let mtime = meta
                 .modified()
                 .ok()
@@ -236,7 +238,7 @@ impl Engine {
             if !already {
                 self.lib
                     .add_voice(handle, &name, ref_wav)
-                    .map_err(|e| format!("お手本音声を登録できません: {e}"))?;
+                    .map_err(|e| trf!("お手本音声を登録できません: {}", e))?;
                 if let Some(m) = self.model.as_mut() {
                     m.added_voices.insert(name.clone());
                 }
@@ -251,10 +253,11 @@ impl Engine {
         if let Ok(info) = self.lib.model_info(handle) {
             let (count, limit) = info
                 .text_tokens(&full_text)
-                .map_err(|e| format!("トークン数を数えられません: {e}"))?;
+                .map_err(|e| trf!("トークン数を数えられません: {}", e))?;
             if limit > 0 && count > limit {
-                return Err(format!(
-                    "文章がモデルの処理上限（{limit}トークン）を超えています。カードを短く分割してください。"
+                return Err(trf!(
+                    "文章がモデルの処理上限（{}トークン）を超えています。カードを短く分割してください。",
+                    limit
                 ));
             }
         }
@@ -264,7 +267,7 @@ impl Engine {
         let continuation: Option<(Vec<f32>, u32)> = match &job.continuation_wav {
             Some(path) if !path.as_os_str().is_empty() => {
                 if !path.is_file() {
-                    return Err("前のセリフの音声ファイルが見つかりません。前のセリフを再生成してください。".to_string());
+                    return Err(t("前のセリフの音声ファイルが見つかりません。前のセリフを再生成してください。").to_string());
                 }
                 Some(load_continuation_audio(root, path)?)
             }
@@ -273,7 +276,7 @@ impl Engine {
 
         if let Some(sender) = tx {
             let _ = sender.send(JobMsg::Progress {
-                label: format!("{label}音声を作成中…"),
+                label: trf!("{}音声を作成中…", label),
                 fraction: Some((offset + span * 0.6).min(1.0)),
             });
         }
@@ -285,7 +288,7 @@ impl Engine {
                 if let Some(sender) = &progress_tx {
                     let frac = offset + span * (0.6 + 0.4 * done.clamp(0.0, 1.0) as f32);
                     let _ = sender.send(JobMsg::Progress {
-                        label: format!("{progress_label}音声を作成中…"),
+                        label: trf!("{}音声を作成中…", progress_label),
                         fraction: Some(frac.min(1.0)),
                     });
                 }
@@ -298,9 +301,9 @@ impl Engine {
         let output = self
             .lib
             .synthesize(handle, &job.text, &options, cont_ref, Some(cancel), on_progress)
-            .map_err(|e| format!("音声生成に失敗しました: {e}"))?;
+            .map_err(|e| trf!("音声生成に失敗しました: {}", e))?;
         if output.audio.is_empty() {
-            return Err("生成された音声が空でした。文章や設定を見直してください。".to_string());
+            return Err(t("生成された音声が空でした。文章や設定を見直してください。").to_string());
         }
         Ok(SynthAudio {
             audio: output.audio,
@@ -410,7 +413,7 @@ fn load_continuation_audio(root: &Path, path: &Path) -> Result<(Vec<f32>, u32), 
     let _ = std::fs::remove_file(&tmp);
     let (samples, sr) = result?;
     if samples.is_empty() {
-        return Err("前のセリフの音声が空です。".to_string());
+        return Err(t("前のセリフの音声が空です。").to_string());
     }
     Ok((samples, sr))
 }
@@ -461,9 +464,9 @@ pub fn spawn_generate(
                 break;
             }
             let label = if total > 1 {
-                format!("セリフ {}（{}/{}）：", req.ordinal, i + 1, total)
+                trf!("セリフ {}（{}/{}）：", req.ordinal, i + 1, total)
             } else {
-                format!("セリフ {}：", req.ordinal)
+                trf!("セリフ {}：", req.ordinal)
             };
             let offset = i as f32 / total as f32;
             let span = 1.0 / total as f32;
@@ -482,7 +485,7 @@ pub fn spawn_generate(
                 let valid = cont_wav.as_ref().map(|p| p.is_file()).unwrap_or(false)
                     && orig_text.as_deref().map(|t| !t.trim().is_empty()).unwrap_or(false);
                 if !valid {
-                    let error = "続き生成には、先に前のセリフを生成してください。".to_string();
+                    let error = t("続き生成には、先に前のセリフを生成してください。").to_string();
                     let _ = tx.send(JobMsg::CardError {
                         card_id: req.card_id.clone(),
                         error: error.clone(),
@@ -513,7 +516,7 @@ pub fn spawn_generate(
             let result = {
                 match engine.lock() {
                     Ok(mut eng) => eng.synthesize(&root, &job, Some(&tx), &label, offset, span, cancel.clone()),
-                    Err(e) => Err(format!("エンジンのロックに失敗しました: {e}")),
+                    Err(e) => Err(trf!("エンジンのロックに失敗しました: {}", e)),
                 }
             };
 
@@ -655,7 +658,7 @@ pub fn spawn_generate(
                     ));
                     if let Some(sender) = Some(&tx) {
                         let _ = sender.send(JobMsg::Progress {
-                            label: format!("{label}完了"),
+                            label: trf!("{}完了", label),
                             fraction: Some((offset + span).min(1.0)),
                         });
                     }
@@ -674,11 +677,11 @@ pub fn spawn_generate(
         }
 
         let message = if failed == 0 {
-            "生成が完了しました。".to_string()
+            t("生成が完了しました。").to_string()
         } else if failed == requests.len() {
-            "生成に失敗しました。".to_string()
+            t("生成に失敗しました。").to_string()
         } else {
-            format!("生成が完了しました（{failed} 件失敗）。")
+            trf!("生成が完了しました（{} 件失敗）。", failed)
         };
         let error = if failed == 0 { None } else { first_error };
         let _ = tx.send(JobMsg::JobDone { message, error });
@@ -704,7 +707,7 @@ pub fn spawn_design(
             None => {
                 let _ = tx.send(JobMsg::JobDone {
                     message: String::new(),
-                    error: Some("使用するモデルを選んでください。".to_string()),
+                    error: Some(t("使用するモデルを選んでください。").to_string()),
                 });
                 return;
             }
@@ -713,7 +716,7 @@ pub fn spawn_design(
             let _ = tx.send(JobMsg::JobDone {
                 message: String::new(),
                 error: Some(
-                    "公式高速版（v5-MF）は「言葉から声を作る」に対応していません。標準 v5 または高速 PDD モデルを選んでください。"
+                    t("公式高速版（v5-MF）は「言葉から声を作る」に対応していません。標準 v5 または高速 PDD モデルを選んでください。")
                         .to_string(),
                 ),
             });
@@ -730,9 +733,9 @@ pub fn spawn_design(
             let offset = i as f32 / candidates as f32;
             let span = 1.0 / candidates as f32;
             let label = if candidates > 1 {
-                format!("声の候補（{}/{}）：", i + 1, candidates)
+                trf!("声の候補（{}/{}）：", i + 1, candidates)
             } else {
-                "声の候補：".to_string()
+                t("声の候補：").to_string()
             };
             let seed = generation.seed.map(|s| s + (i as i64) * 100_000);
             let job = SynthJob {
@@ -759,7 +762,7 @@ pub fn spawn_design(
                     span,
                     cancel.clone(),
                 ),
-                Err(e) => Err(format!("エンジンのロックに失敗しました: {e}")),
+                Err(e) => Err(trf!("エンジンのロックに失敗しました: {}", e)),
             };
             match result {
                 Ok(out) => {
@@ -780,7 +783,7 @@ pub fn spawn_design(
         }
         let _ = tx.send(JobMsg::JobDone {
             message: if last_error.is_none() {
-                "声の候補を生成しました。".to_string()
+                t("声の候補を生成しました。").to_string()
             } else {
                 String::new()
             },
@@ -800,11 +803,11 @@ pub fn spawn_download(
             let _ = tx.send(JobMsg::ModelDone {
                 model_id,
                 ok: false,
-                error: Some("対象のモデルが見つかりません。".to_string()),
+                error: Some(t("対象のモデルが見つかりません。").to_string()),
             });
             let _ = tx.send(JobMsg::JobDone {
                 message: String::new(),
-                error: Some("対象のモデルが見つかりません。".to_string()),
+                error: Some(t("対象のモデルが見つかりません。").to_string()),
             });
             return;
         };
@@ -824,7 +827,7 @@ pub fn spawn_download(
                     error: None,
                 });
                 let _ = tx.send(JobMsg::JobDone {
-                    message: format!("「{}」をダウンロードしました。", spec.name),
+                    message: trf!("「{}」をダウンロードしました。", t(spec.name)),
                     error: None,
                 });
             }
@@ -855,11 +858,11 @@ pub fn register_voice_from_audio(
 ) -> Result<Voice, String> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 80 {
-        return Err("話者名を1～80文字で入力してください。".to_string());
+        return Err(t("話者名を1～80文字で入力してください。").to_string());
     }
-    let spec = models::find_model(model_id).ok_or_else(|| "使用するモデルを選んでください。".to_string())?;
+    let spec = models::find_model(model_id).ok_or_else(|| t("使用するモデルを選んでください。").to_string())?;
     if !audio_source.is_file() {
-        return Err("参照音声ファイルが見つかりません。".to_string());
+        return Err(t("参照音声ファイルが見つかりません。").to_string());
     }
     let vid = store::uid();
     let target = root.join("voices").join(&vid).join(format!("{}.wav", &store::uid()[..12]));
@@ -867,7 +870,7 @@ pub fn register_voice_from_audio(
     let duration = audio::wav_duration_seconds(&target)?;
     if !(1.0..=120.0).contains(&duration) {
         let _ = std::fs::remove_file(&target);
-        return Err("参照音声は 1～120 秒にしてください。".to_string());
+        return Err(t("参照音声は 1～120 秒にしてください。").to_string());
     }
     let rel = target
         .strip_prefix(root)

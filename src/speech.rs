@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 
 use libloading::Library;
 
+use crate::i18n::t;
+use crate::trf;
+
 pub const SPEECH_OK: c_int = 0;
 pub const SPEECH_CANCELLED: c_int = 1;
 
@@ -218,19 +221,19 @@ impl SpeechLib {
     pub fn load(speech_dir: &Path) -> Result<Self, String> {
         let speech_dir = speech_dir
             .canonicalize()
-            .map_err(|e| format!("speech ディレクトリが見つかりません: {} ({e})", speech_dir.display()))?;
+            .map_err(|e| trf!("speech ディレクトリが見つかりません: {} ({})", speech_dir.display(), e))?;
         let dll_path: PathBuf = speech_dir.join("speech.dll");
         if !dll_path.is_file() {
-            return Err(format!("speech.dll が見つかりません: {}", dll_path.display()));
+            return Err(trf!("speech.dll が見つかりません: {}", dll_path.display()));
         }
         set_dll_directory(&speech_dir);
         let library = unsafe { Library::new(&dll_path) }
-            .map_err(|e| format!("speech.dll を読み込めません: {e}"))?;
+            .map_err(|e| trf!("speech.dll を読み込めません: {}", e))?;
 
         macro_rules! sym {
             ($lib:expr, $name:literal, $ty:ty) => {{
                 let sym: libloading::Symbol<$ty> = unsafe { $lib.get(concat!($name, "\0").as_bytes()) }
-                    .map_err(|e| format!("speech.dll のシンボル {} が見つかりません: {e}", $name))?;
+                    .map_err(|e| trf!("speech.dll のシンボル {} が見つかりません: {}", $name, e))?;
                 *sym
             }};
         }
@@ -327,14 +330,14 @@ impl SpeechLib {
         if status == SPEECH_CANCELLED {
             return SpeechError {
                 status: status as i32,
-                message: "音声生成を中止しました。".to_string(),
+                message: t("音声生成を中止しました。").to_string(),
                 option: None,
                 cancelled: true,
             };
         }
         let (msg, option) = self.last_error_strings();
         let msg = if msg.is_empty() {
-            format!("speech.cpp エラー (code={status})")
+            trf!("speech.cpp エラー (code={})", status)
         } else {
             msg
         };
@@ -448,7 +451,7 @@ impl SpeechLib {
             if model.is_null() {
                 return Err(SpeechError {
                     status: -1,
-                    message: "model_load が空のハンドルを返しました".to_string(),
+                    message: t("model_load が空のハンドルを返しました").to_string(),
                     option: None,
                     cancelled: false,
                 });
@@ -595,7 +598,7 @@ impl SpeechLib {
             if stop_reason == 1 || stop_reason == 2 {
                 return Err(SpeechError {
                     status: -1,
-                    message: "音声が生成上限で途切れました。文章を分割してください。".to_string(),
+                    message: t("音声が生成上限で途切れました。文章を分割してください。").to_string(),
                     option: None,
                     cancelled: false,
                 });
