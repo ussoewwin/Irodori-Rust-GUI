@@ -252,7 +252,7 @@ fn parse_request(root: &Path, body: &Value) -> Result<ParsedRequest, String> {
     };
     let model_explicit = model_raw.is_some();
 
-    let mut voice_caption =
+    let voice_caption =
         as_string(field(body, extra, "voice_caption"), "voice_caption")?.unwrap_or_default();
     let mut style_caption = as_string(field(body, extra, "style_caption"), "style_caption")?
         .or(as_string(field(body, extra, "instructions"), "instructions")?)

@@ -23,14 +23,14 @@ A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engi
   - DeNA PDD-2 (2 steps, Q8_0) — same as PDD-4, fastest
 - Features
   - **UI**: 6 languages (Japanese / English / Simplified Chinese / Traditional Chinese / French / Spanish) switchable in Settings with immediate effect and saved to `config/settings.json`; UI scale 100 / 110 / 125 / 150% (applied immediately); bundled Zen Maru Gothic font plus Windows CJK fonts for Chinese
-  - **Audio creation**: multi-line script cards, speaker selection, style captions, continuation from the previous line, speed (FFmpeg atempo), trailing silence, generation settings (CFG, steps, seed, seconds, duration_scale, etc.), automatic long-text splitting, auto-save, auto-export
+  - **Audio creation**: multi-line script cards, speaker selection, style captions, continuation from the previous line, speed (FFmpeg atempo), trailing silence, generation settings (CFG, steps, seed, seconds, duration_scale, etc.), automatic long-text splitting, auto-save, auto-export (scrollable from the voice-effects panel downward)
   - **Voice registration & management**: clone from local audio (1–120 s), voice design from captions (generate candidates → pick one to register), edit name/model/style/**avatar image**, replace reference audio, delete
   - **Models**: list/status/download/delete for the 5 models (Range resume, progress, SHA-256 verification)
   - **Reading dictionary**: add/update/delete entries in `config/reading_dictionary.json` (tag markup `[...]` / `<soft>` is preserved; spoken text inside a scoped tag `<soft>…</soft>` is still replaced)
   - **Undo / Redo**: up to 100 input snapshots (cards, generation settings, dictionary ON/OFF); each card's rendered result/status is restored by card ID. Toolbar buttons and `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`)
   - **Input data save / load**: portable `irodori-input` v1 JSON containing only inputs (never generated results or audio paths). Unknown voices are kept as missing voices so you can pick a new speaker
   - **Bundles**: concatenated WAV of rendered lines, or a ZIP with one WAV per line (plus sidecar TXT when enabled). Saving is refused when any line is ungenerated or its inputs changed since generation
-  - **A.I.VOICE-style voice effects**: per-card sliders for volume (0–2×), pitch (0.5–2×, FFmpeg rubberband, formant preserved), intonation (0–2×), short / long pauses (0–500 / 80–2000 ms) and joy / anger / sadness (0–1). Emotions and intonation also steer Style Caption instructions; undo/redo, input documents, signatures and CLI `synth` support them
+  - **A.I.VOICE-style voice effects**: per-card vertical sliders side by side (label above, slider, value box below) for volume (0–2×), pitch (0.5–2×, FFmpeg rubberband, formant preserved), intonation (0–2×), short / long pauses (0–500 / 80–2000 ms) and joy / anger / sadness (0–1). Emotions and intonation also steer Style Caption instructions; undo/redo, input documents, signatures and CLI `synth` support them. A rabbit logo sits at the bottom of the left navigation panel
   - **Audio preview playback**: play/stop rendered results, voice reference audio and design candidates via Windows WASAPI (16-bit stereo, MCI fallback)
   - **Local HTTP API / streaming**: start/stop from the GUI (Settings) or run `irodori-rust serve` (see below)
   - **MCP server (agent control)**: built-in stdio Model Context Protocol server (`irodori-rust.exe --mcp`) exposing 25 tools for models, voices (clone/design/update/delete), scripts, synthesis, bundles, dictionary and settings
@@ -208,6 +208,7 @@ Use the absolute path to `irodori-rust.exe` (or `irodori-rust.exe` when it is on
 
 Notes:
 
+- MCP error messages and generated default names use English / fixed internal codes; stored card statuses stay canonical (e.g. `完了` / `失敗`) and `update_settings` `language` changes the GUI language for the next GUI launch.
 - Paths may be relative to the workspace root or absolute. `synthesize` writes a 24-bit mono WAV and applies voice effects, speed (FFmpeg `atempo`), trailing silence, optional dictionary replacement and continuation in the same order as the GUI. A missing model is downloaded automatically.
 - `synthesize_script` renders cards sequentially like the GUI (dictionary, per-card voice/style/effects, continuation, auto-export with the configured filename pattern) and writes results/statuses back to the script JSON unless `save_results` is `false`.
 - `design_voice` saves candidate WAVs under `outputs/internal/<run_id>/`; register a chosen candidate with `register_voice`.

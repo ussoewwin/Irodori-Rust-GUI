@@ -83,8 +83,6 @@ pub struct McpServer {
 
 impl McpServer {
     pub fn new(root: PathBuf) -> Self {
-        let settings = Settings::load(&root);
-        crate::i18n::set_lang(crate::i18n::lang_index(&settings.language));
         Self {
             root,
             engine: None,
@@ -966,6 +964,19 @@ fn validate_script_id(script_id: &str) -> Result<String, String> {
     }
 }
 
+fn merge_generation(existing: &Generation, patch: &Value) -> Result<Generation, String> {
+    let mut v = serde_json::to_value(existing)
+        .map_err(|e| format!("Generation serialization error: {e}"))?;
+    let obj = patch
+        .as_object()
+        .ok_or_else(|| "generation must be an object.".to_string())?;
+    let base = v.as_object_mut().expect("Generation serializes to an object");
+    for (key, val) in obj {
+        base.insert(key.clone(), val.clone());
+    }
+    parse_generation_value(Some(&v))
+}
+
 fn parse_generation_value(base: Option<&Value>) -> Result<Generation, String> {
     let mut g = match base {
         Some(v) if !v.is_null() => {
@@ -1780,7 +1791,7 @@ impl McpServer {
             project.dictionary_enabled = b;
         }
         if let Some(gv) = args.get("generation").filter(|v| !v.is_null()) {
-            project.generation = parse_generation_value(Some(gv))?;
+            project.generation = merge_generation(&project.generation, gv)?;
         }
         if let Some(cards_value) = args.get("cards") {
             project.cards = parse_cards(cards_value, &voices)?;
@@ -1819,7 +1830,7 @@ impl McpServer {
             touched = true;
         }
         if let Some(gv) = args.get("generation").filter(|v| !v.is_null()) {
-            project.generation = parse_generation_value(Some(gv))?;
+            project.generation = merge_generation(&project.generation, gv)?;
             touched = true;
         }
         if let Some(cards_value) = args.get("cards") {
@@ -2245,6 +2256,27 @@ impl McpServer {
         }
 
         if save_results {
+            // Regenerating a card changes the context of continuation lines after it; keep
+            // unregenerated continuation results from looking current for bundle exports.
+            let invalidated: Vec<usize> = project
+                .cards
+                .iter()
+                .enumerate()
+                .filter(|(i, c)| {
+                    c.continuation
+                        && c.result.is_some()
+                        && !selected_set.contains(i)
+                        && indices.iter().any(|&g| g < *i)
+                })
+                .map(|(i, _)| i)
+                .collect();
+            for i in invalidated {
+                let mut c = project.cards[i].clone();
+                c.result = None;
+                c.status = "未生成".to_string();
+                c.error.clear();
+                project.cards[i] = c;
+            }
             project.revision = project.revision.wrapping_add(1);
             store::save_project(&root, &project)?;
         }
@@ -2442,7 +2474,6 @@ impl McpServer {
             return Err("output_dir must be an absolute path when custom_output is enabled.".to_string());
         }
         s.save(&root)?;
-        crate::i18n::set_lang(crate::i18n::lang_index(&s.language));
         Ok(serde_json::to_value(&s).unwrap_or(Value::Null))
     }
 
@@ -2629,17 +2660,15 @@ mod tests {
         let settings = call_tool_ok(
             &mut server,
             "update_settings",
-            json!({"theme": "dark", "auto_export": false, "ui_scale": 1.5, "language": "English"}),
+            json!({"theme": "dark", "auto_export": false, "ui_scale": 1.5}),
         );
         assert_eq!(settings["theme"], json!("dark"));
         assert_eq!(settings["auto_export"], json!(false));
-        assert_eq!(settings["language"], json!("English"));
         let stored = Settings::load(&root);
         assert_eq!(stored.theme, "dark");
         assert!(!stored.auto_export);
         let got_settings = call_tool_ok(&mut server, "get_settings", json!({}));
         assert_eq!(got_settings["theme"], json!("dark"));
-        let _ = call_tool_ok(&mut server, "update_settings", json!({"language": "Japanese"}));
         let (err, text) = call_tool_raw(
             &mut server,
             "update_settings",
@@ -2652,7 +2681,20 @@ mod tests {
         assert_eq!(deleted["deleted_script_id"], json!(script_id));
         let (err, _) = call_tool_raw(&mut server, "get_script", json!({"script_id": script_id}));
         assert!(err);
-        crate::i18n::set_lang(0);
+        // Partial generation update merges into existing settings instead of resetting them.
+        let created2 = call_tool_ok(
+            &mut server,
+            "create_script",
+            json!({"name": "Merge test", "generation": {"steps": 8, "seed": 99}}),
+        );
+        let id2 = created2["script_id"].as_str().unwrap().to_string();
+        let upd2 = call_tool_ok(
+            &mut server,
+            "update_script",
+            json!({"script_id": id2, "generation": {"steps": 12}}),
+        );
+        assert_eq!(upd2["script"]["generation"]["steps"], json!(12));
+        assert_eq!(upd2["script"]["generation"]["seed"], json!(99));
         let _ = fs::remove_dir_all(root);
     }
 

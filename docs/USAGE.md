@@ -78,7 +78,7 @@ Models are not downloaded initially. On first launch the app creates default set
 ```
 
 - **Top bar**: device selector (`Auto (GPU first)` / `GPU` / `CPU` / detected device names). While busy it shows a spinner, progress bar, and a **Stop** button. Errors are shown in red; completion messages in gray.
-- **Left menu**: switches tabs, opens the export folder in Explorer, and shows voice/model counts.
+- **Left menu**: switches tabs, opens the export folder in Explorer, and shows voice/model counts. A rounded rabbit logo is shown at the bottom of the left menu when there is enough room.
 - **Language**: the UI language selector is at the top of Settings (6 languages). Switching applies immediately and is saved to `config/settings.json`.
 - **Device changes** are saved and take effect the next time a model is loaded (next generation or voice design). To switch immediately, press **Unload model from memory** in Settings.
 
@@ -264,7 +264,7 @@ Expand **Generation settings** in the Editor. Values are stored in the script JS
 
 ### 6.7 Voice Effects (Volume, Pitch, Intonation, Pauses, Emotions)
 
-An A.I.VOICE Editor-style parameter panel is available per card at the top of the Editor as **Voice effects (volume, pitch, intonation, pauses, emotions)** (a collapsible section, open by default). **Reset to defaults** restores all values.
+An A.I.VOICE Editor-style parameter panel is available per card at the top of the Editor's scrollable area as **Voice effects (volume, pitch, intonation, pauses, emotion)** (a collapsible section, open by default; scrolling moves it together with the rest of the card settings). Controls are laid out as **vertical sliders side by side** — label above, vertical slider in the middle, numeric value box below — grouped into volume/pitch/intonation, short/long pauses and joy/anger/sadness. **Reset to defaults** (button below the sliders) restores all values.
 
 | Control | Default | Range | Implementation |
 |---|---:|---|---|
@@ -639,7 +639,8 @@ irodori-rust play <wav>            Preview via WASAPI/MCI (waits up to 10 s, the
 
 - Results are JSON text in `result.content[0].text`; tool errors return `isError: true` with a message.
 - Arguments are validated against the JSON Schema from `tools/list` (unknown arguments, wrong types, out-of-range values and invalid enums are rejected).
-- `synthesize` applies voice effects, speed, trailing silence and optional dictionary replacement in the same order as the GUI; `synthesize_script` renders a saved script and saves results/statuses back to it.
+- `synthesize` applies voice effects, speed, trailing silence and optional dictionary replacement in the same order as the GUI; `synthesize_script` renders a saved script and saves results/statuses back to it. Partial `generation` updates in `update_script` merge into existing settings; when only some cards are rendered, unregenerated continuation results after regenerated cards are cleared so stale audio is not bundled.
+- MCP error messages are in English. Stored card statuses keep their canonical Japanese values (e.g. `完了`, `失敗`); `update_settings` `language` updates the GUI language on the next GUI launch.
 - Models needed by `synthesize`, `design_voice` or `synthesize_script` are downloaded automatically when missing.
 
 ---
