@@ -16,7 +16,7 @@ Irodori-Rust-GUI は、**Irodori-TTS v5** 系の音声合成モデルをロー�
 - **対応モデル**: 標準 v5（Q5_K / Q8_0・40ステップ）、公式高速 v5-MF（Q8_0・4ステップ）、DeNA 蒸留 PDD-4 / PDD-2（Q8_0・4 / 2ステップ）
 - **動作環境**: Windows 10 / 11（64bit x64）、Vulkan 対応 GPU（NVIDIA / AMD / Intel）または CPU。GPU は自動選択（外付け GPU 優先）
 - **ネットワーク**: モデルの初回ダウンロード時のみ必要。取得後はオフラインで動作
-- **FFmpeg**: 話速変更（`atempo`）と WAV 以外の音声読み込みで使用。`PATH` 上の `ffmpeg.exe`、`runtime/ffmpeg/bin/ffmpeg.exe`、または環境変数 `IRODORI_FFMPEG` で指定したパスを探します（話速 1.0・WAV のみなら FFmpeg 不要）
+- **FFmpeg**: 話速変更（`atempo`）・高さ変更（`rubberband`）と WAV 以外の音声読み込みで使用。`PATH` 上の `ffmpeg.exe`、`runtime/ffmpeg/bin/ffmpeg.exe`、または環境変数 `IRODORI_FFMPEG` で指定したパスを探します（話速 1.0・高さ 1.0・WAV のみなら FFmpeg 不要）
 
 ### 1.1 最短の使い方
 
@@ -78,6 +78,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 - **上部バー**: 実行機器の選択（`自動（GPU優先）` / `GPU` / `CPU` / 検出されたデバイス名）、処理中はスピナー・進捗バー・「停止」ボタンを表示。エラーは赤、完了メッセージは灰で表示されます。
 - **左メニュー**: 各機能の切り替え、出力フォルダをエクスプローラーで開く、登録話者数・モデル数の表示。
+- **言語**: オプション設定の先頭に UI 言語の選択欄（6 言語）。切り替えは即時反映され `config/settings.json` に保存されます。
 - **実行機器の変更**は設定に保存され、次にモデルを読み込むタイミング（次回の生成やボイスデザイン）から反映されます。読み込み済みモデルを即座に切り替える場合は「オプション設定」の「モデルをメモリから解放」を使います。
 
 ---
@@ -117,7 +118,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 ### 5.1 登録済みの声の一覧
 
-- 各話者は **アバター（28×28）・名前【モデル】・話し方・「▶ 試聴」・「削除」** で表示されます。
+- 各話者は **アバター（36×36）・名前【モデル】・話し方・「▶ 試聴」・「削除」** で表示されます。
 - 「▶ 試聴」で参照音声を再生します（Windows WASAPI・16bit ステレオ変換、失敗時は MCI フォールバック。同時に 1 音声のみ再生）。
 - 「削除」で一覧（`voices/index.json`）から削除します。参照音声ファイルやアバター画像は `voices/<id>/` に残ります（確認ダイアログなし）。
 
@@ -437,7 +438,7 @@ A.I.VOICE Editor と同様の調整項目を、エディタ上部の「音声効
 - **モデルをメモリから解放**: 読み込み済みモデルを解放します（生成中は実行不可）。次回の生成時に自動で再読み込みされます。
 - **ローカル HTTP API**: 「API サーバーを開始」「API サーバーを停止」ボタンと稼働状況を表示します。
 - 実行機器・軽量デコーダは次回のモデル読み込みから反映されます。画面の配色は即時反映されます。
-- UI 言語は即時反映され、保存されます。中国語表示では Windows の CJK フォント（Microsoft YaHei / JhengHei）を利用します（環境にない場合は Zen Maru Gothic にフォールバック）。
+- UI 言語は即時反映され、保存されます。中国語表示では Windows の CJK フォント（Microsoft YaHei / Microsoft JhengHei）とアイコン用に Segoe UI Symbol を利用します（環境にない場合は Zen Maru Gothic にフォールバック）。
 
 ---
 
@@ -644,6 +645,7 @@ Irodori-Rust-GUI/
 └── cache/                    ログ用フォルダ
 ```
 
+- 中国語表示用の Windows CJK フォント（Microsoft YaHei / Microsoft JhengHei）とアイコン用の Segoe UI Symbol は実行時に `%WINDIR%\Fonts` から読み込みます（アプリには同梱していません）。
 - ポータブル運用: アプリを終了してフォルダごとコピーすれば、設定・話者・台本・モデルを移せます。
 - モデル・出力・台本は `.gitignore` で Git 管理外です。
 - 話者を削除しても `voices/<id>/` の参照音声・アバターは残ります（不要なら手動で削除してください）。
@@ -664,11 +666,11 @@ Irodori-Rust-GUI/
 
 | 症状 | 確認・対処 |
 |---|---|
-| `speech.cpp を初期化できません` で GUI が起動しない | `runtime/speech/speech.dll` と `ggml*.dll` が exe と同じ構成で存在するか確認。フォルダを移動した場合は `runtime/speech` も一緒に置く |
+| `speech.cpp を初期化できません` / `Could not initialize speech.cpp` で GUI が起動しない | `runtime/speech/speech.dll` と `ggml*.dll` が exe と同じ構成で存在するか確認。フォルダを移動した場合は `runtime/speech` も一緒に置く |
 | モデルのダウンロードに失敗する | ネットワーク、ディスク空き容量、`curl.exe` の有無を確認。`.partial` が残っている場合は再実行で再開。SHA-256 不一致時は `.partial` が削除されます。GUI の「モデル」タブ→更新で状態を再取得 |
 | 生成しようとすると「未ダウンロード」エラー | モデルタブで該当モデルをダウンロードする（話者のモデルを確認）。CLI は自動ダウンロードを試みます |
 | 実行機器が見つからない・CPU になる | トップバーの実行機器で明示指定（例: `Vulkan1`）。`irodori-rust.exe devices` で一覧を確認。Vulkan ドライバの更新を検討 |
-| `音声生成に失敗しました` | エラー本文を確認。モデル未取得・参照音声が見つからない・トークン上限超過・生成上限での途切れが主な原因 |
+| `音声生成に失敗しました` / `Audio generation failed` | エラー本文を確認。モデル未取得・参照音声が見つからない・トークン上限超過・生成上限での途切れが主な原因 |
 | 「文章がモデルの処理上限（Nトークン）を超えています」 | カードを「長文を自動分割」するか手動で短く分割 |
 | 「音声が生成上限で途切れました」 | 文章を短くするか分割する。`seconds` を指定している場合は長さを見直す |
 | 続き生成でエラー | 前のセリフが生成済みか、その音声ファイルが残っているか確認。「すべて生成」で先頭から再生成する |
@@ -684,6 +686,7 @@ Irodori-Rust-GUI/
 | ストリーミングが途中で切れる | 2 句目以降の合成失敗で終了した可能性があります。非ストリーミングで再試行するか、句数を減らす |
 | 古い結果がまとめ対象外・再生成が必要 | 仕様です（生成時入力のシグネチャが一致しないため）。再生成してください |
 | 文字やUIが大きすぎてはみ出す | 「オプション設定」→「UIの表示倍率」を下げてください（100% / 110% / 125% / 150%）。モデルパスや書き出しパスは省略表示（ホバーで全体）になります |
+| 中国語の文字が □ になる・欠ける | 中国語 UI には Windows の CJK フォントが必要です（簡体: Microsoft YaHei `msyh.ttc`、繁体: Microsoft JhengHei `msjh.ttc`）。無い場合は Zen Maru Gothic にフォールバックし、一部の文字が表示されないことがあります |
 
 ---
 
@@ -699,6 +702,8 @@ Irodori-Rust-GUI/
 - HTTP API のストリーミングでは `speed` 変更（1.0 以外）は利用できません。
 - HTTP API はカードの音声効果（音量・高さ・抑揚・ポーズ・喜び/怒り/悲しみ）を適用しません（GUI と CLI `synth` のみ）。
 - 台本・生成結果・話者を削除する操作に確認ダイアログはありません（モデル削除・話者削除は即時実行）。
+- CLI のヘルプ・CLI 固有メッセージは日本語のみです（GUI は 6 言語対応）。
+- 中国語 UI は Windows の CJK フォント（Microsoft YaHei / Microsoft JhengHei）に依存します。無い環境では Zen Maru Gothic にフォールバックし、一部の中国語文字が表示されない場合があります。
 
 ---
 
@@ -707,7 +712,7 @@ Irodori-Rust-GUI/
 - 本プロジェクト: **MIT License**（[LICENSE](../LICENSE)）
 - 推論エンジン: **nyosegawa / speech.cpp v0.19.0**（MIT・GGML / Vulkan / CPU）
 - モデル: **Aratako / Irodori-TTS-v5-Small・v5-Small-MF**（MIT）、**DeNA / Irodori-TTS-v5-Small-PDD-4step・PDD-2step**（MIT）、GGUF 変換 **sakasegawa**（MIT）
-- フォント: **Zen Maru Gothic**（SIL OFL 1.1）
+- フォント: **Zen Maru Gothic**（SIL OFL 1.1）。中国語 UI とアイコンは Windows のシステムフォント（Microsoft YaHei / Microsoft JhengHei / Segoe UI Symbol）を実行時に使用（同梱なし）
 - 音声処理: **FFmpeg**（LGPL ビルドをシステムから利用）
 - 依存クレート: `Cargo.lock` を参照
 

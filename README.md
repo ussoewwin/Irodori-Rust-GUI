@@ -22,6 +22,7 @@ A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engi
   - DeNA PDD-4 (4 steps, Q8_0) — voice design, fast decoder
   - DeNA PDD-2 (2 steps, Q8_0) — same as PDD-4, fastest
 - Features
+  - **UI**: 6 languages (Japanese / English / Simplified Chinese / Traditional Chinese / French / Spanish) switchable in Settings with immediate effect and saved to `config/settings.json`; UI scale 100 / 110 / 125 / 150% (applied immediately); bundled Zen Maru Gothic font plus Windows CJK fonts for Chinese
   - **Audio creation**: multi-line script cards, speaker selection, style captions, continuation from the previous line, speed (FFmpeg atempo), trailing silence, generation settings (CFG, steps, seed, seconds, duration_scale, etc.), automatic long-text splitting, auto-save, auto-export
   - **Voice registration & management**: clone from local audio (1–120 s), voice design from captions (generate candidates → pick one to register), edit name/model/style/**avatar image**, replace reference audio, delete
   - **Models**: list/status/download/delete for the 5 models (Range resume, progress, SHA-256 verification)
@@ -42,7 +43,7 @@ cargo build --release
 copy target\release\irodori-rust.exe .\irodori-rust.exe
 ```
 
-A prebuilt `irodori-rust.exe` is included at the repository root. Requirements to build: Rust 1.99+ (`x86_64-pc-windows-msvc`). `runtime/speech` and `assets/fonts` are included in the repository. FFmpeg is optional and used only for speed changes and non-WAV input; the app looks for `ffmpeg.exe` on `PATH` or at `runtime/ffmpeg/bin/ffmpeg.exe`.
+A prebuilt `irodori-rust.exe` is included at the repository root. Requirements to build: Rust 1.99+ (`x86_64-pc-windows-msvc`). `runtime/speech` and `assets/fonts` (Zen Maru Gothic) are included in the repository. FFmpeg is optional and used only for speed changes, pitch shifting (`rubberband`) and non-WAV input; the app looks for `ffmpeg.exe` on `PATH` or at `runtime/ffmpeg/bin/ffmpeg.exe`. For Chinese UI text the app loads Windows system fonts (Microsoft YaHei / Microsoft JhengHei) and Segoe UI Symbol for icons at runtime; they are not bundled.
 
 ## Usage
 
@@ -151,6 +152,8 @@ Irodori-Rust-GUI/
 ├── src/
 │   ├── main.rs      # Entry point (GUI / CLI / serve / play)
 │   ├── app.rs       # egui UI (script, voices, models, dictionary, settings, history, bundles)
+│   ├── i18n.rs      # Six-language UI strings, language state and helpers
+│   ├── i18n/        # Translation tables (ui.rs, models.rs, backend.rs)
 │   ├── features.rs  # Undo/Redo state, input documents, signatures, bundle WAV/ZIP
 │   ├── server.rs    # Local HTTP API and phrase-level streaming
 │   ├── engine.rs    # speech.cpp engine and background jobs
@@ -173,11 +176,12 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 
 ## Verified (Windows 11 / RTX 5060 Ti 16GB / driver 621.47)
 
-- `cargo test`: **10 passed / 0 failed** — dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation
+- `cargo test`: **16 passed / 0 failed** — dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation, voice effects DSP (volume, intonation envelope, pause adjustment), six-language tables (placeholder parity) and language switching
 - Real synthesis (Vulkan1 / RTX 5060 Ti): standard v5 Q5_K (40 steps), reference-audio clone, continuation, PDD-4 Q8_0 (4 steps, Voice caption + Style caption)
+- Voice effects verification (PDD-4 Q8_0): processed output measured 5.68 s → 4.60 s, peak 0.999 → 0.701
 - HTTP API (`serve --port 9898`): all GET endpoints and validation errors; `/v1/irodori/synthesize` with reference audio (WAV 200); `/v1/audio/speech` (PDD-4, `voice_caption`, PCM 224,640 bytes = 1.56 s @ 48 kHz 24-bit); streaming WAV with 3 phrases (`X-TTS-Segments: 3`, chunked, RIFF/WAVE, `0xFFFFFFFF` sizes, 789,120 bytes PCM = 5.48 s, non-zero samples confirmed)
 - Preview playback: `play outputs\test_hello.wav` through WASAPI (16-bit stereo) confirmed
-- GUI launch and 6-second survival confirmed (automated clicking of every button not performed)
+- GUI (automated mouse navigation): Editor checked in all 6 languages; French tabs (Editor, Voices, Models, Dictionary, Credits, Settings) checked; live switch from Japanese to Simplified Chinese persisted to `config/settings.json`; not every control or synthesis path was exercised through the GUI
 
 ## Limitations
 
@@ -185,13 +189,15 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 - No WebSocket streaming (HTTP chunked only)
 - Continuous playlist playback and a "Save As" audio dialog are not implemented (auto-export and bundles are available)
 - Results generated by older builds (no signature) are excluded from bundles; regenerate them
+- CLI help and CLI-only messages are Japanese only (the GUI supports 6 UI languages)
+- Chinese UI depends on Windows CJK fonts (Microsoft YaHei / Microsoft JhengHei); if they are unavailable, the app falls back to Zen Maru Gothic and some Chinese glyphs may not render
 
 ## Credits & License
 
 - **This project: MIT License** ([LICENSE](LICENSE))
 - Inference engine: **nyosegawa / speech.cpp v0.19.0** (MIT, GGML / Vulkan / CPU)
 - Models: **Aratako / Irodori-TTS-v5-Small, v5-Small-MF** (MIT), **DeNA / Irodori-TTS-v5-Small-PDD-4step, PDD-2step** (MIT), GGUF conversion by **sakasegawa** (MIT)
-- Font: **Zen Maru Gothic** (SIL Open Font License 1.1)
+- Font: **Zen Maru Gothic** (SIL Open Font License 1.1); Chinese UI and icons use Windows system fonts (Microsoft YaHei / Microsoft JhengHei / Segoe UI Symbol) loaded at runtime (not bundled)
 - Audio processing: **FFmpeg** (LGPL build used from the system)
 
 See `licenses/THIRD-PARTY-NOTICES.md` for details.

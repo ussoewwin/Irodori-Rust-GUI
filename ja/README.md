@@ -22,6 +22,7 @@
   - 高速 PDD-4（4 ステップ・Q8_0・DeNA 蒸留）— 言葉からの声作成・軽量デコーダ対応
   - 超高速 PDD-2（2 ステップ・Q8_0・DeNA 蒸留）— 同上
 - 機能
+  - **UI**: 6 言語（日本語 / English / 简体中文 / 繁體中文 / Français / Español）をオプション設定から即時切替・自動保存。UI の表示倍率（100 / 110 / 125 / 150%・即時反映）、Zen Maru Gothic 同梱＋中国語用に Windows の CJK フォントを利用
   - **音声作成**: 複数セリフの台本（カード）、話者選択、話し方（Style Caption）、続き生成、話速（FFmpeg atempo）、終了無音、生成設定（CFG、steps、seed、seconds、duration_scale など）、長文の自動分割、台本の自動保存、自動書き出し
   - **声の登録・管理**: 手元の音声（1〜120 秒）からのクローン登録、言葉からのボイスデザイン（候補生成 → 選択して登録）、名前・モデル・話し方・**アバター画像**の編集、音声差し替え、削除
   - **モデル**: 5 モデルの一覧・取得状況・ダウンロード（Range 再開・進捗・SHA-256 検証）・削除
@@ -42,7 +43,7 @@ cargo build --release
 copy target\release\irodori-rust.exe .\irodori-rust.exe
 ```
 
-ビルド済みの `irodori-rust.exe` をリポジトリ直下に同梱しています。ビルド要件: Rust 1.99+（`x86_64-pc-windows-msvc`）。`runtime/speech` と `assets/fonts` はリポジトリに同梱済みです。FFmpeg は話速変更・非 WAV 入力のときだけ使用し、`PATH` 上の `ffmpeg.exe` または `runtime/ffmpeg/bin/ffmpeg.exe` を探します。
+ビルド済みの `irodori-rust.exe` をリポジトリ直下に同梱しています。ビルド要件: Rust 1.99+（`x86_64-pc-windows-msvc`）。`runtime/speech` と `assets/fonts`（Zen Maru Gothic）はリポジトリに同梱済みです。FFmpeg は話速変更・高さ変更（`rubberband`）・非 WAV 入力のときだけ使用し、`PATH` 上の `ffmpeg.exe` または `runtime/ffmpeg/bin/ffmpeg.exe` を探します。中国語表示では Windows のシステムフォント（Microsoft YaHei / Microsoft JhengHei）とアイコン用に Segoe UI Symbol を実行時に読み込みます（同梱なし）。
 
 ## 実行
 
@@ -151,6 +152,8 @@ Irodori-Rust-GUI/
 ├── src/
 │   ├── main.rs      # エントリ（GUI / CLI / serve / play）
 │   ├── app.rs       # egui UI（台本・声・モデル・辞書・設定・履歴・まとめ書き出し）
+│   ├── i18n.rs      # 6 言語 UI 文字列・言語状態・ヘルパー
+│   ├── i18n/        # 翻訳テーブル（ui.rs / models.rs / backend.rs）
 │   ├── features.rs  # Undo/Redo 状態、入力データ、シグネチャ、まとめ WAV/ZIP
 │   ├── server.rs    # ローカル HTTP API・句単位ストリーミング
 │   ├── engine.rs    # speech.cpp エンジン・バックグラウンドジョブ
@@ -173,11 +176,12 @@ Irodori-Rust-GUI/
 
 ## 検証済み（Windows 11 / RTX 5060 Ti 16GB / driver 621.47）
 
-- `cargo test`: **10 passed / 0 failed** — 辞書のタグ保護、長文分割の可逆性・タグ均衡、ファイル名サニタイズ、入力データの往復・未登録話者処理、Undo スナップショットの入力・アウトカム復元、まとめ WAV の結合値・ZIP エントリ名（WAV + TXT）、生成シグネチャ不一致の拒否、句分割、API リクエスト検証
+- `cargo test`: **16 passed / 0 failed** — 辞書のタグ保護、長文分割の可逆性・タグ均衡、ファイル名サニタイズ、入力データの往復・未登録話者処理、Undo スナップショットの入力・アウトカム復元、まとめ WAV の結合値・ZIP エントリ名（WAV + TXT）、生成シグネチャ不一致の拒否、句分割、API リクエスト検証、音声効果 DSP（音量・抑揚エンベロープ・ポーズ調整）、6 言語テーブル検証（プレースホルダ数一致）・言語切替
 - 実生成（Vulkan1 / RTX 5060 Ti）: 標準 v5 Q5_K（40 steps）・参照音声クローン・続き生成・PDD-4 Q8_0（4 steps・Voice caption + Style caption）
+- 音声効果の実測（PDD-4 Q8_0）: 処理後の音声が 5.68 秒 → 4.60 秒、ピーク 0.999 → 0.701
 - HTTP API 実測（`serve --port 9898`）: GET 各エンドポイントと入力エラー、`/v1/irodori/synthesize` 参照音声付き WAV（200）、`/v1/audio/speech`（PDD-4・`voice_caption`・PCM 224,640 バイト = 1.56 秒 @48k 24bit）、ストリーミング WAV 3 句（`X-TTS-Segments: 3`・chunked・RIFF/WAVE・`0xFFFFFFFF`・PCM 789,120 バイト = 5.48 秒・非零サンプル確認）
 - 試聴再生: `play outputs\test_hello.wav` で WASAPI（16bit ステレオ）再生を実測
-- GUI: 起動・ウィンドウ生存を 6 秒確認（全ボタンの自動クリックテストは未実施）
+- GUI（自動マウス操作）: Editor を 6 言語すべてで確認、French で全タブ（音声作成・声・モデル・辞書・クレジット・オプション設定）を確認、日本語 → 简体中文 の実切替と `config/settings.json` への保存を確認（全ボタン・全生成経路の GUI 操作は未実施）
 
 ## 制限
 
@@ -185,13 +189,15 @@ Irodori-Rust-GUI/
 - WebSocket ストリーミングなし（HTTP chunked のみ）
 - 連続再生（プレイリスト自動再生）と「名前を付けて保存」ダイアログは未実装（自動書き出しとまとめ書き出しは利用可能）
 - 旧ビルドで生成した結果（シグネチャなし）はまとめ音声の対象外です（再生成してください）
+- CLI のヘルプ・CLI 固有メッセージは日本語のみです（GUI は 6 言語対応）
+- 中国語 UI は Windows の CJK フォント（Microsoft YaHei / Microsoft JhengHei）に依存します。無い環境では Zen Maru Gothic にフォールバックし、一部の中国語文字が表示できない場合があります
 
 ## クレジット・ライセンス
 
 - **本プロジェクト: MIT License**（[LICENSE](../LICENSE)）
 - 推論エンジン: **nyosegawa / speech.cpp v0.19.0**（MIT・GGML / Vulkan / CPU）
 - モデル: **Aratako / Irodori-TTS-v5-Small・v5-Small-MF**（MIT）、**DeNA / Irodori-TTS-v5-Small-PDD-4step・PDD-2step**（MIT）、GGUF 変換 **sakasegawa**（MIT）
-- フォント: **Zen Maru Gothic**（SIL Open Font License 1.1）
+- フォント: **Zen Maru Gothic**（SIL Open Font License 1.1）。中国語 UI とアイコンは Windows のシステムフォント（Microsoft YaHei / Microsoft JhengHei / Segoe UI Symbol）を実行時に使用（同梱なし）
 - 音声変換: **FFmpeg**（LGPL ビルドをシステムから利用）
 
 詳細は `licenses/THIRD-PARTY-NOTICES.md` を参照してください。

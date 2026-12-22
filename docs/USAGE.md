@@ -16,7 +16,7 @@ Irodori-Rust-GUI is a native Windows desktop app for running **Irodori-TTS v5** 
 - **Models**: standard v5 (Q5_K / Q8_0, 40 steps), official fast v5-MF (Q8_0, 4 steps), DeNA distilled PDD-4 / PDD-2 (Q8_0, 4 / 2 steps)
 - **Requirements**: Windows 10 / 11 (64-bit x64), Vulkan-capable GPU (NVIDIA / AMD / Intel) or CPU. Discrete GPUs are preferred automatically
 - **Network**: only needed for the initial model download; works offline afterwards
-- **FFmpeg**: used for speed changes (`atempo`) and non-WAV audio input. Searched on `PATH`, at `runtime/ffmpeg/bin/ffmpeg.exe`, or via `IRODORI_FFMPEG` (not needed when speed is 1.0 and inputs are WAV)
+- **FFmpeg**: used for speed changes (`atempo`), pitch shifting (`rubberband`) and non-WAV audio input. Searched on `PATH`, at `runtime/ffmpeg/bin/ffmpeg.exe`, or via `IRODORI_FFMPEG` (not needed when speed is 1.0, pitch is 1.0 and inputs are WAV)
 
 ### 1.1 Quick start
 
@@ -78,6 +78,7 @@ Models are not downloaded initially. On first launch the app creates default set
 
 - **Top bar**: device selector (`Auto (GPU first)` / `GPU` / `CPU` / detected device names). While busy it shows a spinner, progress bar, and a **Stop** button. Errors are shown in red; completion messages in gray.
 - **Left menu**: switches tabs, opens the export folder in Explorer, and shows voice/model counts.
+- **Language**: the UI language selector is at the top of Settings (6 languages). Switching applies immediately and is saved to `config/settings.json`.
 - **Device changes** are saved and take effect the next time a model is loaded (next generation or voice design). To switch immediately, press **Unload model from memory** in Settings.
 
 ---
@@ -117,7 +118,7 @@ The **Voices** tab registers, edits, and previews speakers that have reference a
 
 ### 5.1 Voice list
 
-- Each voice row shows **avatar (28×28) · name [model] · style · ▶ Preview · Delete**.
+- Each voice row shows **avatar (36×36) · name [model] · style · ▶ Preview · Delete**.
 - **▶ Preview** plays the reference audio through Windows WASAPI (converted to 16-bit stereo; MCI fallback; one playback at a time).
 - **Delete** removes the voice from `voices/index.json`. Reference audio and avatar files remain under `voices/<id>/` (no confirmation dialog).
 
@@ -435,7 +436,7 @@ If any card fails, the app reports "Line N has no audio for the current inputs�
 - **Unload model from memory** frees the loaded model (not allowed while generating); it reloads on the next generation.
 - **Local HTTP API** shows Start/Stop buttons and the running status.
 - Device and lightweight decoder take effect on the next model load; the theme applies immediately.
-- Language switches the whole UI immediately and is saved; Chinese UI uses Windows CJK fonts (Microsoft YaHei / JhengHei) when available.
+- Language switches the whole UI immediately and is saved; Chinese UI uses Windows CJK fonts (Microsoft YaHei / Microsoft JhengHei) and Segoe UI Symbol for icons when available (falls back to Zen Maru Gothic otherwise).
 
 ---
 
@@ -642,6 +643,7 @@ Irodori-Rust-GUI/
 └── cache/                    Log folder
 ```
 
+- Windows CJK fonts (Microsoft YaHei / Microsoft JhengHei) and Segoe UI Symbol are loaded from `%WINDIR%\Fonts` at runtime for Chinese text and icons; they are not bundled with the app.
 - Portable use: close the app, copy the whole folder, and settings/voices/scripts/models move with it.
 - Models, outputs, and scripts are excluded from Git via `.gitignore`.
 - Deleting a voice removes it from `voices/index.json` but leaves `voices/<id>/` files in place; remove them manually if desired.
@@ -662,11 +664,11 @@ When unset, the app searches up to five parent folders of the executable for `ru
 
 | Symptom | Check / action |
 |---|---|
-| GUI fails to start with `speech.cpp を初期化できません` | Ensure `runtime/speech/speech.dll` and `ggml*.dll` exist with the expected layout. Move `runtime/speech` with the exe |
+| GUI fails to start with an initialization error such as `speech.cpp を初期化できません` / `Could not initialize speech.cpp` | Ensure `runtime/speech/speech.dll` and `ggml*.dll` exist with the expected layout. Move `runtime/speech` with the exe |
 | Model download fails | Check network, free disk space, and `curl.exe`. A leftover `.partial` resumes on retry. On SHA-256 mismatch the partial is deleted. Use Refresh in the Models tab |
 | Generation says a model is not downloaded | Download it from the Models tab (check the voice's model). The CLI attempts automatic download |
 | No GPU found / falls back to CPU | Pick a device explicitly in the top bar (e.g. `Vulkan1`), list devices with `irodori-rust.exe devices`, and update the Vulkan driver |
-| `音声生成に失敗しました` | Read the error. Typical causes: model unavailable, missing reference audio, token limit, duration limit |
+| `音声生成に失敗しました` / `Audio generation failed` | Read the error. Typical causes: model unavailable, missing reference audio, token limit, duration limit |
 | "Text exceeds the model token limit (N tokens)" | Use Auto-split long text or split the card manually |
 | "Audio was truncated at the generation limit" | Shorten or split the text; review `seconds` if set |
 | Continuation fails | Ensure the previous card is generated and its audio file still exists. Use Generate all to regenerate from the start |
@@ -682,6 +684,7 @@ When unset, the app searches up to five parent folders of the executable for `ru
 | Streaming stops mid-way | A later phrase may have failed synthesis; retry non-streaming or reduce the number of phrases |
 | Old results excluded from bundles / regeneration needed | Expected: the input signature no longer matches. Regenerate the lines |
 | Text or UI is too large / overflows | Lower **UI scale** in Settings (100% / 110% / 125% / 150%). Model paths and export paths use ellipsis with the full text on hover |
+| Chinese characters show as boxes or are missing | Chinese UI needs Windows CJK fonts: Microsoft YaHei (`msyh.ttc`) for Simplified Chinese and Microsoft JhengHei (`msjh.ttc`) for Traditional Chinese. Without them the app falls back to Zen Maru Gothic and some glyphs may not render |
 
 ---
 
@@ -697,6 +700,8 @@ When unset, the app searches up to five parent folders of the executable for `ru
 - HTTP streaming does not support `speed` other than 1.0.
 - The HTTP API does not apply per-card voice effects (volume, pitch, intonation, pauses, emotions); they apply in the GUI and CLI `synth` only.
 - Deleting models or voices has no confirmation dialog (executes immediately).
+- CLI help and CLI-only messages are Japanese only (the GUI supports 6 UI languages).
+- Chinese UI relies on Windows CJK fonts (Microsoft YaHei / Microsoft JhengHei); without them, some Chinese glyphs may not render (fallback to Zen Maru Gothic).
 
 ---
 
@@ -705,7 +710,7 @@ When unset, the app searches up to five parent folders of the executable for `ru
 - This project: **MIT License** ([LICENSE](../LICENSE))
 - Inference engine: **nyosegawa / speech.cpp v0.19.0** (MIT, GGML / Vulkan / CPU)
 - Models: **Aratako / Irodori-TTS-v5-Small, v5-Small-MF** (MIT), **DeNA / Irodori-TTS-v5-Small-PDD-4step, PDD-2step** (MIT), GGUF conversion by **sakasegawa** (MIT)
-- Font: **Zen Maru Gothic** (SIL OFL 1.1)
+- Font: **Zen Maru Gothic** (SIL OFL 1.1); Chinese UI and icons use Windows system fonts (Microsoft YaHei / Microsoft JhengHei / Segoe UI Symbol) loaded at runtime (not bundled)
 - Audio processing: **FFmpeg** (LGPL build used from the system)
 - Rust crates: see `Cargo.lock`
 
