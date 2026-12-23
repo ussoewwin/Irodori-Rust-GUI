@@ -141,11 +141,11 @@ The **Voices** tab registers, edits, and previews speakers that have reference a
 
 <img src="images/en/03-voices.png" alt="Voices tab in English UI" width="500">
 
-The tab scrolls vertically. The screenshot (`03-voices.png`) shows a workspace with **1 registered voice and no voice selected**:
+The tab scrolls vertically. The screenshot (`03-voices.png`) shows a workspace with **3 registered voices and no voice selected**, with the clone collapsible expanded:
 
-1. **`Registered voices`** — one row per voice (shown: `Bright assistant [v5 Q5_K]`). Click a voice's name row to select it (it turns blue).
+1. **`Registered voices`** — one row per voice (shown: `Bright assistant [v5 Q5_K]`, `Warm storyteller [PDD-4 Q8_0]`, `Calm narrator [PDD-4 Q8_0]`). Click a voice's name row to select it (it turns blue).
 2. **`Edit selected voice`** — appears below the list once you click a voice (hidden in this screenshot because no voice is selected). Lets you edit its name, model, Style Caption and icon, save changes, or replace its reference audio/video.
-3. **`+ Register a new voice`** — fields for **Name**, **Models** and **Style Caption (optional)**, followed by two collapsible sections that are **closed by default** (both visible in the screenshot):
+3. **`+ Register a new voice`** — fields for **Name**, **Models** and **Style Caption (optional)**, followed by two collapsible sections (in the screenshot `Clone from local audio or video (1–120 s)` is **expanded**, showing the `Audio / video file:` box with **Choose…**, the **Extract vocals only (remove music/BGM)** checkbox and the **Register with this audio** button):
    - **`Clone from local audio or video (1–120 s)`** (5.3)
    - **`Design a voice from words (voice design)`** (5.4)
 

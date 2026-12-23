@@ -46,7 +46,7 @@ All screenshots on this page are from the **English UI** (switch in **Settings �
 | **Voices** tab | **Models** tab |
 |---|---|
 | <a href="docs/images/en/03-voices.png"><img src="docs/images/en/03-voices.png" alt="Voices tab (English UI)" width="500"></a> | <a href="docs/images/en/04-models.png"><img src="docs/images/en/04-models.png" alt="Models tab (English UI)" width="500"></a> |
-| Registered voices (`1` in the figure) with **Preview** / **Delete** and **Register a new voice** (Name, Models, Style Caption, plus **Clone from local audio or video (1–120 s)** and voice-design sections). Clicking a voice opens **Edit selected voice** (`Save changes`, `Replace audio`, icon buttons). | The 9 MIT models (full-size F16 included) with `Downloaded` / `Not downloaded` status, size, **Download** / **Delete** buttons and relative storage paths. |
+| Registered voices (3 in the figure) with **Preview** / **Delete** and **Register a new voice** (Name, Models, Style Caption, plus **Clone from local audio or video (1–120 s)** and voice-design sections). Clicking a voice opens **Edit selected voice** (`Save changes`, `Replace audio`, icon buttons). | The 9 MIT models (full-size F16 included) with `Downloaded` / `Not downloaded` status, size, **Download** / **Delete** buttons and relative storage paths. |
 
 | **Dictionary** tab | **Settings** tab |
 |---|---|
