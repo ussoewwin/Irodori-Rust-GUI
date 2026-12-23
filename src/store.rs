@@ -730,6 +730,23 @@ pub fn save_project(root: &Path, project: &Project) -> Result<(), String> {
     atomic_write_json(&project_path(root, &project.id), project)
 }
 
+/// Save a named copy of the script into `root/outputs/text/<safe name>.json` (workspace-relative only)
+/// and return its path. The standard `projects/<id>.json` is saved separately by `save_project`.
+pub fn save_project_to_text_folder(root: &Path, project: &Project) -> Result<PathBuf, String> {
+    let raw_name = if project.name.trim().is_empty() {
+        t("無題の台本")
+    } else {
+        project.name.trim()
+    };
+    let mut stem = safe_name(raw_name);
+    if stem.chars().all(|c| c == '.') {
+        stem = safe_name(&t("無題の台本"));
+    }
+    let dest = root.join("outputs").join("text").join(format!("{stem}.json"));
+    atomic_write_json(&dest, project)?;
+    Ok(dest)
+}
+
 // ------------------------------------------------------------------------ dictionary
 
 pub type Dictionary = BTreeMap<String, String>;
@@ -1263,6 +1280,45 @@ mod tests {
         let mut bad = VoiceEffects::default();
         bad.pitch = 3.0;
         assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn save_project_to_text_folder_uses_relative_sanitized_path() {
+        let dir = std::env::temp_dir().join(format!("irodori_text_save_{}", uid()));
+        fs::create_dir_all(&dir).unwrap();
+
+        let mut p = Project::new();
+        p.name = "テスト/台本:1".to_string();
+        let saved = save_project_to_text_folder(&dir, &p).unwrap();
+        let expected_dir = dir.join("outputs").join("text");
+        assert_eq!(saved.parent(), Some(expected_dir.as_path()));
+        assert_eq!(saved.file_name().and_then(|n| n.to_str()), Some("テスト_台本_1.json"));
+        assert!(saved.is_file());
+        let loaded: Project = serde_json::from_slice(&fs::read(&saved).unwrap()).unwrap();
+        assert_eq!(loaded.id, p.id);
+        assert_eq!(loaded.name, p.name);
+
+        p.name = "..".to_string();
+        let saved2 = save_project_to_text_folder(&dir, &p).unwrap();
+        assert_eq!(saved2.parent(), Some(expected_dir.as_path()));
+
+        p.name = "   ".to_string();
+        let saved3 = save_project_to_text_folder(&dir, &p).unwrap();
+        assert_eq!(saved3.parent(), Some(expected_dir.as_path()));
+        let default_stem = safe_name(&t("無題の台本"));
+        assert_eq!(
+            saved3.file_name().and_then(|n| n.to_str()),
+            Some(format!("{default_stem}.json").as_str())
+        );
+
+        for f in [&saved, &saved2, &saved3] {
+            if f.is_file() {
+                fs::remove_file(f).unwrap();
+            }
+        }
+        fs::remove_dir(&expected_dir).unwrap();
+        fs::remove_dir(dir.join("outputs")).unwrap();
+        fs::remove_dir(&dir).unwrap();
     }
 
     #[test]

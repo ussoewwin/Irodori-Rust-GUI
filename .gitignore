@@ -8,3 +8,16 @@
 /cache/
 /dist/
 *.partial
+*.txt
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.m4a
+*.aac
+*.pcm
+*.gguf
+*.voice
+*.safetensors
+*.zip
+/outputs/text/*.json

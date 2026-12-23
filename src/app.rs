@@ -438,10 +438,17 @@ impl App {
                 self.set_status(t("新しい台本を作成しました。"));
             }
             if ui.button(t("保存")).clicked() {
-                if let Err(e) = store::save_project(&self.root, &self.project) {
-                    self.set_error(e);
-                } else {
-                    self.set_status(t("台本を保存しました。"));
+                let result = store::save_project(&self.root, &self.project)
+                    .and_then(|()| store::save_project_to_text_folder(&self.root, &self.project));
+                match result {
+                    Ok(saved_path) => {
+                        let shown = saved_path
+                            .strip_prefix(&self.root)
+                            .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+                            .unwrap_or_else(|_| saved_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+                        self.set_status(trf!("台本を保存しました: {}", shown));
+                    }
+                    Err(e) => self.set_error(e),
                 }
             }
             ui.separator();

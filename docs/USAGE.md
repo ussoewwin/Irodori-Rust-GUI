@@ -226,7 +226,7 @@ Each candidate reads a **fixed Japanese sample sentence** (`REGISTRATION_SAMPLE_
 - **Row 4 (Card edit buttons)**: **+ Add**, **↑ Up**, **↓ Down**, **Duplicate**, **Delete**, **Auto-split long text** (**↑ Up** is disabled on the first card, **Delete** is disabled when there is only one card).
 
 - **Script name**: name of the script (saved with it).
-- **Save**: writes `projects/<script ID>.json` (changes are also auto-saved).
+- **Save**: saves to `projects/<script ID>.json` (auto-save continues as before) and also writes the script to `outputs/text/<script name>.json` relative to the workspace root (forbidden characters such as `/` in the script name become `_`; a default name is used if blank). The status bar shows the workspace-relative path `outputs/text/...`.
 - **New script**: saves the current script, then creates a new one with one empty card. The old script remains in `projects/`.
 - **↶ Undo / ↷ Redo**: walks the input history (see 6.6).
 - **Line list**: click a card to select it. **+ Add**, **↑ Up / ↓ Down**, **Duplicate**, **Delete**, and **Auto-split long text** are available.

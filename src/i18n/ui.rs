@@ -2222,5 +2222,13 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "將在獨立迴路中僅提取人聲（去除 BGM·音樂）後註冊。首次使用會自動下載人聲分離模型（約 316MB）與執行環境，處理需要數十秒。",
         "Enregistre après extraction de la voix seule (suppression BGM/musique) dans un circuit dédié. Au premier usage, le modèle (~316 Mo) et le moteur sont téléchargés automatiquement ; traitement en plusieurs dizaines de secondes.",
         "Registra tras extraer solo la voz (eliminando BGM/música) en un circuito dedicado. En el primer uso se descargan automáticamente el modelo (~316 MB) y el entorno; el proceso tarda decenas de segundos."
+    ),
+    e!(
+        "台本を保存しました: {}",
+        "Script saved: {}",
+        "台本已保存：{}",
+        "台本已儲存：{}",
+        "Script enregistré : {}",
+        "Script guardado: {}"
     )
 ];
