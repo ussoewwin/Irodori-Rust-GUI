@@ -622,31 +622,750 @@ irodori-rust play <wav>            Preview via WASAPI/MCI (waits up to 10 s, the
 
 ### 13.3 MCP server
 
-`irodori-rust.exe --mcp` starts the built-in Model Context Protocol server over stdio (newline-delimited JSON-RPC 2.0) for AI-agent control. It shares the workspace with the GUI and exposes 25 tools (see the README MCP section for the client configuration and full tool descriptions).
+`irodori-rust.exe` includes a built-in **Model Context Protocol (MCP)** server so AI agents can inspect and operate the app programmatically (implementation: `src/mcp.rs`). It exposes **25 tools** covering model management, voice registration/editing/deletion, voice design, speech synthesis (single lines and whole scripts), bundle export (WAV / ZIP), the reading dictionary, and application settings.
 
-- Status: `get_status`, `list_devices`, `unload_model`
-- Models: `list_models`, `download_model`, `delete_model`
-- Voices: `list_voices`, `register_voice`, `update_voice`, `replace_voice_audio`, `delete_voice`, `design_voice`
-- Synthesis: `synthesize`
-- Scripts & bundles: `list_scripts`, `get_script`, `create_script`, `update_script`, `delete_script`, `synthesize_script`, `export_bundle`
-- Dictionary: `list_dictionary`, `set_dictionary_entry`, `delete_dictionary_entry`
-- Settings: `get_settings`, `update_settings`
+#### 1. Architecture and basic behavior
+
+- **Transport**: standard input/output (stdio) only, using **newline-delimited JSON-RPC 2.0 (one JSON object per line)**. It does **not** use the `Content-Length`-header framing used by some MCP stdio implementations. `stdout` carries only JSON-RPC response messages; log/diagnostic lines are never mixed into stdout (startup failures go to stderr).
+- **Standalone process**: `--mcp` starts a dedicated server process without opening the GUI window (`speech.dll` itself is loaded lazily when `list_devices`, `get_status` or synthesis tools run). It can coexist with a running GUI as a separate process.
+- **Shared workspace files**: settings (`config/settings.json`, `config/reading_dictionary.json`), voices (`voices/index.json` and `voices/<id>/`), scripts (`projects/<id>.json`), models (`models/`) and exports (`outputs/`) are the **same files used by the GUI and the local HTTP API**.
+- **Lazy engine loading**: `speech.dll` and models are loaded when tools that need them are called. After a synthesis, the loaded model stays in memory, so subsequent syntheses with the same model skip reloading; switching to another model unloads the previous one first.
+- **Sequential execution**: a single MCP process handles incoming lines one at a time. While a long tool call (model download, multi-card synthesis) is running, later requests are not answered until it finishes. Calls are **not** processed concurrently.
+- **Language**: in MCP mode, message strings that go through the app's string table `t()` (argument/schema errors, engine errors, audio-processing and storage errors, default new-script names) are **fixed to English**, independent of `config/settings.json`'s `language`, and they do not change the GUI's language. Exceptions (values that intentionally stay Japanese) are listed precisely in **5.7**.
+
+#### 2. Startup, shutdown and environment variables
+
+**How to start it**
+
+Any of these puts the executable into MCP mode (normally the client config passes `args: ["--mcp"]`):
+
+- `--mcp` appears **anywhere** in the command-line arguments (`args.iter().any(|a| a == "--mcp")`), e.g. `irodori-rust.exe devices --mcp` still starts MCP mode rather than `devices`.
+- The **first** argument is `mcp` (`irodori-rust.exe mcp`).
+
+**Environment variables**
+
+| Variable | Effect | Default when unset |
+|---|---|---|
+| `IRODORI_ROOT` | Workspace root folder (parent of `config/`, `voices/`, `projects/`, `models/`, `outputs/`). | Searches upward up to 5 parent folders of the executable's location and the current working directory for `runtime/speech/speech.dll`; falls back to the executable's folder. |
+| `IRODORI_SPEECH_DIR` | Folder containing `speech.dll` / `speech.exe`. | `<root>/runtime/speech` |
+
+- Model files are stored under **`<root>/models/`** (the server passes `<root>/models` to `speech.exe` through the `SPEECH_MODEL_DIR` environment variable when querying the model catalog). Downloads use `curl.exe` (searched in order: `C:\Windows\System32\curl.exe` → `C:\Program Files\Git\mingw64\bin\curl.exe` → `curl.exe` on `PATH`).
+- Before entering the MCP loop, `main()` calls `store::ensure_workspace()` to create the required folders (`config`, `voices`, `projects`, `models`, `temp`, `outputs`, `cache`, ...). If that fails, the program prints an error to stderr (prefixed `エラー: `) and exits with code `1` **before** starting the MCP server.
+
+**How to stop it**
+
+- When the client **closes stdin (sends EOF)**, the line-reading loop ends and the process exits cleanly with **exit code `0`**.
+- Blank lines are skipped. A line that is not valid JSON returns a `-32700` parse error and the server keeps running for subsequent lines.
+
+#### 3. Registering with an MCP client
+
+Use the `mcpServers` JSON format common to MCP clients, with the **absolute path** to `irodori-rust.exe` in a folder that contains `runtime/speech/` alongside it.
+
+```json
+{
+  "mcpServers": {
+    "irodori-rust": {
+      "command": "<path-to-Irodori-Rust-GUI>\\irodori-rust.exe",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+To use a specific workspace folder, pass `IRODORI_ROOT` through `env`:
+
+```json
+{
+  "mcpServers": {
+    "irodori-rust": {
+      "command": "<path-to-Irodori-Rust-GUI>\\irodori-rust.exe",
+      "args": ["--mcp"],
+      "env": {
+        "IRODORI_ROOT": "<absolute path to workspace>"
+      }
+    }
+  }
+}
+```
+
+- Escape backslashes in JSON Windows paths as `\\`, or use forward slashes `/`.
+- **Protocol framing check**: because this server speaks **newline-delimited JSON** rather than `Content-Length`-header framing, verify that your client/MCP bridge uses newline-delimited JSON on stdio. If your client expects header framing, connect through a newline-delimited bridge or talk to it directly (see the Python example in 7.2). To verify connectivity, call `get_status` and check for `ok: true` and `server.name: "irodori-rust"`.
+
+#### 4. Protocol specification
+
+##### 4.1 Message format and request IDs
+
+- One JSON value per line. **Batch requests** (JSON arrays) are accepted: the server returns an array of responses for the elements that produce responses, or **no response at all** if the batch contains only notifications. An **empty batch `[]`** returns a single JSON-RPC error object with code `-32600` (`Invalid Request: empty batch`).
+- `"jsonrpc": "2.0"` is required. Non-object values or a `jsonrpc` value other than `"2.0"` get an `-32600` (`Invalid Request`) response with `id: null`.
+- Messages **with an `id`** are treated as requests: they are processed and answered with the same `id` (string or number).
+- **Messages without an `id` are treated as notifications: they are neither executed nor answered.** In particular, `{"jsonrpc":"2.0","method":"tools/call","params":{...}}` **without `id` never runs the tool and never returns anything** — always include an `id`.
+- Any method starting with `notifications/` (including `notifications/initialized` and `notifications/cancelled`) is ignored regardless of whether `id` is present.
+
+##### 4.2 Supported methods
+
+| Method | `result` in the response / behavior |
+|---|---|
+| `initialize` | See **4.3** |
+| `notifications/*` | Notification; no response |
+| `ping` | `{}` |
+| `tools/list` | `{"tools": [...25 tool definitions...]}`; each definition has `name`, `description`, `inputSchema`, and `annotations` |
+| `tools/call` | Calls `params.name` with `params.arguments` (must be an object when provided; omitted or `null` becomes `{}`). Result/error rules in **4.4** |
+| `resources/list` | `{"resources": []}` (resources are not exposed) |
+| `resources/templates/list` | `{"resourceTemplates": []}` |
+| `prompts/list` | `{"prompts": []}` (prompts are not exposed) |
+| `logging/setLevel` | `{}` (no logging behavior change) |
+| Anything else | JSON-RPC error `-32601` (`Method not found: <method>`) |
+
+Example request lines to write to stdin:
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"my-agent","version":"1.0"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
-{"jsonrpc":"2.0","id":2,"method":"tools/list"}
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"synthesize","arguments":{"text":"こんにちは。","model":"pdd-4","out":"outputs/hello.wav"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_status","arguments":{}}}
 ```
 
-- Results are JSON text in `result.content[0].text`; tool errors return `isError: true` with a message.
-- Arguments are validated against the JSON Schema from `tools/list` (unknown arguments, wrong types, out-of-range values and invalid enums are rejected).
-- `synthesize` applies voice effects, speed, trailing silence and optional dictionary replacement in the same order as the GUI; `synthesize_script` renders a saved script and saves results/statuses back to it. Partial `generation` updates in `update_script` merge into existing settings; when only some cards are rendered, unregenerated continuation results after regenerated cards are cleared so stale audio is not bundled.
-- MCP error messages (engine, audio and storage errors included) are in English. Stored card statuses keep their canonical Japanese values (e.g. `完了`, `失敗`); `update_settings` `language` updates the GUI language on the next GUI launch (the running MCP process stays in English).
-- Model IDs and aliases are case-insensitive (`Q5_K`, `q5_k`, `PDD4`, `pdd_4`, `v5-mf`, etc.). `synthesize` appends `.wav` to `out` when it has no extension.
-- `synthesize_script` accepts a partial `generation` object applied only to that run (the script's saved `generation` is unchanged; results rendered with an overridden `generation` won't match the script's default signature for GUI bundles until rendered with matching settings). Each card uses its voice's model.
-- `export_bundle` accepts `gap_seconds` (0–10 s) to insert silence between lines for WAV bundles (not supported with `format: "zip"`). When omitted it uses `bundle_gap_seconds` from settings (initial 0.0 s); pass `0` for no inserted gap.
-- Models needed by `synthesize`, `design_voice` or `synthesize_script` are downloaded automatically when missing.
+##### 4.3 `initialize` response and protocol versions
+
+Supported protocol versions: **`2024-11-05`**, **`2025-03-26`**, **`2025-06-18`**. If `params.protocolVersion` is one of those three strings, the server returns that exact version; if it is missing or any other value, it returns **`2025-06-18`**.
+
+Actual response shape when requesting `"2025-06-18"` (the long `instructions` string abbreviated):
+
+```json
+{
+  "id": 1,
+  "jsonrpc": "2.0",
+  "result": {
+    "capabilities": { "tools": { "listChanged": false } },
+    "protocolVersion": "2025-06-18",
+    "serverInfo": {
+      "name": "irodori-rust",
+      "title": "Irodori-Rust-GUI",
+      "version": "0.1.0"
+    },
+    "instructions": "Irodori-Rust-GUI MCP server for local Irodori-TTS v5 speech synthesis. ..."
+  }
+}
+```
+
+- `capabilities.tools.listChanged` is `false` (tool list never changes at runtime). `resources` and `prompts` capabilities are not advertised.
+
+##### 4.4 Tool results vs. errors — the two distinct failure shapes
+
+Failures arrive in **two different shapes**. Clients must check both.
+
+**(a) JSON-RPC protocol errors (`error` field present, no `result`)**
+
+| Code | When it happens | Example `message` |
+|---:|---|---|
+| `-32700` | Line failed to parse as JSON (`id` is `null`) | `Parse error: ...` |
+| `-32600` | Not an object, `jsonrpc` is not `"2.0"`, or an empty batch `[]` was sent | `Invalid Request` / `Invalid Request: empty batch` |
+| `-32601` | Method is not supported | `Method not found: foo/bar` |
+| `-32602` | `tools/call` `params.name` is **not one of the 25 tool names** | `Unknown tool: not_a_tool` |
+
+**(b) Tool result (`result` present)**
+
+Success shape (`result.content[0].text` is a pretty-printed JSON string that you parse again to get the tool's return object):
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": {
+    "content": [
+      { "type": "text", "text": "{\n  \"ok\": true,\n  ...\n}" }
+    ],
+    "isError": false
+  }
+}
+```
+
+Failure shape when the tool name **is** one of the 25 tools but argument validation or execution fails: `isError` is `true`, and `content[0].text` is a **plain-text English error message (not JSON)**. Always check `isError` before JSON-parsing `text`.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": {
+    "content": [
+      { "type": "text", "text": "Missing required argument: text" }
+    ],
+    "isError": true
+  }
+}
+```
+
+- **Important exception (`isError: false` on partial failure)**: `synthesize_script` finishes all remaining cards even if some fail during generation, and returns **`isError: false`**. In that result object, `ok` equals `(failed_count == 0)`. Callers **must check `ok` (or `failed_count`) inside the returned JSON** for `synthesize_script`, not only `isError`.
+
+**Strict schema validation and exact error message templates**
+
+Before running a tool, `arguments` are checked against the `inputSchema` published in `tools/list` (see `validate_value` in `src/mcp.rs`). **Every object — the top-level arguments and nested `generation`, `effects` and `cards[]` objects alike — has `additionalProperties: false`**, so any unknown key anywhere fails with `isError: true` and no tool code runs.
+
+| Violation | Exact `content[0].text` message format |
+|---|---|
+| `arguments` is not a JSON object (array, string, number...) | `Tool arguments must be a JSON object` |
+| Missing required key | ``Missing required argument: <path>`` (nested keys joined by `.`, array indices as `cards[0].text`) |
+| Unknown top-level argument | ``Unknown argument: <name>`` |
+| Unknown nested property | ``Unknown property: <path>`` (e.g. ``Unknown property: generation.bogus``) |
+| Wrong type | ``Argument `<path>` must be of type <string\|boolean\|integer\|number\|object\|array>`` (for `integer`, numbers with zero fractional part also pass) |
+| Numeric / string-length / array-length limits | ``Argument `<path>` must be >= <min>`` / ``must be <= <max>`` / ``must be at least <n> characters`` / ``must be at most <n> characters`` / ``must have at least <n> items`` / ``must have at most <n> items`` |
+| Value not in `enum` | ``Argument `<path>` is not an allowed value`` |
+
+- **Schema checks run before trimming.** For example, `text` has `minLength: 1` on the raw string, so `"   "` passes schema validation, then fails at execution time with `text must not be empty.` (`isError: true`).
+- Validation errors are returned as **`isError: true` tool results** (not JSON-RPC `-32602`). Only an unknown tool **name** returns JSON-RPC `-32602`.
+
+**Tool annotations (`annotations` in `tools/list`)**
+
+| Category | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
+|---|---|---|---|---|
+| Read-only tools (8): `get_status`, `list_devices`, `list_models`, `list_voices`, `list_scripts`, `get_script`, `list_dictionary`, `get_settings` | `true` | `false` | `true` | `true` |
+| Destructive-hint tools (5): `delete_model`, `delete_voice`, `delete_script`, `delete_dictionary_entry`, `unload_model` | `false` | `true` | `false` | `true` |
+| All other tools (12): create/update/download/synthesize/export tools | `false` | `false` | `false` | `true` |
+
+- Annotations are hints only; there is **no confirmation prompt** in MCP tools. Destructive-hint tools run immediately.
+
+#### 5. Common data types and conventions
+
+##### 5.1 Paths and `relative_path`
+
+- Path arguments (`audio_path`, `out`, `reference_audio`, `continuation_wav`, ...) accept either an **absolute path** or a **path relative to the workspace root** (the `IRODORI_ROOT`/`root` folder, e.g. `outputs/hello.wav`). Both `\` and `/` separators work on Windows.
+- Returned `path` fields are **absolute path strings** (separator style can mix `\` and `/` depending on how the path was joined).
+- `relative_path` (forward-slash relative path from the workspace root) is added **only when the returned file path lies inside the workspace root**. If `out` points outside the workspace root, there is **no `relative_path` key** in the result. It is likewise omitted when `path` is `""` (unresolved model path in `list_models`).
+
+##### 5.2 Specifying a model (`model` argument)
+
+All `model` arguments accept canonical IDs or the aliases below, **case-insensitively**, through the same resolver used by the HTTP API (`models::map_model_alias`).
+
+| Canonical model ID (returned in `model` fields) | Accepted aliases (case-insensitive) |
+|---|---|
+| `irodori-tts-v5:q5_k` | `q5_k` · `q5` · `v5` · `default` · `irodori` · `irodori-tts-v5` · `irodori-tts-v5-small` (canonical IDs themselves are also case-insensitive, e.g. `IRODORI-TTS-V5:Q5_K`) |
+| `irodori-tts-v5:q8_0` | `q8` · `q8_0` (canonical ID works too) |
+| `irodori-tts-v5-mf:q8_0` | `mf` · `v5-mf` · `irodori-tts-v5-small-mf` (and legacy `irodori-tts-v5-mf:q4_k` / `:q5_k` / `:f16` normalize to `:q8_0`) |
+| `irodori-tts-v5-pdd4:q8_0` | `pdd-4` · `pdd4` · `pdd_4` · `pdd-4step` · `pdd-4-step` · `irodori-tts-v5-small-pdd-4step` |
+| `irodori-tts-v5-pdd2:q8_0` | `pdd-2` · `pdd2` · `pdd_2` · `pdd-2step` · `pdd-2-step` · `irodori-tts-v5-small-pdd-2step` |
+
+- Legacy lowercase IDs `irodori-tts-v5:q4_k` and `irodori-tts-v5:f16` also normalize to `irodori-tts-v5:q5_k` and `irodori-tts-v5:q8_0` respectively via `normalize_model_id`.
+- Any string that does not resolve to one of the 5 canonical IDs fails with:
+  ``Unknown model '<input>'. Available models: irodori-tts-v5:q5_k, irodori-tts-v5:q8_0, irodori-tts-v5-mf:q8_0, irodori-tts-v5-pdd4:q8_0, irodori-tts-v5-pdd2:q8_0`` (`isError: true`).
+
+##### 5.3 `generation` object
+
+The `generation` argument is a JSON object in which you pass **only the fields you want to set**. Every `generation` schema rejects keys not listed below.
+
+| Field | Type | Allowed range | Default when omitted (`Generation::default()`) |
+|---|---|---|---|
+| `steps` | integer | 1–120 | omitted (`null` internally) → model default: 40 for Q5_K / Q8_0, 4 for v5-MF / PDD-4, 2 for PDD-2 |
+| `duration_scale` | number | 0.5–1.5 | `1.0` |
+| `seed` | integer | 0–9007199254740991 (2^53−1) | omitted (`null` internally) → random seed (the actual seed used is returned in `seed`) |
+| `cfg_scale_text` | number | 0–10 | `3.0` (standard v5 only) |
+| `cfg_scale_speaker` | number | 0–10 | `5.0` (standard v5 only) |
+| `cfg_scale_voice` | number | 0–10 | `3.0` (passed to speech.cpp as `cfg_scale_voice_caption`; standard v5 only) |
+| `cfg_scale_style` | number | 0–10 | `5.0` (passed to speech.cpp as `cfg_scale_instructions`; standard v5 only) |
+| `cfg_scale_tag` | number | 0–10 | `5.0` (standard v5 only) |
+| `cfg_guidance_mode` | string | `"independent"` / `"alternating"` | `"independent"` |
+| `cfg_min_t` | number | 0–1 | `0.5` |
+| `cfg_max_t` | number | 0–1 | `1.0` |
+| `cfg_min_t_voice` | number | 0–1 | `0.7` |
+| `cfg_min_t_style` | number | 0–1 | `0.7` |
+| `cfg_min_t_tag` | number | 0–1 | `0.7` |
+| `sway_coeff` | number | -1 to 1.5 | `-1.0` |
+| `seconds` | number | 0.5–60 | omitted (`null` internally) → automatic length |
+| `speaker_kv_scale` | number | 0.01–10 | omitted → model default |
+| `truncation_factor` | number | 0.01–10 | omitted → model default |
+| `rescale_k` | number | 0.01–100 | omitted → disabled |
+| `rescale_sigma` | number | 0.01–100 | omitted → disabled |
+
+Additional validation rules (`Generation::validate()` after schema checks):
+
+- `cfg_min_t` must not exceed `cfg_max_t` (else `Condition start must not exceed the end.`).
+- `rescale_k` and `rescale_sigma` must be **specified together** (setting only one fails with `"Specify both rescale fields."`).
+- CFG fields are forwarded **only to standard v5 (`irodori-tts-v5:*`)**; v5-MF and PDD models ignore them without error.
+- **`null` values are rejected by the schema.** Sending `null` for `steps`, `seed`, `seconds`, `rescale_k`, etc. fails schema validation with e.g. ``Argument `generation.steps` must be of type integer``. To leave a field at its default in a fresh `generation` object, **omit that key** rather than passing `null`.
+- Consequently, with `update_script`'s partial `generation` merge, you **cannot reset a previously set `steps` or `seed` back to "unset (`null`)"** through the tool (you can change it to another integer, or create a new script).
+
+##### 5.4 `effects` object (voice effects)
+
+Per-card / per-call voice effects. All 8 fields are optional (omitted fields use defaults via serde defaults), and unknown keys are rejected.
+
+| Field | Type | Range | Default | What it does |
+|---|---|---|---|---|
+| `volume` | number | 0.0–2.0 | `1.0` | Waveform gain multiplier (clamped to `[-1, 1]`). |
+| `pitch` | number | 0.5–2.0 | `1.0` | Pitch shift via FFmpeg `rubberband=pitch=<value>:formant=preserved` (duration preserved). **Any value other than 1.0 requires FFmpeg (rubberband)**. |
+| `intonation` | number | 0.0–2.0 | `1.0` | Deviations beyond ±0.05 (code checks `abs(intonation - 1.0) > 0.05` for the Style Caption hint and `abs(intonation - 1.0) > 0.02` for loudness-envelope processing; see exact thresholds below) add an intonation Style Caption instruction and expand/flatten the short-time loudness envelope. |
+| `short_pause_ms` | number | 0.0–500.0 | `150.0` | Target length (ms) for short interior silence gaps (< 280 ms). |
+| `long_pause_ms` | number | 80.0–2000.0 | `370.0` | Target length (ms) for long interior silence gaps (≥ 280 ms). |
+| `joy` | number | 0.0–1.0 | `0.0` | Values > 0.02 append a joy-intensity instruction to Style Caption. |
+| `anger` | number | 0.0–1.0 | `0.0` | Values > 0.02 append an anger-intensity instruction. |
+| `sadness` | number | 0.0–1.0 | `0.0` | Values > 0.02 append a sadness-intensity instruction. |
+
+Exact thresholds and processing order:
+
+- **Style Caption additions**: `joy` / `anger` / `sadness` above `0.02`, and `intonation` differing from `1.0` by more than `0.05` (`abs(intonation - 1.0) > 0.05`), generate Japanese style instructions appended to `style_caption` separated by `。` (no separator if `style_caption` is empty). Note that these appended instructions are Japanese text strings in `store.rs` even in MCP mode (they are model prompts, not UI text). The stored card `style_caption` is not modified.
+- **Audio DSP order** (identical to the GUI and CLI `synth`): **`pauses → intonation envelope → volume → pitch (rubberband) → speed (FFmpeg atempo) → trailing silence`**. Skipped when unchanged (intonation envelope runs when `abs(intonation - 1.0) > 0.02`).
+- **Pause adjustment** is skipped entirely when **both** `short_pause_ms` and `long_pause_ms` are within `0.5` ms of their defaults (`150` / `370`), preserving the model's natural pauses. When active, interior silence runs (≥ 40 ms, threshold = max(1% of peak, 0.0005)) are classified as short (< 280 ms) or long (≥ 280 ms) and replaced with the target lengths. Leading and trailing silence are not modified.
+
+##### 5.5 Card input object (`cards` elements in `create_script` / `update_script`)
+
+`cards` must be an array of **1–1000** objects (empty arrays and >1000 items fail schema validation).
+
+| Field | Required | Type / constraint | Default when omitted |
+|---|---|---|---|
+| `text` | **yes** | string (max 100,000 chars). `""` is allowed at creation, but empty cards are skipped by bundle checks and rejected when explicitly selected by `ordinals`. | — |
+| `id` | no | string of **exactly 32 alphanumeric characters** | auto-generated 32-hex-character UID |
+| `voice_id` | no | string: a registered voice's **`id` or exact `name`**. If given non-empty, it is resolved and stored as the canonical voice `id`. Duplicate names fail — use the `id`. | `""` (unassigned) |
+| `style_caption` | no | string (max 2,000 chars; stored untrimmed as passed) | `""` (falls back to the voice's `style` at synthesis time) |
+| `continuation` | no | boolean; **`cards[0]` is always forced to `false`** even if you pass `true` | `false` |
+| `speed` | no | number (0.75–1.5) | `1.0` |
+| `silence` | no | number (0.0–10.0), trailing silence seconds appended to this card's rendered audio | `0.0` |
+| `effects` | no | `effects` object (5.4) | default `effects` |
+| `filename` | no | string (card filename field, kept compatible with GUI cards) | `""` |
+
+- Duplicate `id` values within `cards` fail with ``cards[i]: duplicate card id ...`` (`isError: true`). Passing a `voice_id` that matches **no registered voice** fails with ``cards[i]: Voice not found: ...`` (`cards` never leaves an arbitrary unknown `voice_id` string — only `""` or an existing registered voice's `id`).
+
+##### 5.6 `Settings` return shape (differs from other tools)
+
+`get_settings` and `update_settings` return the **`Settings` object directly** in `content[0].text`. They do **not** wrap it in `{ "ok": true, ... }` and there is **no `ok` key** — parse `text` and read the fields directly.
+
+The exact 20 fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | integer | Schema version (normalized to `2`) |
+| `device` | string | `auto` / `gpu` / `cpu` / device name |
+| `codec_decoder` | string | `original` / `w768-48k` / `w384-48k` |
+| `theme` | string | `light` / `dark` / `system` |
+| `language` | string | Internal name (`Japanese`, `English`, `ChineseSimp`, `ChineseTrad`, `French`, `Spanish`) |
+| `ui_scale` | number | UI zoom factor (0.8–1.6; GUI combo offers 1.0 / 1.1 / 1.25 / 1.5) |
+| `auto_export` | boolean | Auto-copy rendered WAVs on completion (also the default `auto_export` for `synthesize_script`) |
+| `custom_output` | boolean | Use custom export folder |
+| `output_dir` | string | Custom export folder path (must be absolute when `custom_output` is `true`) |
+| `custom_pattern` | boolean | Use custom filename pattern |
+| `pattern` | string | Filename pattern (default `$連番$_$話者名$_$日付$`; tokens `$連番$` · `$話者名$` · `$テキスト$` · `$日付$`) |
+| `txt` | boolean | Write sidecar `.txt` on export (also used in bundle ZIPs) |
+| `bundle_gap_seconds` | number | Default gap (seconds) between lines in bundle WAVs (0.0–5.0, default `0.0`) |
+| `last_project` | string | Script ID the GUI restores at startup |
+| `http_api_enabled` | boolean | Whether the **GUI** auto-starts its local HTTP API on launch (does **not** start an HTTP server in MCP) |
+| `http_api_port` | integer | HTTP API port (1024–65535, default `9880`) |
+| `show_startup_guide` / `auto_browser` / `restore_input` / `inherit` | boolean | Legacy compatibility fields (read in `get_settings`, not editable via `update_settings`) |
+
+##### 5.7 Exact language breakdown (what is English vs. Japanese)
+
+| Field / message | Language returned in MCP mode |
+|---|---|
+| Schema validation errors and runtime error strings (`isError: true` `content[0].text`) | **English** — including engine, audio, and storage errors that go through `t()`. |
+| Default script `name` when omitted in `create_script` | `"Untitled script"` (English). |
+| `get_status` `engine.loaded_model` when no model is loaded | `"No model loaded"` (English). When a model is loaded: `"<model_id> @ <device>"` (e.g. `"irodori-tts-v5-pdd4:q8_0 @ Vulkan1"`). |
+| Card `status` stored in scripts (and in `synthesize_script` `generated[].status`) | **Fixed Japanese strings** (shared data format with the GUI; not translated): `未生成` (not generated), `待機中` (queued), `完了` (done), `生成完了・書き出し失敗` (generated; export failed), `失敗` (failed), `停止` (stopped), and `中断（再生成できます）` (interrupted — produced when loading a script saved mid-run). MCP calls themselves normally produce `未生成`, `完了`, `生成完了・書き出し失敗`, or `失敗`. |
+| `list_models` `name`, `group_label`, `size_label`, `description` | **Japanese** catalog literals returned verbatim (e.g. `"標準 v5（標準・Q5_K・おすすめ）"`, `"約 1.25 GB"`). `id`, `quant`, `steps`, etc. are unchanged. |
+| Style Caption instructions auto-added by `effects` (joy/anger/sadness/intonation) | **Japanese** prompt text hard-coded in `store.rs` (`instruction_suffix`), sent to the model only; not shown as UI text. |
+| Voice names, `style_caption`, script `name`, card `text` | Returned verbatim as stored/registered. |
+
+#### 6. Complete reference for all 25 tools
+
+Every tool validates `arguments` strictly against `inputSchema` from `tools/list` (`additionalProperties: false` on all objects). Missing required arguments, wrong types, out-of-range values, or unknown keys return **`isError: true`** with an English message in `content[0].text` and **run nothing**. Only an unknown tool **name** returns JSON-RPC error `-32602`.
+
+- Descriptions below describe the **object obtained by parsing `result.content[0].text` as JSON** (for `get_settings` and `update_settings`, that JSON is the `Settings` object itself, without `ok`).
+- Common **`voice` object** (returned by `list_voices` and inside `register_voice` / `update_voice` / `replace_voice_audio` results):
+  `id` (string, 32 chars) · `name` (string) · `model` (string, canonical ID) · `revision` (int) · `sound_revision` (int) · `style_caption` (string) · `caption` (string, kept equal to `style_caption`) · `style` (string, effective Style Caption: `style_caption` if non-empty else `caption`) · `audio` (string, relative path such as `voices/<id>/<file>.wav`) · `avatar` (string, relative path or `""`) · `audio_exists` (boolean, whether the reference file exists on disk). If a voice record contains a `creation` field, it is included too.
+
+##### 6.1 Status and devices (3 tools)
+
+- **`get_status`** (read-only)
+  - **Arguments**: none (`{}`).
+  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "0.1.0"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 20-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `5`; `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
+    - `engine` is `{speech_cpp_version, loaded_model, devices: [{name, kind, description, total_bytes, free_bytes}]}` on success, or **`{error: "<message>"}`** if engine initialization (`speech.dll` load) fails. Even in that failure case `get_status` returns `isError: false` with `ok: true`.
+  - **Notes**: First call loads `speech.dll` (does not load a model yet, so no model VRAM is allocated). Model status queries spawn `speech.exe models --json` briefly.
+
+- **`list_devices`** (read-only)
+  - **Arguments**: none.
+  - **Returns**: `devices` (array of `{name, kind, description, total_bytes, free_bytes}`; `kind` is e.g. `"gpu"`, `"igpu"`, `"cpu"`), `auto_device` (device chosen for `auto` — discrete GPU first, then integrated GPU, else `"cpu"`), `auto_label` (display label string).
+  - **Notes**: Returns `isError: true` if `speech.dll` cannot be loaded.
+
+- **`unload_model`** (`destructiveHint: true`)
+  - **Arguments**: none.
+  - **Returns**: `{ok: true, unloaded: true}` if a model was loaded in the MCP process; `{ok: true, unloaded: false, note: "The MCP server has not loaded the engine yet."}` if the engine has not been initialized yet.
+  - **Notes**: Unloads **only the model inside this MCP process** (frees its VRAM). Never affects a running GUI's model. Reloaded automatically on the next synthesis.
+
+##### 6.2 Models (3 tools)
+
+- **`list_models`** (read-only)
+  - **Arguments**: none.
+  - **Returns**: `models` (5 items in fixed order: Q5_K, Q8_0, v5-MF, PDD-4, PDD-2), `catalog_error` (string or `null`).
+    - Each item: `id`, `name` (Japanese), `group_label` (Japanese), `quant`, `size_label` (Japanese), `description` (Japanese), `steps` (int), `max_seconds` (float, `60.0`), `supports_voice_design` (bool), `supports_cfg` (bool), `supports_fast_decoder` (bool), `is_external_distill` (bool), `fetched` (bool), `partial_bytes` (int, size of `.partial` when downloading; `0` otherwise), `size_bytes` (int, actual file size when fetched else catalog expected size or `0`), `path` (absolute path, or `""` if unresolved), `relative_path` (only when `path` is non-empty and inside workspace root), `error` (only if this item failed to resolve).
+  - **Notes**: `fetched` checks **file existence and size match** only (SHA-256 is not recomputed). When `catalog_error` is non-null, `isError` is still `false` and items report `fetched: false`.
+
+- **`download_model`**
+  - **Arguments**: `model` (**required**, string — model ID or alias).
+  - **Returns**: `ok` (`true`), `model` (canonical ID), `downloaded` (bool, `!already_present`), `already_present` (bool, whether `fetched` was already true before the call), `path`, `relative_path` (when inside root), `size_bytes` (int, completed file size), `elapsed_ms` (int, wall-clock ms).
+  - **Notes and constraints**:
+    - Downloads **1.2–1.8 GB** synchronously; **no response is sent until it completes**. Use a generous client timeout.
+    - Resumes partial downloads from a `.partial` file via HTTP Range, and verifies **file size and SHA-256** (when `sha256` is present in the catalog) after download; on mismatch the `.partial` is deleted and `isError: true` is returned.
+    - If a file of the expected size already exists, it is returned without downloading again (`already_present: true`, tiny `elapsed_ms`).
+
+- **`delete_model`** (`destructiveHint: true`)
+  - **Arguments**: `model` (**required**, string).
+  - **Returns**: `ok` (`true`), `model` (canonical ID), `removed` (bool — `true` if the GGUF or `.partial` was deleted, `false` if nothing existed; `false` still returns `ok: true`, `isError: false`).
+  - **Notes**: Resolves source path via the model catalog; catalog resolution failure returns `isError: true`. If the model is currently loaded in the MCP process (or in the GUI), Windows file locking can make deletion fail with an error; calling `unload_model` first (and closing the GUI) avoids lock failures.
+
+##### 6.3 Voices (6 tools)
+
+The `voice` argument (used to address an existing voice) accepts a voice **`id`** or **exact `name`**. If multiple voices share that `name`, the call fails with `Voice name '<name>' is ambiguous (<n> voices share it). Use the voice id instead.` — pass the `id` instead.
+
+- **`list_voices`** (read-only)
+  - **Arguments**: none.
+  - **Returns**: `voices` (array of common `voice` objects), `count` (int).
+
+- **`register_voice`**
+  - **Arguments**:
+    - `name` (**required**, string, 1–80 chars after trimming)
+    - `audio_path` (**required**, string, path to source audio file)
+    - `model` (optional, string — model ID or alias; default `irodori-tts-v5:q5_k`)
+    - `style_caption` (optional, string, up to 2,000 chars; default `""`)
+  - **Returns**: `ok` (`true`), `voice` (the newly registered `voice` object; `audio` is `voices/<new-id>/<uid>.wav`).
+  - **Notes and constraints**:
+    - Nonexistent `audio_path` → `isError: true` (`Audio file not found: ...`).
+    - Audio is normalized to **mono 48 kHz 24-bit WAV** and copied into `voices/<id>/`. Duration must be **1–120 seconds**; out-of-range audio is deleted from the target and rejected. **Non-WAV formats (MP3/FLAC/OGG/M4A/AAC, etc.) require FFmpeg** on the system / `runtime/ffmpeg/bin` / `IRODORI_FFMPEG`.
+    - Updates `voices/index.json`. No model download or synthesis is performed by this tool.
+
+- **`update_voice`**
+  - **Arguments**:
+    - `voice` (**required**, string, target ID or exact name)
+    - `name` (optional, string, 1–80 chars)
+    - `model` (optional, string — model ID or alias)
+    - `style_caption` (optional, string, max 2,000 chars; `""` clears it)
+  - **Returns**: `ok` (`true`), `voice` (updated `voice` object).
+  - **Notes and constraints**:
+    - At least **one** of `name`, `model`, `style_caption` must be supplied (else `isError: true`).
+    - Increments `revision` by 1. Updates `sound_revision` to the new `revision` **only if `model` or effective `style` actually changed** (same logic as the GUI's save button).
+
+- **`replace_voice_audio`**
+  - **Arguments**: `voice` (**required**, string), `audio_path` (**required**, string — new audio file).
+  - **Returns**: `ok` (`true`), `voice` (updated `voice` object), `duration_seconds` (float — normalized clip length in seconds).
+  - **Notes and constraints**: Same 1–120 s and normalization rules as `register_voice`. Writes to a **new** filename (`voices/<id>/<different-uid>.wav`), so **the previous reference audio file remains in `voices/<id>/`**. Increments `revision` by 1 and sets `sound_revision` equal to the new `revision`.
+
+- **`delete_voice`** (`destructiveHint: true`)
+  - **Arguments**: `voice` (**required**, string — ID or exact name).
+  - **Returns**: `ok` (`true`), `deleted` (`{id, name, model}`), `note` (the string `"Reference audio and avatar files remain under voices/<id>/."`).
+  - **Important notes**:
+    - Removes the entry from **`voices/index.json` only**. Reference WAVs and avatar images under `voices/<id>/` are **left on disk** (same as the GUI).
+    - **Script cards referencing that voice are not rewritten**: their `voice_id` keeps the deleted ID, so a later `synthesize_script` on those scripts fails at pre-check with `voice is not registered`. Clear `voice_id` to `""` or assign another voice with `update_script` first if needed.
+    - No confirmation prompt.
+
+##### 6.4 Voice design (1 tool)
+
+- **`design_voice`**
+  - **Arguments**:
+    - `voice_caption` (**required**, string — description of the voice; whitespace-only fails at runtime with `isError`)
+    - `model` (optional, string — default **`irodori-tts-v5:q5_k`**. `v5-mf` is rejected because it has `supports_voice_design: false`)
+    - `style_caption` (optional, string — Style Caption for sample generation; default `""`)
+    - `candidates` (optional, integer — **1–8**, default `1`)
+    - `generation` (optional, `generation` object from 5.3. **There are no top-level `steps` or `seed` arguments on this tool** — pass them inside `generation`, e.g. `{"steps": 4, "seed": 42}`)
+  - **Returns**: `ok` (`true`), `model` (canonical ID), `voice_caption`, `style_caption`, `candidates` (array of `{index: 1-based, path, relative_path, seed, sample_rate, duration_seconds, device}`), `hint` (English hint string).
+  - **Notes and constraints**:
+    - Reads a **fixed built-in Japanese sample sentence** (~50 chars); the sample text cannot be customized via an argument. WAVs are saved under `outputs/internal/<run_id>/voice_XX.wav`.
+    - Seeds: when `generation.seed` is set, candidate `i` (0-based) uses `generation.seed + i * 100000`; otherwise random seeds are used (returned in each candidate's `seed`).
+    - **Returned WAVs are not voices yet.** To keep a candidate, pass its `relative_path` (or `path`) as `audio_path` to `register_voice`.
+    - Automatically downloads the model first if not yet downloaded.
+
+##### 6.5 Single-line synthesis (1 tool)
+
+- **`synthesize`**
+  - **Arguments**:
+    - `text` (**required**, string — schema 1–100,000 chars; trimmed at runtime, empty after trim → `text must not be empty.`)
+    - `model` (optional, string — priority: ① this `model` → ② the `model` of `voice` if `voice` is given → ③ default `irodori-tts-v5:q5_k`)
+    - `voice` (optional, string — registered voice ID or exact name)
+    - `reference_audio` (optional, string — reference WAV/audio file path)
+    - `voice_caption` (optional, string — voice design from text; default `""`)
+    - `style_caption` (optional, string — Style Caption; priority: ① non-empty `style_caption` argument → ② `voice`'s `style` when `voice` is given → ③ `""`)
+    - `continuation_wav` (optional, string — preceding audio file for continuation)
+    - `original_text` (optional, string — text spoken in `continuation_wav`)
+    - `device` (optional, string — `auto` / `gpu` / `cpu` / device name; default `settings.json`'s `device`)
+    - `codec_decoder` (optional, string — enum `"original"` / `"w768-48k"` / `"w384-48k"`; default `settings.json`'s `codec_decoder`)
+    - `generation` (optional, `generation` object from 5.3)
+    - `steps` (optional, integer 1–120), `seed` (optional, integer 0–9007199254740991), `seconds` (optional, number 0.5–60), `duration_scale` (optional, number 0.5–1.5)
+      - These four top-level overrides are applied **after** `generation`, so they **win over** the same keys inside `generation` when both are provided.
+    - `speed` (optional, number 0.75–1.5, default `1.0`)
+    - `silence` (optional, number 0.0–10.0, default `0.0`, trailing silence seconds)
+    - `effects` (optional, `effects` object from 5.4)
+    - `apply_dictionary` (optional, boolean, default `false`)
+    - `out` (optional, string — output WAV path; **`.wav` is appended when omitted from the filename**; default is `outputs/exports/mcp_<YYYYMMDD>_<8hex>.wav`)
+  - **Returns**: `ok` (`true`), `path` (final WAV absolute path), `relative_path` (when inside root), `raw_path` (raw pre-effects WAV path `outputs/internal/<run_id>/01.wav`), `size_bytes` (int), `duration_seconds` (float, final WAV length), `sample_rate` (int), `seed` (int, actual seed used), `device` (string, actual execution device), `model` (string, canonical ID), `text` (string, text actually spoken after dictionary replacement), `dictionary_applied` (bool), `effects` (object, effective 8 effect values), `speed` (float), `silence` (float).
+  - **Exact behavior and constraints**:
+    - **When both `voice` and `reference_audio` are given, `voice` wins and overwrites `reference_audio` with that voice's reference audio.**
+    - Reference audio (via `voice` or `reference_audio`) **cannot be combined with `voice_caption`** (`Cannot combine reference audio/voice with voice_caption.`). `voice_caption` also requires a voice-design-capable model (v5-MF fails).
+    - `continuation_wav` **requires a non-empty `original_text`**. Nonexistent file paths return `isError: true`.
+    - `apply_dictionary: true` applies `config/reading_dictionary.json` to both `text` and `original_text` (returned `text` is the post-dictionary text). Default `false` never applies the dictionary (independent of any script's `dictionary_enabled`).
+    - Omitting `generation` uses `Generation` defaults (`duration_scale: 1.0`, `steps`/`seed`/`seconds` unset, default CFG values) — **not** any script's settings. Only `device` and `codec_decoder` fall back to `settings.json`.
+    - **Automatically downloads missing models** before synthesis (unlike the GUI's generate button, which refuses an undownloaded model). Call `list_models` first if you want to avoid surprise multi-GB downloads.
+    - FFmpeg is required when `pitch != 1.0`, `speed != 1.0`, or reference audio is non-WAV (`pitch` requires rubberband support). Without FFmpeg, returns `isError: true` (raw/intermediate WAVs may remain on disk).
+    - **Existing `out` files are overwritten without confirmation.** Omit `out` to get an auto-generated non-colliding filename.
+
+##### 6.6 Script (project) management (5 tools)
+
+- **`list_scripts`** (read-only)
+  - **Arguments**: none.
+  - **Returns**: `scripts` (array), `count` (int). Each item: `id`, `name`, `revision`, `card_count`, `non_empty_cards`, `dictionary_enabled`, `selected` (selected card ID), `modified_unix` (file mtime in UNIX seconds), `path`, `relative_path`. Sorted by `modified_unix` descending (ties fall back to directory enumeration order). Invalid/unreadable JSON files in `projects/` are skipped.
+
+- **`get_script`** (read-only)
+  - **Arguments**: `script_id` (**required**, string — **32 alphanumeric characters**; anything else fails at runtime with `Invalid script_id '...'` because schema only checks `type: string`).
+  - **Returns**: `script` (script object), `script_id` (string). `script` keys: `schema`, `id`, `revision`, `name`, `selected`, `dictionary_enabled`, `generation` (all 20 fields), `cards`. Each card contains all `Card` fields (`id`, `text`, `voice_id`, `style_caption`, `continuation`, `speed`, `silence`, `effects`, `filename`, `result`, `status`, `error`, `missing_voice_name`).
+  - **Notes**: Missing or corrupt files return `Script not found: <id>` (`isError: true`). `Project::normalize()` runs on load, so a card saved with `status` `"待機中"` or `"生成中"` is returned as `"中断（再生成できます）"`.
+
+- **`create_script`**
+  - **Arguments**: **all optional** (`{}` is valid).
+    - `name` (string, 1–200 chars after trim; default `"Untitled script"`)
+    - `cards` (array of 5.5 card inputs, 1–1,000 items; default one empty card)
+    - `generation` (5.3 object merged onto `Generation` defaults)
+    - `dictionary_enabled` (boolean, default `true`)
+  - **Returns**: `ok` (`true`), `script` (saved script object), `script_id`, `path`, `relative_path`.
+  - **Notes**: Writes a **new** `projects/<script_id>.json` (never overwrites an existing script). Right after creation `revision` is **`0`** and `selected` is the first card's `id`.
+
+- **`update_script`**
+  - **Arguments**:
+    - `script_id` (**required**, string, 32 alphanumeric characters)
+    - `name` (optional, string, 1–200 chars after trim)
+    - `cards` (optional, 5.5 array — **replaces the entire card list**)
+    - `generation` (optional, merged **field-by-field** into the script's existing `generation`)
+    - `dictionary_enabled` (optional, boolean)
+    - `selected` (optional, string — card `id` to select)
+  - **Returns**: `ok` (`true`), `script` (updated script object), `script_id`.
+  - **Notes and constraints**:
+    - At least **one** field besides `script_id` is required.
+    - **Passing `cards` discards all previous cards and their `result`s** and builds fresh cards from your array. To edit one card without losing others, first `get_script`, edit the array, and pass the full array. When passing both `cards` and `selected`, `selected` must match an `id` in the **new** `cards`.
+    - Increments `revision` by 1 and saves. `steps` / `seed` cannot be reset to `null` via `generation` (see 5.3).
+
+- **`delete_script`** (`destructiveHint: true`)
+  - **Arguments**: `script_id` (**required**, string, 32 alphanumeric characters).
+  - **Returns**: `ok` (`true`), `deleted_script_id` (string), `name` (name of deleted script).
+  - **Notes**: Deletes `projects/<script_id>.json` (32-alphanumeric restriction prevents path traversal). Missing/unreadable script files return `isError: true`. No confirmation, cannot be undone. Previously rendered WAV files under `outputs/` are **not** deleted.
+
+##### 6.7 Batch synthesis and bundle export (2 tools)
+
+- **`synthesize_script`**
+  - **Arguments**:
+    - `script_id` (**required**, string, 32 alphanumeric characters)
+    - `ordinals` (optional, array of integers ≥ 1, each within `1..number of cards` — **1-based card numbers** to render. Duplicates are removed and numbers are sorted ascending. Default: all cards with non-empty trimmed `text`)
+    - `generation` (optional, 5.3 object — **one-off override for this run only**; never changes the script's saved `generation`)
+    - `save_results` (optional, boolean — default `true`)
+    - `auto_export` (optional, boolean — default `settings.json`'s `auto_export`)
+    - `device` (optional, string — default `settings.json`'s `device`)
+    - `codec_decoder` (optional, string, enum `original` / `w768-48k` / `w384-48k` — default `settings.json`'s `codec_decoder`)
+  - **Execution pipeline (exact behavior)**:
+    1. **Up-front validation (if anything here fails, nothing is rendered and `isError: true` is returned)**:
+       - Every target card has non-empty `text` (empty cards are filtered out only when `ordinals` is omitted; explicitly selecting an empty card via `ordinals` errors with `Card N has empty text.`).
+       - Every target card has a `voice_id` matching a **registered voice's `id`** in `voices/index.json`. Unassigned or deleted voice IDs fail with `Card N: voice is not registered (voice_id=...). Assign a registered voice with update_script.` — **a single unassigned card blocks the entire run before rendering starts.**
+       - Voice `model` is a valid model, and the voice's reference audio file exists on disk.
+       - `effects` values, `speed` (0.75–1.5), and `silence` (0–10) are within range.
+       - `continuation: true` is not on card 1, and the previous card (`idx - 1`) either **already has a rendered audio file on disk** or **is itself in this run's target set** (`ordinals`).
+    2. **Sequential rendering**: target cards render in ascending card-number order. Each card uses **its voice's `model`** (`voice.model`) — `generation` overrides apply to sampling settings, not the model.
+       - Dictionary: `config/reading_dictionary.json` is applied to the card text when the script's `dictionary_enabled` is `true`.
+       - Style: card `style_caption` (falling back to the voice's `style` when empty), plus any `effects` instruction suffix.
+       - DSP: same order as 5.4. Raw WAVs go to `outputs/internal/<run_id>/<2-digit ordinal>.wav` (e.g. `01.wav`); processed WAVs are written alongside (or to the same path when no post-processing was needed).
+       - **Failures mid-run do not abort remaining cards**: a card that fails during synthesis, DSP, or file writing is added to `failed` as `{ordinal, error}` and the run continues with the next target card.
+    3. **Auto-export**: when `auto_export` is `true` (default from `settings.auto_export`), each successfully rendered card is copied to `settings`'s export folder using the configured filename `pattern` (`$連番$` is the card's 3-digit zero-padded ordinal; name collisions get `_001`, etc.). If export (or sidecar TXT writing) fails, the card still appears in `generated` with `status: "生成完了・書き出し失敗"` and `export_error` set.
+    4. **Saving back to the script (only when `save_results: true`)**:
+       - Writes updated `result` (`path`, `raw_path`, `seed`, `record` = `run_id`, `exported`, `export_error`, `signature`), `status` and `error` for rendered/failed cards into `projects/<id>.json` (`revision` +1). **The script's saved `generation` is not modified** by a one-off `generation` override.
+       - Failed cards get `status: "失敗"` (`"停止"` for cancel-type messages) and their `error` text. (Any previous `result` field on a failed card is left on the object, but `status` being `失敗` excludes it from `ready_bundle_items` bundles.)
+       - **Downstream continuation invalidation on partial runs**: when only a subset of cards is re-rendered, any **unrendered `continuation: true` card after a re-rendered card** that still has a `result` has its **`result` cleared (`null`) and `status` reset to `未生成`** — so stale continuation audio is never bundled or reused. (Happens only when `save_results` is `true`.)
+  - **Returns**: `ok` (bool — `true` iff `failed_count == 0`), `script_id`, `script_name`, `run_id`, `generated` (array of `{ordinal, card_id, status, path, raw_path, seed, device, exported, relative_path (optional), export_error (optional)}`), `failed` (array of `{ordinal, error}`), `generated_count` (int), `failed_count` (int), `results_saved` (bool, equals `save_results`), `generation_overridden` (bool — `true` if a `generation` argument was supplied).
+  - **Important caller notes**: partial failure still returns **`isError: false`** — always check `ok` or `failed_count`. Also, because a `result`'s `signature` is computed using the effective `generation` of the run, results produced with a one-off overridden `generation` (different from the script's saved `generation`) **will not match the script's default signature** in `export_bundle` or GUI bundles until re-rendered with matching settings (intentional protection against mixing inconsistent settings).
+
+- **`export_bundle`**
+  - **Arguments**:
+    - `script_id` (**required**, string, 32 alphanumeric characters)
+    - `format` (optional, string — enum `"wav"` / `"zip"`, default `"wav"`)
+    - `gap_seconds` (optional, number — **0.0–10.0** silence inserted between lines. Default when omitted: **`settings.bundle_gap_seconds`** (initial `0.0`, same setting as the GUI's Settings field))
+    - `out` (optional, string — destination path; `.wav` or `.zip` appended if it has no extension. Default: `settings`'s export folder (default `outputs/exports`) with a unique name `bundle_<id8>_<YYYYMMDD>_<8hex>.wav` or `.zip`)
+  - **Returns**: `ok` (`true`), `script_id`, `format`, `gap_seconds` (float — effective seconds), `duration_seconds` (float — **combined audio seconds for WAV; `0.0` for ZIP**), `path`, `relative_path` (when inside root), `size_bytes` (int), `item_count` (int — number of cards included).
+  - **Eligibility (`ready_bundle_items`)**: **every card with non-empty `text` in the script** must satisfy **all** of the following (there is no subset-selection argument on `export_bundle`):
+    1. Its `voice_id` is still registered.
+    2. `result` is present and the WAV file at `result.path` exists.
+    3. `status` is not `失敗`, `待機中`, or `生成中`.
+    4. **`signature` computed from the card's current inputs matches `result.signature`** (changing text, voice, Style Caption, speed, silence, `effects`, script `generation`, dictionary-applied text, etc., after rendering invalidates it).
+    - If any non-empty card fails these checks, the call fails with `isError: true` and an English message such as `Line 1, 2 has no audio matching the current input. ...` (line numbers of the offending cards are listed in the message; exact English wording comes from the shared i18n entry). If the script has **no non-empty cards**, it also fails with `isError: true`.
+  - **Formats**:
+    - **`"wav"`**: One mono 24-bit WAV. Cards with different sample rates are linearly resampled to the first card's sample rate. Each card's own `silence` is already baked into its WAV; `gap_seconds` seconds of zeros are **additionally inserted between cards** (so the pause between line N and N+1 is `card N silence + gap_seconds`). Existing `out` files are overwritten.
+    - **`"zip"`**: Uncompressed (Stored) ZIP containing one WAV per card named with the filename `pattern` (duplicates get `_001`, `_002`, ... suffixes). When `settings.txt` is `true`, a matching UTF-8-with-BOM `.txt` containing the original card `text` is also included. Passing `gap_seconds > 0` with `"zip"` returns `isError: true` (individual files inside a ZIP are not altered).
+
+##### 6.8 Reading dictionary (3 tools)
+
+Stored in `config/reading_dictionary.json` (`{"word": "reading", ...}`), shared with the GUI's Dictionary tab.
+
+- **`list_dictionary`** (read-only)
+  - **Arguments**: none.
+  - **Returns**: `entries` (object mapping word → reading; keys in sorted BTreeMap order), `count` (int).
+
+- **`set_dictionary_entry`**
+  - **Arguments**: `word` (**required**, string, schema 1–100 chars), `reading` (**required**, string, schema 1–200 chars).
+  - **Returns**: `ok` (`true`), `word` (trimmed), `reading` (trimmed), `updated` (bool — `true` if an existing entry was overwritten, `false` if newly added), `count` (int — total entries after write).
+  - **Notes**: Trims leading/trailing whitespace at execution time (schema `maxLength` is checked on the raw string first, so leading/trailing spaces count toward 100/200 during schema validation). Fails with `isError: true` if the trimmed value is empty, contains a newline, or exceeds the length limits.
+
+- **`delete_dictionary_entry`** (`destructiveHint: true`)
+  - **Arguments**: `word` (**required**, string, schema minLength 1).
+  - **Returns**: `ok` (`true`), `word` (deleted key), `count` (int — entries remaining).
+  - **Notes**: `word` is trimmed at runtime. **Deleting a key that is not registered fails with `Dictionary entry not found: <word>` (`isError: true`)** — missing keys are not treated as success.
+
+##### 6.9 Settings (2 tools)
+
+Stored in `config/settings.json`. Return values are the **`Settings` object itself** (20 fields, no `ok` wrapper — see 5.6).
+
+- **`get_settings`** (read-only)
+  - **Arguments**: none.
+  - **Returns**: `Settings` object (20 fields) loaded from `config/settings.json` after validation/normalization.
+
+- **`update_settings`**
+  - **Arguments**: **at least one** of the following 14 fields (none → `Provide at least one setting to update.` with `isError: true`).
+
+| Argument | Type | Schema / runtime constraint | Initial default |
+|---|---|---|---|
+| `device` | string | `auto` / `gpu` / `cpu` or device name (1–64 chars, ASCII alphanumeric plus `_ . : -`) | `auto` |
+| `codec_decoder` | string | enum `"original"` / `"w768-48k"` / `"w384-48k"` | `original` |
+| `theme` | string | enum `"light"` / `"dark"` / `"system"` | `light` |
+| `language` | string | enum `"Japanese"` / `"English"` / `"ChineseSimp"` / `"ChineseTrad"` / `"French"` / `"Spanish"` | `Japanese` |
+| `ui_scale` | number | 0.8–1.6 | `1.25` (existing file value is kept if present) |
+| `bundle_gap_seconds` | number | 0.0–5.0 | `0.0` |
+| `auto_export` | boolean | — | `true` |
+| `custom_output` | boolean | — | `false` |
+| `output_dir` | string | when `custom_output` is `true` (after this update), must be empty or an **absolute path** | `""` |
+| `custom_pattern` | boolean | — | `false` |
+| `pattern` | string | 1–300 chars after trimming | `$連番$_$話者名$_$日付$` |
+| `txt` | boolean | — | `false` |
+| `http_api_enabled` | boolean | whether GUI auto-starts HTTP API at launch | `false` |
+| `http_api_port` | integer | 1024–65535 | `9880` |
+
+  - **Returns**: updated `Settings` object (20 fields).
+  - **Notes and warnings**:
+    - Unspecified fields keep their current values in `config/settings.json`.
+    - Changing `language` does **not** change the running MCP process (it stays English) or an already-running GUI (the GUI picks it up on next launch — and may overwrite it earlier; see **7.3**).
+    - Setting `http_api_enabled: true` does **not** start an HTTP server inside the MCP process (it only affects GUI launch. Use GUI's start button or `irodori-rust.exe serve` to run the HTTP API now).
+
+#### 7. How to use it (workflows, examples, coexistence with the GUI)
+
+##### 7.1 Workflow A: prepare a voice and synthesize one line (quickstart)
+
+1. **Check status and models**:
+   - Call `get_status` (`{}`): check `ok: true`, `workspace_root` is the intended folder, and `engine` does not contain an `error` key.
+   - Call `list_models`: check `fetched` for the model you want. If `false`, pre-download with `download_model` (e.g. `{"model": "pdd-4"}`) — synthesis also auto-downloads, but pre-downloading separates download errors from synthesis errors.
+2. **Prepare a voice (three ways)**:
+   - **Clone from a local audio file**: call `register_voice` with `{"name": "Speaker A", "audio_path": "<audio file>", "model": "pdd-4", "style_caption": "calm delivery"}` (1–120 s). Note `voice.id`.
+   - **Design a voice from words**: call `design_voice` with `{"voice_caption": "bright energetic female voice", "model": "pdd-4", "candidates": 1, "generation": {"steps": 4}}`, then pass `candidates[0].relative_path` as `audio_path` to `register_voice`.
+   - **Use an already registered voice**: pick its `name` or `id` from `list_voices`.
+3. **Synthesize**:
+
+```json
+{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"synthesize","arguments":{"text":"おはようございます。今日はいい天気ですね。","model":"pdd-4","voice":"<voice id>","seed":42,"effects":{"volume":1.0},"out":"outputs/greeting.wav"}}}
+```
+
+Parse `result.content[0].text` to get `path` of the finished WAV. (When `model` is omitted here, the voice's own `model` is used.)
+
+##### 7.2 Workflow B: multi-speaker dialogue into one WAV
+
+1. **Register the speakers' voices** and note their `id`s. Each voice can have a different `model`, and `synthesize_script` synthesizes each card with its voice's model (mixing Q5_K and PDD-4 voices in one script is supported).
+2. **Create the script** with `create_script`:
+
+```json
+{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"create_script","arguments":{"name":"3-speaker dialogue test","dictionary_enabled":false,"cards":[{"text":"おはようございます！今朝は気持ちのいい朝ですね。","voice_id":"<voice A id>","silence":0.3,"effects":{"joy":0.3}},{"text":"おはよう。今日も穏やかに過ごせそうだね。","voice_id":"<voice B id>","silence":0.3}]}}}
+```
+
+Setting per-card `silence` (trailing silence) avoids lines running together.
+3. **Render all cards** with `synthesize_script`:
+
+```json
+{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"synthesize_script","arguments":{"script_id":"<script_id from step 2>","auto_export":false}}}
+```
+
+`auto_export: false` keeps individual WAVs in `outputs/internal/` without copying each line into `outputs/exports/` (omit it to follow `settings.auto_export`). Confirm `ok: true` and `failed_count: 0`; on partial failure, inspect `failed[].error` and re-run just failed numbers with `ordinals`.
+4. **Combine into one WAV** with `export_bundle`:
+
+```json
+{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"export_bundle","arguments":{"script_id":"<script_id>","format":"wav","gap_seconds":0.2,"out":"outputs/conversation.wav"}}}
+```
+
+Result `path` is the dialogue WAV. `gap_seconds` is **added on top of** each card's own `silence` (in the example above, pauses between lines are about `0.3 + 0.2 = 0.5` s).
+
+**Minimal direct stdio client in Python (standard library only)**
+
+```python
+import json, subprocess
+
+exe = r"<path-to-Irodori-Rust-GUI>\irodori-rust.exe"
+p = subprocess.Popen([exe, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                     text=True, encoding="utf-8")
+
+def rpc(req_id, method, params=None):
+    msg = {"jsonrpc": "2.0", "id": req_id, "method": method}
+    if params is not None:
+        msg["params"] = params
+    p.stdin.write(json.dumps(msg, ensure_ascii=False) + "\n")
+    p.stdin.flush()
+    while True:
+        line = p.stdout.readline()
+        if not line:
+            raise RuntimeError("MCP server closed stdout")
+        obj = json.loads(line)
+        if obj.get("id") == req_id:
+            return obj
+
+rpc(1, "initialize", {"protocolVersion": "2025-06-18"})
+p.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+p.stdin.flush()
+tools = rpc(2, "tools/list")["result"]["tools"]
+print("tools:", len(tools))
+
+resp = rpc(3, "tools/call", {"name": "synthesize", "arguments": {
+    "text": "これはテストです。", "model": "pdd-4", "out": "outputs/mcp_test.wav"
+}})
+res = resp["result"]
+if res["isError"]:
+    print("ERROR:", res["content"][0]["text"])
+else:
+    print("WAV:", json.loads(res["content"][0]["text"])["path"])
+
+p.stdin.close()   # send EOF to stop the MCP server cleanly
+p.wait(timeout=10)
+```
+
+Always call **`flush()`** after writing to `stdin` — otherwise Python buffers the pipe, the server never receives the line, and both sides block forever on `readline()`.
+
+##### 7.3 File conflicts when running alongside the GUI (important)
+
+The MCP server is a **separate process** that reads and writes workspace files directly on disk — it does **not** go through the running GUI's memory. Because of the GUI's autosave, the following happen (exact behavior from the GUI code):
+
+| File touched | What happens if the GUI is open | Safe usage |
+|---|---|---|
+| `config/settings.json` (`update_settings`) | **Changes can be silently overwritten by the GUI.** The GUI holds `self.settings` in memory and writes the whole struct to `settings.json` when you change device, press Save settings, **or when script autosave runs** (`autosave_project` updates `last_project` and calls `persist_settings()`). The GUI never re-reads `settings.json` from disk while running. | **Close the GUI before calling `update_settings`**, then start the GUI to pick up the saved settings. |
+| `projects/<id>.json` (`create_script`, `update_script`, `delete_script`, `synthesize_script`) | ① If you update/delete **the same script ID currently open in the GUI**, the GUI keeps its in-memory copy (screen does not refresh), and the next GUI edit triggers **`autosave_project` which overwrites the entire file on disk**, erasing MCP's text/result changes. ② **The GUI has no UI to browse/open saved scripts** (it only restores `last_project` from `settings.json` at startup), and **no MCP tool can change `last_project`** (`create_script` does not touch it). So a newly created script cannot be opened in the GUI through standard UI alone. | **Prefer doing MCP work with the GUI closed.** To open a newly created script in the GUI: close the GUI, write its `script_id` into `last_project` in `config/settings.json`, then launch the GUI. To update a script already referenced by `last_project`, restart the GUI after MCP finishes. |
+| `voices/index.json` (and `voices/<id>/`) (`register_voice`, `update_voice`, `replace_voice_audio`, `delete_voice`) | The GUI loads the voice list into memory at startup. Voice changes made by MCP **do not appear in an already-running GUI**. Worse, if you then register/edit/delete any voice **in the GUI**, the GUI saves its stale in-memory list over `voices/index.json`, **erasing MCP's changes**. | Make voice changes with the GUI closed, or **restart the GUI** after MCP finishes and before doing voice operations in the GUI. |
+| `config/reading_dictionary.json` (`set_dictionary_entry`, `delete_dictionary_entry`) | Same pattern: GUI loads the dictionary at startup. MCP changes won't appear in an open GUI, and editing entries in the GUI overwrites `reading_dictionary.json` with the GUI's in-memory map. | Apply dictionary changes with the GUI closed (or restart the GUI afterwards and avoid editing entries in the stale GUI before that). |
+| `models/` (`download_model`, `delete_model`) | Model download/delete touches model files. Windows file locks can block deleting a model currently loaded by the GUI (or MCP). Two processes downloading the same model simultaneously would write to the same `.partial` file and corrupt it. | Run model downloads/deletes when the GUI is not loading/downloading the same model (especially close the GUI before `delete_model`). |
+
+**Recommended rule of thumb**: use **either** the GUI **or** an MCP agent on the workspace at a time (close the GUI for unattended agent workflows — reading WAVs and synthesizing via MCP needs no GUI open). If you keep the GUI open, never edit the open script ID or change settings/voices via MCP without restarting the GUI before touching those items in the GUI.
+
+##### 7.4 Other limits and operational notes
+
+- **VRAM is not shared between GUI and MCP**: an MCP server loads its own `speech.dll` instance and keeps its own model in memory. Running synthesis in MCP while the GUI has a model loaded **loads a second model on the GPU and doubles model VRAM usage** (can cause OOM or load failures). Call `unload_model` or close the MCP client when idle.
+- **Automatic model downloads**: `synthesize`, `synthesize_script` and `design_voice` download missing models automatically. Downloads have **no MCP progress notifications** — the response simply arrives after download + synthesis completes. Avoid blind retry loops that re-trigger multi-GB downloads on network or disk failures.
+- **Difference from the HTTP API**: the local HTTP API (`serve` or GUI) does not apply card `effects` or the reading dictionary; **MCP `synthesize` supports `effects` and optional `apply_dictionary`**.
+- **Disk usage / leftover files**: `synthesize` and `synthesize_script` leave intermediate files in `outputs/internal/<run_id>/` (raw WAVs, `_fx.wav` files, pitch/speed intermediates; `mcp.rs` does not clean them up — same as GUI). Old reference files replaced by `replace_voice_audio` and folders under `voices/<id>/` left by `delete_voice` also remain. Clean them manually if desired.
+- **Path scope and security**: `script_id` (in `get_script`, `update_script`, `delete_script`, etc.) is restricted to **32 alphanumeric characters**, preventing directory traversal on script files. By contrast, **`audio_path`, `reference_audio`, `continuation_wav`, `out` accept any absolute or relative path** — an agent can read any local audio file readable by its Windows user and **overwrite any writable file path passed as `out`** (especially when specifying `out` for `synthesize` or `export_bundle`, which overwrite existing files). Configure `IRODORI_ROOT` and client permissions accordingly.
+- **Process lifetime**: MCP handles requests on a single thread (`speech.dll` uses its own internal GPU/backend threads). If you leave the MCP process running with a model loaded, it keeps holding VRAM until `unload_model` is called or stdin closes.
+
+##### 7.5 MCP troubleshooting
+
+| Symptom | Likely cause (from implementation) | Fix |
+|---|---|---|
+| Request sent, nothing ever comes back | ① **Missing `id`** (treated as a notification; `tools/call` is not executed and returns nothing). ② No trailing `\n` or JSON split across lines. ③ Client did not `flush()` its pipe. ④ Previous long request (model download / batch synthesis) is still running (serial processing). | Always include `id`, send one JSON per line with `\n` and `flush()`, use long timeouts for downloads/synthesis. |
+| `Parse error` with `id: null` on startup, or client cannot connect | Client sent `Content-Length:` headers (header framing) while server expects newline-delimited JSON — header lines are invalid JSON and get `-32700` errors. | Use a newline-delimited JSON client/bridge (or the Python example in 7.2). |
+| `Unknown tool: ...` (JSON-RPC `-32602`) | Typo in tool name | Fetch `tools/list` and use one of the 25 exact names. |
+| `isError: true` with `Missing required argument:` / `Unknown argument:` / `Unknown property:` | Missing required field or extra key (nested `generation` / `effects` / `cards[]` also reject unknown keys) | Fix keys as indicated in the message path; check `inputSchema` from `tools/list`. |
+| `Argument \`generation.steps\` must be of type integer` when sending `null` | `null` passed to `generation` field | Omit that key instead of passing `null`. |
+| `Voice not found` / `is ambiguous` / `Card N: voice is not registered` | Wrong voice name, duplicate voice names, stale `voice_id` in a card after `delete_voice`, or no voice assigned | Run `list_voices` and pass the 32-character voice `id` into `voice` / card `voice_id` (and update cards via `update_script`). |
+| `synthesize_script` returns `isError: true` and renders nothing | **Pre-check failed** (one target card has unregistered voice ID, missing reference audio, explicit `ordinals` pointing to an empty card, card 1 `continuation`, or `continuation` whose previous card is neither rendered nor included in this run) | Fix `voice_id` with `update_script`, adjust `ordinals`, or render the previous card first; read the card number in the error message. |
+| `synthesize_script` returns `isError: false` but `ok: false` / `failed_count > 0` | Run started, but some cards failed during synthesis, DSP (FFmpeg/rubberband) or file write | Inspect `failed[].error`. Check FFmpeg availability, token limit (split text), or `duration_scale` too small (predicted length < 0.5 s). Re-run failed cards with `ordinals`. |
+| `export_bundle` fails with `Line ... has no audio matching the current input` | Card edited after rendering, rendered with a one-off `generation` override that differs from the script's saved `generation`, missing/failed card, or old unsigned result | Re-render all cards with the script's current default `generation` (call `synthesize_script` without `generation` and `ordinals`). |
+| Synthesis is slow, or an unexpected model starts downloading | Default model is Q5_K (40 steps); `design_voice` `model` omitted; voice's `model` is an undownloaded model | Specify `pdd-4` (4 steps) or `pdd-2` (2 steps) where appropriate; check each voice's `model` in `list_voices`; pre-download with `download_model`. |
+| `speech.dll` load failure (`get_status.engine.error` or `list_devices` `isError`) | Wrong workspace root, `runtime/speech/` not alongside layout, or exe copied alone without `runtime` | Point client `command` to the real `irodori-rust.exe` that has `runtime/speech` in its folder, or set `IRODORI_ROOT` and `IRODORI_SPEECH_DIR` in `env`. |
+| `update_settings` changes revert | GUI was open and autosaved its in-memory settings over `settings.json` | Close GUI before `update_settings` (see 7.3). |
 
 ---
 
@@ -717,6 +1436,8 @@ When unset, the app searches up to five parent folders of the executable for `ru
 | Old results excluded from bundles / regeneration needed | Expected: the input signature no longer matches. Regenerate the lines |
 | Text or UI is too large / overflows | Lower **UI scale** in Settings (100% / 110% / 125% / 150%). Model paths and export paths use ellipsis with the full text on hover |
 | Chinese characters show as boxes or are missing | Chinese UI needs Windows CJK fonts: Microsoft YaHei (`msyh.ttc`) for Simplified Chinese and Microsoft JhengHei (`msjh.ttc`) for Traditional Chinese. Without them the app falls back to Zen Maru Gothic and some glyphs may not render |
+| MCP client does not respond, or sends `Content-Length` headers and gets `Parse error` | MCP transport here is **newline-delimited JSON** (1 JSON per line, not `Content-Length` framing), and every request must have an `id` (missing `id` is treated as a notification and never answered). Flush stdin after each line (see **13.3 → 4 and 7.2**) |
+| MCP tool returns `isError: true` or `synthesize_script` returns `ok: false` / `export_bundle` refuses lines | Schema/execution errors come back with `isError: true`; `synthesize_script` partial failures return `isError: false` with `ok: false` (`failed[]` has details); bundles refuse cards whose `signature` no longer matches. Changing settings/voices/scripts via MCP while the GUI is open can be overwritten by GUI autosave (see **13.3 → 4.4, 6.7, 7.3, 7.5**) |
 
 ---
 

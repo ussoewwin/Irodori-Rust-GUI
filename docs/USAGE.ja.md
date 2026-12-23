@@ -624,31 +624,760 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 
 ### 13.3 MCP サーバー
 
-`irodori-rust.exe --mcp` で、AI エージェント操作向けの組み込み Model Context Protocol サーバー（stdio・改行区切り JSON-RPC 2.0）が起動します。GUI と同じワークスペースを共有し、25 ツールを公開します（クライアント設定と詳細は README の MCP 節を参照）。
+`irodori-rust.exe` には、AI エージェントがこのアプリをプログラムから操作・確認するための **Model Context Protocol (MCP)** サーバーが組み込まれています（実装: `src/mcp.rs`）。ツールを公開する **25 個のツール**を持ち、モデル管理、声の登録・編集・削除、ボイスデザイン、音声合成（1 行単位・台本全体）、まとめ音声（WAV / ZIP）書き出し、読み辞書、オプション設定をカバーします。
 
-- 状態: `get_status`, `list_devices`, `unload_model`
-- モデル: `list_models`, `download_model`, `delete_model`
-- 声: `list_voices`, `register_voice`, `update_voice`, `replace_voice_audio`, `delete_voice`, `design_voice`
-- 音声合成: `synthesize`
-- 台本・まとめ: `list_scripts`, `get_script`, `create_script`, `update_script`, `delete_script`, `synthesize_script`, `export_bundle`
-- 読み辞書: `list_dictionary`, `set_dictionary_entry`, `delete_dictionary_entry`
-- 設定: `get_settings`, `update_settings`
+#### 1. アーキテクチャと基本動作
+
+- **トランスポート**: 標準入出力（stdio）のみ。**改行区切りの JSON-RPC 2.0（1 行に 1 つの JSON）**で通信します。`Content-Length` ヘッダ付きの MCP stdio フレーミングとは異なるため、対応するクライアント設定のもとで起動して使います。stdout には JSON-RPC の応答メッセージだけが書き出され、ログ等を stdout に混入させません（起動時の異常メッセージは stderr へ出力）。
+- **独立プロセス**: `--mcp` で起動すると GUI を開かず、GUI 用のウィンドウ処理を行わない専用プロセスとして動作します（`speech.dll` 自体は `list_devices`・`get_status`・合成系ツールの実行時にロードされます）。GUI と MCP を同時に起動しても別プロセスとして共存できます。
+- **ワークスペースの共有**: 設定（`config/settings.json`・`config/reading_dictionary.json`）、声（`voices/index.json` と `voices/<id>/`）、台本（`projects/<id>.json`）、モデル（`models/`）、書き出し先（`outputs/`）を **GUI・HTTP API と同じファイル群で共有**します。
+- **エンジンの遅延初期化**: `speech.dll` とモデルは必要になったツール（`get_status`・`list_devices`・合成系）が呼ばれた時に初めてロードします。合成後はモデルをメモリに保持し続けるので、連続する合成は 2 回目以降モデルの再読み込みなしで行われます（別モデルに切り替えると前のモデルを解放して新しいモデルを読み込みます）。
+- **ツール呼び出しは直列**: 1 つの MCP プロセスは届いた行を順番に処理します。合成やモデルダウンロードのような時間のかかるツールの実行中は、次のリクエストの応答は返りません（複数のリクエストを並行処理する方式ではありません）。
+- **言語**: MCP モードではエラー・メッセージ系の文言（スキーマ検証・エンジン・音声処理・ストレージ層のメッセージ・新規台本の既定名など `t()` を通る文字列）を**英語固定**にしています（`config/settings.json` の `language` には影響されず、GUI の表示言語も変更しません）。例外は「保存データ用の日本語固定リテラル」と「モデルカタログの日本語文言」で、詳しくは **5.7（言語の内訳）** に記載します。
+
+#### 2. 起動・終了・環境変数
+
+**起動方法**
+
+次のいずれかで MCP モードになります（通常はクライアントの設定から `args: ["--mcp"]` を指定します）。
+
+- 引数のどこかに `--mcp` が含まれる場合（`args.iter().any(|a| a == "--mcp")` で判定するため、`irodori-rust.exe devices --mcp` のように他の引数と一緒に置いても MCP モードになります）
+- 第 1 引数が `mcp` の場合（`irodori-rust.exe mcp`）
+
+**環境変数**
+
+| 環境変数 | 用途 | 未設定時の既定 |
+|---|---|---|
+| `IRODORI_ROOT` | ワークスペースのルート（`config/`・`voices/`・`projects/`・`models/`・`outputs/` の親）を指定 | exe の場所・カレントディレクトリから上位 5 階層まで `runtime/speech/speech.dll` を探し、見つからなければ exe のあるフォルダ |
+| `IRODORI_SPEECH_DIR` | `speech.dll` / `speech.exe` のあるフォルダを指定 | `<ルート>/runtime/speech` |
+
+- モデルの保存先は `<ルート>/models/` です（`speech.exe` のカタログ取得時に環境変数 `SPEECH_MODEL_DIR` へ `<ルート>/models` を渡して解決します）。ダウンロードの実体は `curl.exe` で行います（`C:\Windows\System32\curl.exe` → `C:\Program Files\Git\mingw64\bin\curl.exe` の順に存在確認し、なければ `PATH` 上の `curl.exe` を使います）。
+- 起動前に必ずワークスペースの必要フォルダ（`config`・`voices`・`projects`・`models`・`temp`・`outputs`・`cache` 等）を作成します。ここで失敗すると MCP ループに入る前にエラーを stderr（`エラー: ...`）へ出力して終了コード `1` で終了します。
+
+**終了方法**
+
+- クライアントが**標準入力を閉じる（EOF）**と、行の読み取りループを抜けて正常終了します（終了コード `0`）。
+- 空行は読み飛ばされます。JSON として解析できない行が来てもサーバーは終了せず、次の行の処理を続けます。
+
+#### 3. MCP クライアントへの登録
+
+多くの MCP クライアント（Claude Desktop・Claude Code・Cursor 等）と共通の `mcpServers` 形式で登録します。`command` には**ビルドまたは clone した場所の `irodori-rust.exe` の絶対パス**を指定してください（`runtime/speech/` が一緒にあるフォルダの exe）。
+
+```json
+{
+  "mcpServers": {
+    "irodori-rust": {
+      "command": "<Irodori-Rust-GUI フォルダのパス>\\irodori-rust.exe",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+別のフォルダのワークスペースで動かしたい場合は `env` で `IRODORI_ROOT` を指定します（省略すると exe から見つけたワークスペースを使います）。
+
+```json
+{
+  "mcpServers": {
+    "irodori-rust": {
+      "command": "<Irodori-Rust-GUI フォルダのパス>\\irodori-rust.exe",
+      "args": ["--mcp"],
+      "env": {
+        "IRODORI_ROOT": "<ワークスペースの絶対パス>"
+      }
+    }
+  }
+}
+```
+
+- Windows パスのバックスラッシュは JSON 内で `\\` にエスケープするか、フォワードスラッシュ `/` を使います。
+- クライアント側の MCP stdio 実装が「`Content-Length` 付きフレーミング」ではなく「改行区切りの JSON 行」を使う設定であることを確認してください（本サーバーは 1 行 1 JSON で応答します）。**Claude Desktop や一般的な MCP SDK の stdio クライアントは改行区切りの JSON 行を扱う実装と、ヘッダ付きの実装があるため、接続できない場合はプロトコル仕様の項にある手動疎通確認でサーバー側の応答を確認してください**。
+- 変更が反映されたか確認するには、クライアントで `get_status` を実行して `ok: true` と `server.name: "irodori-rust"` が返ることを確認します。
+
+#### 4. 通信プロトコルの仕様
+
+##### 4.1 メッセージ形式とリクエスト ID の扱い
+
+- 1 行に 1 つの JSON 値を送ります。JSON 配列による**バッチリクエスト**も受け付けます（配列内の各要素への応答を配列で返します。応答が 1 つもないバッチ＝通知のみの配列では応答を返しません）。
+- `jsonrpc` フィールドは `"2.0"` 必須です。欠けている・`"2.0"` 以外・オブジェクトでない行には `id: null` でエラー `-32600` を返します。
+- `id` を持つメッセージをリクエストとして処理し、同じ `id` をそのまま返します（文字列・数値を使えます）。
+- **`id` を持たないメッセージはすべて通知として扱い、メソッド実行も行わず応答も返しません**。特に `{"jsonrpc":"2.0","method":"tools/call","params":{...}}` に `id` を付け忘れると**ツールは実行されず何も返らない**ので注意してください。
+- `notifications/` で始まるメソッド（`notifications/initialized` や `notifications/cancelled` 等）は `id` の有無にかかわらず常に無視します（実行も応答もありません）。
+
+##### 4.2 対応メソッド一覧
+
+| メソッド | 応答の `result` / 動作 |
+|---|---|
+| `initialize` | 下記「4.3 `initialize` の応答」参照 |
+| `notifications/initialized` ほか `notifications/*` | 通知のため応答なし |
+| `ping` | `{}` を返します |
+| `tools/list` | `{"tools": [ ...25 個のツール定義... ]}` を返します（各要素は `name`・`description`・`inputSchema`・`annotations` を持ちます） |
+| `tools/call` | `params.name` でツールを呼び、`params.arguments`（オブジェクト、省略または `null` 時は `{}`）を渡します。結果は下記「4.4 ツール結果とエラーの形式」に従います |
+| `resources/list` | `{"resources": []}`（リソース機能は公開していません） |
+| `resources/templates/list` | `{"resourceTemplates": []}` |
+| `prompts/list` | `{"prompts": []}`（プロンプト機能は公開していません） |
+| `logging/setLevel` | `{}`（ログレベル変更の動作はありません） |
+| 上記以外 | JSON-RPC エラー `-32601`（`Method not found: <method>`） |
+
+- リクエスト例（1 行ずつ stdin に書き込みます）:
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"my-agent","version":"1.0"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
-{"jsonrpc":"2.0","id":2,"method":"tools/list"}
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"synthesize","arguments":{"text":"こんにちは。","model":"pdd-4","out":"outputs/hello.wav"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_status","arguments":{}}}
 ```
 
-- 結果は `result.content[0].text` に JSON テキストで返ります。ツール単位の失敗は `isError: true` とメッセージになります。
-- 引数は `tools/list` の JSON Schema で検証されます（未知の引数・型違い・範囲外・不正な enum を拒否）。
-- `synthesize` は GUI と同じ順序で音声効果・話速・終了無音・任意の辞書置換を適用します。`synthesize_script` は保存済み台本を合成し、結果と状態を台本 JSON に保存します。`update_script` の部分的な `generation` 指定は既存設定にマージされます。一部カードのみ生成した場合は、再生成されたカード以降の未再生成の続き生成結果をクリアし、古い音声のまままとめ書き出しされるのを防ぎます。
-- MCP のエラーメッセージ（エンジン・音声処理・ストレージ層を含む）は英語で返ります。台本に保存される状態文字列は固定値（`完了`・`失敗` など）を維持し、`update_settings` の `language` は次回 GUI 起動時の UI 言語を変更します（起動中の MCP プロセスの文言は英語のまま）。
-- モデル ID・別名は大文字小文字を区別しません（`Q5_K`・`q5_k`・`PDD4`・`pdd_4`・`v5-mf` 等）。`synthesize` は `out` に拡張子がないとき `.wav` を付けます。
-- `synthesize_script` は `generation`（一部項目のオブジェクト）をその実行にだけ適用できます（台本の保存済み `generation` は変わりません。上書きした `generation` で生成した結果は台本既定値のシグネチャと一致しないため、GUI のまとめ書き出しでは設定を合わせて生成し直すまで対象外です）。各カードは話者のモデルで合成します。
-- `export_bundle` は `gap_seconds`（0〜10 秒）で WAV 結合時にセリフ間の無音を挿入できます（`format: "zip"` では非対応）。省略時は設定の `bundle_gap_seconds`（初期値 0.0 秒）を使い、`0` を明示すれば挿入なしになります。
-- `synthesize`・`design_voice`・`synthesize_script` で必要なモデルが未取得の場合は自動ダウンロードします。
+##### 4.3 `initialize` の応答とプロトコルバージョン
+
+サーバーが対応するプロトコルバージョンは **`2024-11-05`・`2025-03-26`・`2025-06-18`** の 3 つです。`params.protocolVersion` にこれらのいずれかが指定されていればそのバージョンを返し、未指定・非対応の文字列の場合は **`2025-06-18`** を返します。
+
+`"protocolVersion": "2025-06-18"` で要求した場合の実際の応答（`instructions` の文字列を除く）の形です。
+
+```json
+{
+  "id": 1,
+  "jsonrpc": "2.0",
+  "result": {
+    "capabilities": { "tools": { "listChanged": false } },
+    "protocolVersion": "2025-06-18",
+    "serverInfo": {
+      "name": "irodori-rust",
+      "title": "Irodori-Rust-GUI",
+      "version": "0.1.0"
+    },
+    "instructions": "Irodori-Rust-GUI MCP server for local Irodori-TTS v5 speech synthesis. ..."
+  }
+}
+```
+
+- `capabilities.tools.listChanged` は `false` です（実行中にツール一覧は変わらないため、`notifications/tools/list_changed` は送信しません）。`resources` や `prompts` の capability は宣言していません。
+
+##### 4.4 ツール結果とエラーの 2 種類の形式
+
+ツール関連の失敗には **JSON-RPC プロトコルレベルの `error`** と **ツール結果内の `isError: true`** の 2 種類があります。混同しないよう必ず両方確認してください。
+
+**(a) JSON-RPC レベルのエラー（`error` フィールドで返り、`result` は存在しない）**
+
+| code | 発生条件 | `message` の例 |
+|---:|---|---|
+| `-32700` | 行の JSON 解析に失敗した（この場合 `id` は `null`） | `Parse error: ...` |
+| `-32600` | `jsonrpc` が `"2.0"` 以外・値がオブジェクトでない・空の配列 `[]` をバッチとして送った | `Invalid Request` / `Invalid Request: empty batch` |
+| `-32601` | 対応していないメソッドを呼んだ | `Method not found: foo/bar` |
+| `-32602` | `tools/call` の `params.name` が **存在しないツール名**の場合 | `Unknown tool: not_a_tool` |
+
+**(b) ツール実行の結果（`result` が存在する）**
+
+成功時の形（`result.content[0].text` をさらに JSON としてパースするとツール固有の戻り値オブジェクトが得られます。`get_settings` と `update_settings` 以外は基本的にオブジェクトです）:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": {
+    "content": [
+      { "type": "text", "text": "{\n  \"ok\": true,\n  ...\n}" }
+    ],
+    "isError": false
+  }
+}
+```
+
+失敗時（ツール名は既知だが、引数がスキーマ検証に失敗した・実行中にエラーが起きた場合）は `isError: true` で返り、`content[0].text` には**プレーンな英語エラーメッセージ文字列**（JSON ではありません）が入ります。パースの際は `isError` を先に確認してください。
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": {
+    "content": [
+      { "type": "text", "text": "Missing required argument: text" }
+    ],
+    "isError": true
+  }
+}
+```
+
+- **例外（部分的失敗でも `isError: false` になるケース）**: `synthesize_script` は実行開始後に一部のカードが失敗しても、残りを最後まで処理し、**`isError: false`** で結果オブジェクトを返します。その結果の中の `ok` が `failed_count` に応じて変わります（`ok: (failed_count == 0)`）。呼び出し側は必ず `isError` と結果内の `ok`（または `failed_count`）を確認してください。
+
+**スキーマ検証の厳密さ（引数のエラーメッセージの正確な形式）**
+
+`tools/call` の `arguments` は実行前に `tools/list` の `inputSchema` と照合されます（`src/mcp.rs` の `validate_value`）。このサーバーでは**すべてのオブジェクト（トップレベルだけでなく `generation`・`effects`・`cards[]` の中も）に `additionalProperties: false`** が設定されているため、未知のキーを 1 つでも入れると実行されず `isError: true` になります。
+
+| 違反の種類 | `content[0].text` に返るメッセージの形式 |
+|---|---|
+| `arguments` が JSON オブジェクトではない（例: 配列・文字列） | `Tool arguments must be a JSON object` |
+| 必須引数の欠落 | `Missing required argument: <名前>`（入れ子の場合は `generation.steps` のように `.` で繋ぐ。配列要素内は `cards[0].text` の形） |
+| 未知のトップレベル引数 | `Unknown argument: <名前>` |
+| 未知の入れ子プロパティ | `Unknown property: <パス>`（例: `Unknown property: generation.bogus`） |
+| 型違い | ``Argument `<パス>` must be of type <string\|boolean\|integer\|number\|object\|array>``（`integer` は小数部 0 の数値も許可） |
+| 範囲・文字数・要素数の違反 | ``Argument `<パス>` must be >= <min>`` / ``must be <= <max>`` / ``must be at least <n> characters`` / ``must be at most <n> characters`` / ``must have at least <n> items`` / ``must have at most <n> items`` |
+| `enum` 外の値 | ``Argument `<パス>` is not an allowed value`` |
+
+- **スキーマ検証は前処理（トリム）より先に行われます**。例えば `text` の `minLength: 1` はトリム前の文字列長で判定され、`"   "`（空白のみ）はスキーマを通りますが、実行時にトリムして空になるため `text must not be empty.` で `isError: true` になります。
+- 検証を通った後にツール内部で行われる追加チェック（参照音声の長さ・台本や声の存在・カード入力の整合性など）で失敗しても同様に `isError: true` で英語メッセージが返ります。
+
+**ツールのアノテーション（`tools/list` の `annotations`）**
+
+| 条件 | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
+|---|---|---|---|---|
+| 読み取り専用ツール（`get_status`, `list_devices`, `list_models`, `list_voices`, `list_scripts`, `get_script`, `list_dictionary`, `get_settings` の 8 つ） | `true` | `false` | `true` | `true` |
+| 破壊的操作と分類したツール（`delete_model`, `delete_voice`, `delete_script`, `delete_dictionary_entry`, `unload_model` の 5 つ） | `false` | `true` | `false` | `true` |
+| 上記以外のツール（作成・更新・ダウンロード・合成・書き出しなど 12 個） | `false` | `false` | `false` | `true` |
+
+- アノテーションはヒントであって権限制限ではありません。このサーバーに確認ダイアログはなく、破壊的ツールを呼ぶと即座に実行されます。また `idempotentHint: false` は「同じ結果が再生成される（再呼び出しに安全）かどうか」という意味で、台本更新や辞書登録自体は何度呼んでも設定内容としては上書きされます。
+
+#### 5. 共通データ型・共通の規則
+
+##### 5.1 パスの指定と `relative_path` の扱い
+
+- `audio_path`・`out`・`reference_audio`・`continuation_wav` などのパス文字列は、**絶対パス**、または**ワークスペースルート（`IRODORI_ROOT` で決まる `root`）を基準とした相対パス**（例: `outputs/hello.wav`）を指定できます。相対パスには区切り文字 `\` または `/` を使えます。
+- 戻り値の `path` は**絶対パス文字列**（Windows では区切りが `\` のものと、コード内で `/` を使った結合のものが混在することがあります）です。
+- `relative_path`（フォワードスラッシュ `/` 区切りの相対パス）は、**出力先のパスがワークスペースルートの配下にある場合だけ**付加されます。`out` 等でルート外の絶対パスを指定した場合、`relative_path` キー自体は存在しません。`path` が空文字（未ダウンロードでカタログにパスが無いモデルの `list_models`）のときも `relative_path` は付きません。
+
+##### 5.2 モデルの指定（`model` 引数）
+
+`model` を受け取る引数はすべて、**大文字小文字を区別せず**、正規 ID・下記の別名のいずれかで指定できます（`models::map_model_alias` が HTTP API と共通で処理します）。
+
+| 正規モデル ID（戻り値の `model` にはこの ID が入る） | 受け付ける別名（すべて大小無視） |
+|---|---|
+| `irodori-tts-v5:q5_k` | `q5_k`・`q5`・`v5`・`default`・`irodori`・`irodori-tts-v5`・`irodori-tts-v5-small`（モデル ID 本体も `IRODORI-TTS-V5:Q5_K` のように大小無視） |
+| `irodori-tts-v5:q8_0` | `q8`・`q8_0`（正規 ID `irodori-tts-v5:q8_0` も可） |
+| `irodori-tts-v5-mf:q8_0` | `mf`・`v5-mf`・`irodori-tts-v5-small-mf`（`irodori-tts-v5-mf:q4_k`・`:q5_k`・`:f16` は `:q8_0` に正規化） |
+| `irodori-tts-v5-pdd4:q8_0` | `pdd-4`・`pdd4`・`pdd_4`・`pdd-4step`・`pdd-4-step`・`irodori-tts-v5-small-pdd-4step` |
+| `irodori-tts-v5-pdd2:q8_0` | `pdd-2`・`pdd2`・`pdd_2`・`pdd-2step`・`pdd-2-step`・`irodori-tts-v5-small-pdd-2step` |
+
+- 別名・正規 ID のいずれにも一致しない文字列はエラーになります（`Unknown model '<入力>'. Available models: irodori-tts-v5:q5_k, irodori-tts-v5:q8_0, irodori-tts-v5-mf:q8_0, irodori-tts-v5-pdd4:q8_0, irodori-tts-v5-pdd2:q8_0`）。
+- `irodori-tts-v5:q4_k` や `irodori-tts-v5:f16`（小文字）は `normalize_model_id` の正規化で `irodori-tts-v5:q5_k`・`irodori-tts-v5:q8_0` に置き換えられます（古い台本や設定からの互換のための変換）。
+
+##### 5.3 生成設定オブジェクト（`generation`）
+
+ツールの `generation` 引数は、下記のフィールドを持つ**一部だけを指定する JSON オブジェクト**を受け付けます。全ツールの `generation` スキーマに `additionalProperties: false` が付いているため、表にないキーは拒否されます。
+
+| フィールド | 型 | 範囲 | デフォルト（`Generation::default()`） |
+|---|---|---|---|
+| `steps` | integer | 1〜120 | キー省略で未指定（モデル既定：Q5_K / Q8_0 は 40、v5-MF / PDD-4 は 4、PDD-2 は 2） |
+| `duration_scale` | number | 0.5〜1.5 | `1.0` |
+| `seed` | integer | 0〜9007199254740991（2^53−1） | キー省略でランダム（戻り値の `seed` に実際に使われた値が入ります） |
+| `cfg_scale_text` | number | 0〜10 | `3.0`（標準 v5 のみ有効） |
+| `cfg_scale_speaker` | number | 0〜10 | `5.0`（標準 v5 のみ） |
+| `cfg_scale_voice` | number | 0〜10 | `3.0`（標準 v5 のみ。内部では `cfg_scale_voice_caption` として渡されます） |
+| `cfg_scale_style` | number | 0〜10 | `5.0`（標準 v5 のみ。内部では `cfg_scale_instructions` として渡されます） |
+| `cfg_scale_tag` | number | 0〜10 | `5.0`（標準 v5 のみ） |
+| `cfg_guidance_mode` | string | `"independent"` / `"alternating"` | `"independent"` |
+| `cfg_min_t` | number | 0〜1 | `0.5` |
+| `cfg_max_t` | number | 0〜1 | `1.0` |
+| `cfg_min_t_voice` | number | 0〜1 | `0.7` |
+| `cfg_min_t_style` | number | 0〜1 | `0.7` |
+| `cfg_min_t_tag` | number | 0〜1 | `0.7` |
+| `sway_coeff` | number | -1〜1.5 | `-1.0` |
+| `seconds` | number | 0.5〜60 | キー省略で自動長さ |
+| `speaker_kv_scale` | number | 0.01〜10 | キー省略で未指定（モデル既定） |
+| `truncation_factor` | number | 0.01〜10 | キー省略で未指定（モデル既定） |
+| `rescale_k` | number | 0.01〜100 | キー省略で未指定 |
+| `rescale_sigma` | number | 0.01〜100 | キー省略で未指定 |
+
+- 追加の条件（範囲チェックの後の `Generation::validate()` で判定）:
+  - `cfg_min_t` が `cfg_max_t` を超えるとエラーです（`Condition start must not exceed the end.`）。
+  - `cfg_guidance_mode` が `"independent"` でも `"alternating"` でもない場合はエラーです（スキーマの `enum` でも拒否されます）。
+  - `rescale_k` と `rescale_sigma` は**両方指定**する必要があります（どちらか一方だけ指定すると `"Specify both rescale fields."` のエラーになります）。
+  - CFG 系のパラメータは **標準 v5（`irodori-tts-v5:q5_k`・`q8_0`）でのみモデルに渡され**、v5-MF・PDD-4・PDD-2 では無視されます（モデル側の仕様）。エラーにはなりません。
+- **`null` は受け付けられません**。`steps`・`seed`・`seconds`・`rescale_k` などに `null` を送るとスキーマ検証で拒否されます（例: ``Argument `generation.steps` must be of type integer``）。「未指定（既定）」にするには**そのキー自体を `generation` に入れない**方法のみです。
+- このため `update_script` の `generation`（部分マージ）では、既に設定されている `steps` や `seed` を後から「未指定（`null`）」へ戻すことはできません（値を別の整数に変更するか、台本を作り直してください）。
+
+##### 5.4 音声効果オブジェクト（`effects`）
+
+カードや `synthesize` の `effects` 引数は以下の 8 フィールドを持つオブジェクトです（`additionalProperties: false`）。省略したフィールドは既定値で埋まります（`#[serde(default)]`）。
+
+| フィールド | 型 | 範囲 | 既定値 | 処理内容 |
+|---|---|---|---|---|
+| `volume` | number | 0.0〜2.0 | `1.0` | 波形のゲイン倍率（1.0 未満なら小さく、2.0 まで大きく。`[-1, 1]` にクリップ） |
+| `pitch` | number | 0.5〜2.0 | `1.0` | FFmpeg `rubberband=pitch=<値>:formant=preserved` でピッチ変更（長さを保ったまま変調。**1.0 以外は FFmpeg が必要**） |
+| `intonation` | number | 0.0〜2.0 | `1.0` | Style Caption 指示の追加は `1.0` からの差が **0.05 超**、音量エンベロープ強調／平坦化（DSP）の適用は差が **0.02 超**のとき（閾値が異なります） |
+| `short_pause_ms` | number | 0.0〜500.0 | `150.0` | 文中の短い無音（280ms 未満）の長さ（ms）。`long_pause_ms` と両方既定値のときは無音処理をスキップします |
+| `long_pause_ms` | number | 80.0〜2000.0 | `370.0` | 文中の長い無音（280ms 以上）の長さ（ms） |
+| `joy` | number | 0.0〜1.0 | `0.0` | 0.02 超で「喜び」の Style Caption 指示を追加 |
+| `anger` | number | 0.0〜1.0 | `0.0` | 0.02 超で「怒り」の Style Caption 指示を追加 |
+| `sadness` | number | 0.0〜1.0 | `0.0` | 0.02 超で「悲しみ」の Style Caption 指示を追加 |
+
+- **適用順序（`synthesize`・`synthesize_script` とも GUI と同じ順序）**:
+  1. 合成時に `effects.instruction_suffix()` から作られる感情・抑揚の指示（**モデルへ渡すプロンプトなので、`store.rs` に定義された日本語の指示文**が使われ、UI 言語や MCP の英語化の影響を受けません）を `style_caption` に `。` 区切りで連結します（`style_caption` が空のときは区切りなしで連結。`style_caption` 自体は台本に保存されず実行時だけ使われます）。
+  2. モデルが音声を合成し、`outputs/internal/<run_id>/` に生 WAV を保存します。
+  3. 音声処理を **`ポーズ調整 → 抑揚ダイナミクス → 音量 → 高さ（rubberband） → 話速（atempo） → 終了無音`** の順に適用します（変更のない項目はスキップ）。
+- **閾値の正確な条件（コード実装）**:
+  - 感情（喜び・怒り・悲しみ）の指示追加は値が `0.02` 超のとき、抑揚の Style Caption 指示追加は `|intonation - 1.0| > 0.05` のとき。
+  - 音量エンベロープによる抑揚 DSP は `|intonation - 1.0| > 0.02` のときに適用されます。
+  - `short_pause_ms` と `long_pause_ms` が既定値（150 / 370 ms）から両方とも 0.5 ms 以内の差しかない場合は、ポーズ調整を行いません（モデルの自然な間をそのまま残します）。ポーズ処理を行う場合、無音判定の閾値は「ピークの 1% または 0.0005 の大きい方」、対象は 40 ms 以上の無音区間です。
+
+##### 5.5 カード入力オブジェクト（`create_script`・`update_script` の `cards` 要素）
+
+`cards` は **1〜1000 要素の配列**です（空配列・1001 要素以上はスキーマで拒否されます）。
+
+| フィールド | 必須 | 型・制約 | 省略時の既定 |
+|---|---|---|---|
+| `text` | **必須** | string（最大 100,000 文字）。空文字 `""` は作れますが、空カードは合成・まとめ書き出しの対象外（`ordinals` で明示指定するとエラー） | （なし） |
+| `id` | 任意 | 32 文字の英数字（半角英数字以外・32 文字以外はエラー） | ランダムな 32 文字の 16 進 ID を自動生成 |
+| `voice_id` | 任意 | string。登録済みの声の **ID（32 桁の文字列）または完全一致の名前**を指定すると、内部で正規の ID に解決して保存されます。同名の声が複数いる場合は名前指定ではエラーになります（ID を指定してください） | `""`（未割り当て） |
+| `style_caption` | 任意 | string（最大 2000 文字・`trim` しません） | `""`（合成時に声の `style_caption`／`caption` を使います） |
+| `continuation` | 任意 | boolean（前のカードの音声とテキストから続きを生成する）。**1 枚目の `cards[0]` に `true` を入れても自動で `false` に修正されます** | `false` |
+| `speed` | 任意 | number（0.75〜1.5） | `1.0` |
+| `silence` | 任意 | number（0.0〜10.0）。このカードの音声の末尾に追加する無音の秒数（カード単位の終了無音） | `0.0` |
+| `effects` | 任意 | 上記 5.4 の `effects` オブジェクト | 既定の `effects` |
+| `filename` | 任意 | string（書き出しファイル名の補助フィールド。GUI のカードと同じ項目ですが通常のエクスポート名は `pattern` から作られます） | `""` |
+
+- `cards` 内で同じ `id` を 2 枚に指定すると `cards[i]: duplicate card id ...` で `isError` になります。
+
+##### 5.6 `Settings` オブジェクトの返り値について（他ツールとの違いに注意）
+
+`get_settings` と `update_settings` は、**他のツールの `{ "ok": true, ... }` 形式とは異なり、`Settings` のフィールドを直接トップレベルに持つ JSON オブジェクトをそのまま `content[0].text` に返します（`ok` キーや `settings` というラッパーキーはありません）**。
+
+返るオブジェクトの全フィールド（20 項目）:
+
+| フィールド | 型 | 内容 |
+|---|---|---|
+| `schema` | integer | 設定スキーマ版数（常に `2` に正規化されます） |
+| `device` | string | 実行機器（`auto` / `gpu` / `cpu` / デバイス名） |
+| `codec_decoder` | string | `original` / `w768-48k` / `w384-48k` |
+| `theme` | string | `light` / `dark` / `system` |
+| `language` | string | UI 言語の内部名（`Japanese` / `English` / `ChineseSimp` / `ChineseTrad` / `French` / `Spanish`） |
+| `ui_scale` | number | UI 表示倍率（0.8〜1.6・GUI の選択肢は 1.0 / 1.1 / 1.25 / 1.5） |
+| `auto_export` | boolean | 生成後に書き出しフォルダへ自動コピーするか（`synthesize_script` の既定値にも使われます） |
+| `custom_output` | boolean | カスタム保存先を使うか |
+| `output_dir` | string | カスタム保存先のパス（`custom_output` が true のとき絶対パス必須） |
+| `custom_pattern` | boolean | カスタムのファイル名パターンを使うか |
+| `pattern` | string | ファイル名パターン（既定 `$連番$_$話者名$_$日付$`。使用可能トークン: `$連番$`・`$話者名$`・`$テキスト$`・`$日付$`） |
+| `txt` | boolean | 書き出し時に同名 `.txt` を保存するか（ZIP まとめにも適用） |
+| `bundle_gap_seconds` | number | まとめ WAV のセリフ間の無音秒数（0.0〜5.0・既定 0.0） |
+| `last_project` | string | GUI が起動時に復元する台本 ID |
+| `http_api_enabled` | boolean | **GUI 起動時**にローカル HTTP API を自動開始するか（※ MCP サーバー自身を HTTP 起動する項目ではありません） |
+| `http_api_port` | integer | HTTP API ポート（1024〜65535・既定 9880） |
+| `show_startup_guide` / `auto_browser` / `restore_input` / `inherit` | boolean | 互換用の残存設定フィールド（現在の GUI では操作しません。`get_settings` では読め、`update_settings` では変更できません） |
+
+##### 5.7 言語の内訳（何が英語で、何が日本語で返るか）
+
+| 対象 | 返り値の言語・形式 |
+|---|---|
+| スキーマ検証エラー・実行時エラーのメッセージ（`content[0].text` の文字列・`isError: true`） | **英語**（`t()` を通るストレージ・音声・エンジンのメッセージや `Condition start must not exceed the end.` などもすべて英語になります） |
+| 新規台本の既定 `name`（`create_script` で `name` 省略時） | `"Untitled script"`（英語固定） |
+| `get_status` の `engine.loaded_model`（モデル未ロード時） | `"No model loaded"`（英語。ロード中は `"<モデルID> @ <実行デバイス名>"` の形式、例 `"irodori-tts-v5-pdd4:q8_0 @ Vulkan1"`） |
+| カードに保存される `status`（`script` の `cards[].status` や `synthesize_script` の `generated[].status`） | **日本語の固定値**（GUI との共通データ形式のため翻訳されません）。値は `未生成`・`待機中`・`完了`・`生成完了・書き出し失敗`・`失敗`・`停止`（GUI でキャンセルされた場合）・`中断（再生成できます）`（前回 `待機中`/`生成中` のまま保存されていた台本を読み込み `normalize()` した場合）。MCP の操作だけで新たに発生するのは主に `未生成`・`完了`・`生成完了・書き出し失敗`・`失敗` です |
+| `list_models` の `name`・`group_label`・`size_label`・`description` | **日本語**（カタログに定義された文字列をそのまま返します。例: `"標準 v5（標準・Q5_K・おすすめ）"`・`"約 1.25 GB"`）。`id` や `quant`・`steps` はそのままの値です |
+| 声の `name`・`style_caption` 等のテキストや台本の `text`・`name` | 登録・指定した文字列がそのまま返ります |
+
+#### 6. 全 25 ツール詳細リファレンス
+
+以下の全ツールで、引数は **`tools/list` の `inputSchema` に存在するキーのみ**受け付けられます（`additionalProperties: false`）。必須引数が抜けた場合・型や範囲を外れた場合・未知の引数を渡した場合は、すべて **`isError: true` で `content[0].text` に英語のメッセージ**が返り、ツールの処理は行われません。ツール名自体が存在しない場合だけは JSON-RPC エラー `-32602` になります。
+
+- 戻り値の説明は、すべて「`result.content[0].text` を JSON としてパースして得られるオブジェクトのキー」を指します（`get_settings`・`update_settings` のみトップレベルに `ok` キーがなく `Settings` のオブジェクト本体が返ります）。
+- ここでの `voice` オブジェクトの形（`list_voices`・`register_voice`・`update_voice`・`replace_voice_audio` の戻り値に含まれるもの）は共通で、以下のキーを持ちます:
+  `id` (string, 32 桁)・`name` (string)・`model` (string, 正規モデル ID)・`revision` (int)・`sound_revision` (int)・`style_caption` (string)・`caption` (string・`style_caption` と同じ値に保たれます)・`style` (string, 実効 Style Caption = `style_caption` が非空ならそれ、空なら `caption`)・`audio` (string, `voices/...` 形式の相対パス)・`avatar` (string, 相対パスまたは空)・`audio_exists` (boolean, 参照音声ファイルが存在するか)。※ 声データに `creation` フィールドがある場合はそれも出力されます。
+
+##### 6.1 状態・実行機器（3 ツール）
+
+- **`get_status`**（読み取り専用）
+  - **引数**: なし（`{}` を送ります）。
+  - **戻り値**: `ok` (`true`)、`server` (`{name: "irodori-rust", version: "0.1.0"}`)、`workspace_root` (string)、`speech_cpp_version` (string・エンジン初期化失敗時は `null`)、`engine`（下記）、`settings`（`Settings` 全 20 フィールドのオブジェクト）、`counts`（`{voices, models_total, models_fetched, scripts, dictionary_entries}`・`scripts` は `projects/*.json` の数）、`catalog_error` (string または `null`・`speech.exe` のカタログ取得に失敗した場合の理由)。
+    - `engine` は成功時 `{speech_cpp_version, loaded_model, devices: [{name, kind, description, total_bytes, free_bytes}]}`、エンジン初期化（`speech.dll` のロード等）に失敗した場合は **`{error: "<エラーメッセージ>"}`** になります。この場合も `get_status` 自体は `isError: false` で `ok: true` を返します（初期化に失敗しても状態確認ツール自体は落とさない作りです）。
+  - **補足**: 初回呼び出しで `speech.dll` をロードします（`speech.dll` が見つからない環境では `engine` が `{error: ...}` になります）。またモデルカタログの状態を調べるため `speech.exe` をサブプロセスで実行します。
+
+- **`list_devices`**（読み取り専用）
+  - **引数**: なし。
+  - **戻り値**: `devices`（`{name, kind, description, total_bytes, free_bytes}` の配列。`kind` は `"gpu"`・`"igpu"`・`"cpu"` 等）、`auto_device`（`auto` モードで選択されるデバイス名・例 `"Vulkan1"`・外付け GPU がなければ内蔵 GPU・なければ `"cpu"`）、`auto_label`（表示用の説明文字列）。
+  - **補足**: `speech.dll` をロードできない環境では `isError: true` でエラーを返します。
+
+- **`unload_model`**（アノテーション `destructiveHint: true`）
+  - **引数**: なし。
+  - **戻り値**: MCP プロセス内にモデルがロードされていた場合 `{ok: true, unloaded: true}`、エンジン自体をまだ初期化していない場合 `{ok: true, unloaded: false, note: "The MCP server has not loaded the engine yet."}`。
+  - **補足**: **この MCP プロセスのメモリ内のモデルだけを解放します**（VRAM の解放）。GUI プロセスがロードしているモデルには影響しません。次回合成を実行すると自動で再ロードされます。
+
+##### 6.2 モデル（3 ツール）
+
+- **`list_models`**（読み取り専用）
+  - **引数**: なし。
+  - **戻り値**: `models`（5 件の配列・順序は固定で `q5_k` → `q8_0` → `v5-mf:q8_0` → `pdd4` → `pdd2`）、`catalog_error`（`speech.exe` のカタログ取得に失敗した場合のエラー文字列・成功時は `null`）。
+    - 各要素のキー: `id`・`name`（日本語）・`group_label`（日本語）・`quant`・`size_label`（日本語）・`description`（日本語）・`steps` (int, 既定ステップ数)・`max_seconds` (float, 60.0)・`supports_voice_design` (bool)・`supports_cfg` (bool)・`supports_fast_decoder` (bool)・`is_external_distill` (bool)・`fetched` (bool)・`partial_bytes` (int, ダウンロード途中の `.partial` のバイト数・未取得なら 0)・`size_bytes` (int, ダウンロード済みなら実ファイルサイズ・未ダウンロードならカタログの想定サイズ・不明なら 0)・`path`（ファイルの絶対パス・解決失敗時は `""`）・`relative_path`（`path` が root 配下の場合のみ）・`error`（そのモデルの解決でエラーがあった場合のみ）。
+  - **補足**: `fetched` の判定は**ファイルの存在とサイズの一致**で行い、毎回 SHA-256 は計算しません。`catalog_error` が非 `null`（例: `speech.exe` が見つからない）の場合も `isError: false` で返り、各要素の `fetched` は `false` になります。
+
+- **`download_model`**
+  - **引数**: `model`（**必須**・string・モデル ID または別名）。
+  - **戻り値**: `ok` (`true`)、`model`（正規モデル ID）、`downloaded` (bool, `!already_present`)、`already_present` (bool, 呼び出し前にダウンロード済みだったか)、`path`・`relative_path`（root 配下の場合）・`size_bytes`（完成ファイルのバイト数）、`elapsed_ms` (int, 所要ミリ秒)。
+  - **補足・制約**:
+    - **1.2〜1.8 GB のファイルをダウンロードするため、実行には時間がかかります（同期処理のため完了するまで応答は返りません）**。クライアント側のタイムアウトに注意してください。
+    - `.partial` ファイルによる Range レジューム（途中再開）と、完了後の**ファイルサイズ検証と SHA-256 検証**を行います（`speech.exe` のカタログに `sha256` がある場合）。SHA-256 不一致時は `.partial` を削除してエラーになります。
+    - 既にサイズの合うファイルが存在する場合は再ダウンロードせず、存在するパスを即座に返します（このときの `elapsed_ms` はごく小さな値です）。
+
+- **`delete_model`**（`destructiveHint: true`）
+  - **引数**: `model`（**必須**・string）。
+  - **戻り値**: `ok` (`true`)、`model`（正規モデル ID）、`removed` (bool)。本体 GGUF または `.partial` のどちらか一方でも削除した場合に `true`、対象が存在しなかった場合は `false`（この場合も `ok: true`・`isError: false`）。
+  - **補足**: カタログから保存パス・URL を解決できない場合（カタログエラー時）は `isError: true` になります。メモリにロード中のモデル（この MCP プロセス内のもの）は先に `unload_model` を呼ばなくても Windows 上でファイルロックの関係で削除に失敗することがあるため、モデルをロードした直後の削除が不安な場合は先に `unload_model` を推奨します。
+
+##### 6.3 声の登録・管理（6 ツール）
+
+声を指定する `voice` 引数は、すべて**声の `id`（32 文字）または完全一致の `name`** が使えます。`name` が同じ声が複数登録されている場合は 英語の `"Voice name '<名前>' is ambiguous (<n> voices share it). Use the voice id instead."` エラーになりますので `id` を指定してください。
+
+- **`list_voices`**（読み取り専用）
+  - **引数**: なし。
+  - **戻り値**: `voices`（6.0 に記載の共通 `voice` オブジェクトの配列）、`count` (int)。
+
+- **`register_voice`**
+  - **引数**:
+    - `name`（**必須**・string・trim 後 1〜80 文字）
+    - `audio_path`（**必須**・string・参照元の音声ファイルパス）
+    - `model`（任意・string・モデル ID または別名。既定 `irodori-tts-v5:q5_k`）
+    - `style_caption`（任意・string・最大 2000 文字。既定 `""`）
+  - **戻り値**: `ok` (`true`)、`voice`（新規登録された `voice` オブジェクト。`audio` は `voices/<新id>/<ランダム>.wav` の相対パス）。
+  - **補足・制約**:
+    - 音声ファイルが存在しない場合は `isError: true`（`Audio file not found: ...`）。
+    - 入力音声を**モノラル 48 kHz・24bit WAV に正規化**して `voices/<id>/` にコピーします。**長さは 1〜120 秒の範囲である必要があります**（範囲外の場合はコピー先のファイルを削除してエラーを返します）。WAV 以外（MP3・FLAC・OGG・M4A・AAC 等、FFmpeg が読める形式）を読み込むには **FFmpeg が必要**です（FFmpeg がなければエラー）。
+    - 登録後、`voices/index.json` に保存されます。MCP ツールの戻り値にはモデルのダウンロードや合成は含まれません（この操作は音声ファイルの加工と登録だけです）。
+
+- **`update_voice`**
+  - **引数**:
+    - `voice`（**必須**・string・対象の声の ID または名前）
+    - `name`（任意・string・1〜80 文字）
+    - `model`（任意・string・モデル ID または別名）
+    - `style_caption`（任意・string・最大 2000 文字。**空文字 `""` を渡すとクリア**されます）
+  - **戻り値**: `ok` (`true`)、`voice`（更新後の `voice` オブジェクト）。
+  - **補足・制約**:
+    - `name`・`model`・`style_caption` の**どれか 1 つ以上の指定が必須**です（全て省略すると `isError: true`）。
+    - 成功すると `revision` が +1 されます。`model` または `style`（実効 Style Caption）が実際に変わった場合は `sound_revision` も同じ新しい `revision` の値になり、変わらなければ `sound_revision` は維持されます（GUI の「変更を保存」と同じロジックです）。
+
+- **`replace_voice_audio`**
+  - **引数**: `voice`（**必須**・string）、`audio_path`（**必須**・string・差し替える音声ファイルパス）。
+  - **戻り値**: `ok` (`true`)、`voice`（更新後の `voice` オブジェクト）、`duration_seconds` (float, 正規化後の音声の長さ秒数)。
+  - **補足・制約**: 入力は 1〜120 秒・正規化は `register_voice` と同じです。**新しいファイル名（`voices/<id>/<別のuid>.wav`）で作成するため、元の古い参照音声ファイルは `voices/<id>/` に残ります**。`revision` と `sound_revision` が +1 されます（`sound_revision` は新しい `revision` と同じ値に更新されます）。
+
+- **`delete_voice`**（`destructiveHint: true`）
+  - **引数**: `voice`（**必須**・string・ID または名前）。
+  - **戻り値**: `ok` (`true`)、`deleted`（`{id, name, model}`）、`note`（`"Reference audio and avatar files remain under voices/<id>/."` という文字列）。
+  - **補足・重要な注意**:
+    - 削除するのは `voices/index.json` 上の登録だけです。`voices/<id>/` フォルダ内の**参照音声ファイルとアバター画像は削除されず残ります**（GUI の削除と同じ仕様です）。
+    - **既存の台本カードがその声を参照していても、カードの `voice_id` は書き換えられません**。後からその台本を `synthesize_script` で合成すると、そのカードは「声が未登録」として失敗します（`voice_id` を空文字 `""` にする `update_script` を先に行うか、別の声を割り当ててください）。
+    - 確認ダイアログはありません。
+
+##### 6.4 ボイスデザイン（1 ツール）
+
+- **`design_voice`**
+  - **引数**:
+    - `voice_caption`（**必須**・string・声の説明。空文字や空白のみでは実行時に `isError`）
+    - `model`（任意・string・既定 **`irodori-tts-v5:q5_k`**。`v5-mf` は `supports_voice_design: false` のため指定するとエラー）
+    - `style_caption`（任意・string・サンプル生成に使う Style Caption。既定 `""`）
+    - `candidates`（任意・integer・**1〜8**・既定 `1`）
+    - `generation`（任意・5.3 の `generation` オブジェクト。**このツールにはトップレベルの `steps`・`seed` 引数は存在しません**。`steps` や `seed` を指定するには `generation` の中に `{"steps": 4, "seed": 42}` のように入れてください）
+  - **戻り値**: `ok` (`true`)、`model`（正規モデル ID）、`voice_caption`・`style_caption`、`candidates`（候補の配列。各要素は `{index: 1始まりの番号, path, relative_path, seed, sample_rate, duration_seconds, device}`）、`hint`（`register_voice` で登録するよう案内する英語文字列）。
+  - **補足・制約**:
+    - 読み上げる文は**アプリ内の固定サンプル文（日本語・約 50 文字）で固定**されており、任意の文章を指定する引数はありません。生成された WAV は `outputs/internal/<run_id>/voice_01.wav` のようなパスに保存されます。
+    - `generation.seed` が指定されている場合、候補 `i`（0 始まり）のシードは `generation.seed + i × 100000` です。`seed` 未指定なら候補ごとにランダムになり、実際に使われた値が `candidates[i].seed` に入ります。
+    - **戻り値の WAV はまだ声として登録されていません**。気に入った候補の `relative_path`（または `path`）を `register_voice` の `audio_path` に渡して `register_voice` を呼ぶと、声として `voices/` に登録されます。
+    - モデルが未取得の場合は自動ダウンロードします。
+
+##### 6.5 音声合成（1 行）（1 ツール）
+
+- **`synthesize`**
+  - **引数**:
+    - `text`（**必須**・string・スキーマ上 1〜100,000 文字。実行時に前後をトリムして空になると `text must not be empty.` で `isError`）
+    - `model`（任意・string・優先順位: ①この `model` 引数 → ②`voice` 引数で指定した声の `model` → ③既定 `irodori-tts-v5:q5_k`）
+    - `voice`（任意・string・登録済みの声の ID または完全一致の名前）
+    - `reference_audio`（任意・string・参照音声ファイルのパス）
+    - `voice_caption`（任意・string・言葉から声を作る場合の Voice Caption。既定 `""`）
+    - `style_caption`（任意・string・Style Caption。優先順位: ①この引数（空でない文字列）→ ②`voice` 指定時はその声の `style` → ③`""`）
+    - `continuation_wav`（任意・string・続き生成の元となる音声ファイルパス）
+    - `original_text`（任意・string・`continuation_wav` に読み上げられている元のテキスト）
+    - `device`（任意・string・`auto`・`gpu`・`cpu`・デバイス名。既定は `settings.json` の `device`）
+    - `codec_decoder`（任意・string・enum `"original"` / `"w768-48k"` / `"w384-48k"`。既定は `settings.json` の `codec_decoder`）
+    - `generation`（任意・5.3 の `generation` オブジェクト）
+    - `steps`（任意・integer・1〜120）、`seed`（任意・integer・0〜9007199254740991）、`seconds`（任意・number・0.5〜60）、`duration_scale`（任意・number・0.5〜1.5）
+      - ※ この 4 つは **`generation` の同じフィールドより後に適用され、優先されます**（両方書くとトップレベルの引数が勝ちます）。
+    - `speed`（任意・number・0.75〜1.5・既定 `1.0`）
+    - `silence`（任意・number・0.0〜10.0・既定 `0.0`・終了無音秒数）
+    - `effects`（任意・5.4 の `effects` オブジェクト）
+    - `apply_dictionary`（任意・boolean・既定 `false`）
+    - `out`（任意・string・出力 WAV のパス。拡張子がない場合は `.wav` が付きます。既定は `outputs/exports/mcp_<YYYYMMDD>_<ランダム8桁>.wav`）
+  - **戻り値**: `ok` (`true`)、`path`（最終出力 WAV の絶対パス）、`relative_path`（root 配下の場合のみ）、`raw_path`（エフェクト・話速・無音処理前の生 WAV の絶対パス・`outputs/internal/<run_id>/01.wav`）、`size_bytes` (int)、`duration_seconds` (float, 最終 WAV の秒数)、`sample_rate` (int)、`seed` (int, 実際に使われたシード)、`device` (string, 実際に使われた実行デバイス)、`model` (string, 正規モデル ID)、`text` (string, 辞書適用後など実際に読ませたテキスト)、`dictionary_applied` (bool)、`effects` (オブジェクト, 実際に適用した `effects` 全 8 値)、`speed` (float)、`silence` (float)。
+  - **補足・制約・正確な動作**:
+    - **`voice` と `reference_audio` を両方指定すると、`voice` の参照音声が優先されて `reference_audio` は上書きされます**（`reference_audio` の値は無視されます）。
+    - `reference_audio`（または `voice` による参照音声）と `voice_caption` は**同時に指定できません**（同時指定すると `Cannot combine reference audio/voice with voice_caption.` で `isError`）。`voice_caption` を指定する場合は声のデザインに対応するモデル（標準 v5・PDD-4・PDD-2）を使ってください（v5-MF は拒否されます）。
+    - `continuation_wav` を指定する場合は **`original_text`（非空の文字列）も必須**です。指定したファイルが存在しない場合も `isError` になります。
+    - `apply_dictionary: true` にすると、`config/reading_dictionary.json` の置換を `text` と `original_text` の両方に適用します（`text` は置換後の文字列が戻り値の `text` と合成に使われます）。既定の `false` では台本の `dictionary_enabled` とは無関係に辞書を適用しません。
+    - `generation` 引数を省略した場合の生成設定は **台本のものや GUI の現在の台本ではなく、`Generation` のデフォルト値**（`duration_scale: 1.0`・`steps`・`seed`・`seconds` 未指定・CFG 既定値）になります。生成に関係する設定（`device`・`codec_decoder`）だけ `settings.json` を参照します。
+    - **モデルがまだダウンロードされていない場合、自動的にダウンロードしてから合成します**（GUI の「このセリフを生成」が未ダウンロードなら事前エラーにするのとは異なります）。不要な大容量ダウンロードを避けるには事前に `list_models` で `fetched` を確認してください。
+    - `pitch` を 1.0 以外にする場合や `speed` を 1.0 以外にする場合、および参照音声が非 WAV の場合は **FFmpeg（ピッチ変更には rubberband 対応の FFmpeg）が必要**です。`FFmpeg` が見つからない環境では `isError: true` になります（生 WAV や途中の一時ファイルは残ることがあります）。
+    - **`out` に既に存在するファイルを指定すると上書きされます**（確認ダイアログなし）。`out` を省略した場合は重複しないファイル名が自動生成されます。
+
+##### 6.6 台本（スクリプト）管理（5 ツール）
+
+- **`list_scripts`**（読み取り専用）
+  - **引数**: なし。
+  - **戻り値**: `scripts`（配列）、`count` (int)。各要素のキー: `id`・`name`・`revision`・`card_count`（全カード数）・`non_empty_cards`（`text` が空でないカード数）・`dictionary_enabled`・`selected`（選択中のカード ID）・`modified_unix`（ファイルの更新時刻・UNIX 秒）・`path`・`relative_path`。`modified_unix` の降順で返ります（同じ秒の台本の相対順序はファイル列挙順依存です）。
+
+- **`get_script`**（読み取り専用）
+  - **引数**: `script_id`（**必須**・string・**32 文字の半角英数字**。それ以外の形式はスキーマは通っても実行時に `Invalid script_id '...'` で `isError`）。
+  - **戻り値**: `script`（台本オブジェクト）、`script_id` (string)。`script` のキーは `schema`・`id`・`revision`・`name`・`selected`・`dictionary_enabled`・`generation`（全 20 フィールド）・`cards` です。各 `card` には入力項目のほかに `result`（生成結果オブジェクトまたは `null`）・`status`（日本語の状態値）・`error`・`missing_voice_name` が含まれます。
+  - **補足**: ファイルが存在しない・JSON として壊れている場合は `Script not found: <id>` で `isError` になります。読み込み時に内部の `Project::normalize()` が適用されるため、`status` が `"待機中"`／`"生成中"` で保存されていたカードは `"中断（再生成できます）"` に正規化されて返ります。
+
+- **`create_script`**
+  - **引数**: **すべて任意**（`{}` でも実行できます）。
+    - `name`（string・trim 後 1〜200 文字。既定 `"Untitled script"`）
+    - `cards`（5.5 のカード入力オブジェクトの配列・1〜1000 件。既定は 1 枚の空カード）
+    - `generation`（5.3 の `generation` オブジェクト。既定 `Generation` の既定値）
+    - `dictionary_enabled`（boolean・既定 `true`）
+  - **戻り値**: `ok` (`true`)、`script`（保存後の台本オブジェクト）、`script_id`、`path`、`relative_path`。
+  - **補足**: `projects/<script_id>.json` に新規保存します（既存の台本を上書きすることはありません）。`create_script` 直後の `revision` は **`0`** です。`selected` は先頭カードの `id` に設定されます。
+
+- **`update_script`**
+  - **引数**:
+    - `script_id`（**必須**・string・32 文字英数字）
+    - `name`（任意・string・trim 後 1〜200 文字）
+    - `cards`（任意・5.5 の配列・**既存のカード一覧を完全に置き換えます**）
+    - `generation`（任意・既存の `generation` に**指定フィールドだけマージ**されます）
+    - `dictionary_enabled`（任意・boolean）
+    - `selected`（任意・string・選択するカードの `id`）
+  - **戻り値**: `ok` (`true`)、`script`（更新後の台本オブジェクト）、`script_id`。
+  - **補足・制約**:
+    - `script_id` 以外の任意引数を**最低 1 つは指定する必要があります**（1 つもなければ `isError: true`）。
+    - `cards` を渡すと、**以前のカードとその生成結果（`result`・`status`）はすべて消え、新しく作ったカードだけになります**。変更したいカードだけ渡すと他のカードは消えるため、残したいカードも含めた全リストを渡してください（テキストだけ変えたい場合は先に `get_script` で取得して必要部分だけ編集した配列を渡すと確実です）。`cards` と `selected` を同時に指定する場合、`selected` には**置き換え後の `cards` に存在するカードの `id`** を指定してください。
+    - 成功すると `revision` が +1 されて保存されます（`generation` 更新時に `steps` や `seed` を `null` に戻せない制限については 5.3 参照）。
+
+- **`delete_script`**（`destructiveHint: true`）
+  - **引数**: `script_id`（**必須**・string・32 文字英数字）。
+  - **戻り値**: `ok` (`true`)、`deleted_script_id` (string)、`name`（削除された台本の名前）。
+  - **補足**: `projects/<script_id>.json` ファイル自体を削除します（パスのトラバーサル防止のため 32 文字英数字以外は拒否されます）。存在しない・壊れているファイルは `isError: true` になります。確認ダイアログはなく元に戻せません。`outputs/` 内の過去に生成された音声ファイルは削除されません。
+
+##### 6.7 台本の一括合成とまとめ書き出し（2 ツール）
+
+- **`synthesize_script`**
+  - **引数**:
+    - `script_id`（**必須**・string・32 文字英数字）
+    - `ordinals`（任意・integer の配列・1 以上の整数・各値は 1〜カード枚数の範囲。**1 始まりのカード番号**で合成する対象を指定します。省略時は `text` が空でない全カード。配列内の重複は排除され、昇順に並べ替えて実行されます）
+    - `generation`（任意・5.3 のオブジェクト・**今回の実行にだけ適用される一時上書き**。台本に保存された `generation` は書き換えません）
+    - `save_results`（任意・boolean・既定 `true`）
+    - `auto_export`（任意・boolean・既定は `settings.json` の `auto_export`）
+    - `device`（任意・string・既定は `settings.json` の `device`）
+    - `codec_decoder`（任意・string・enum `original` / `w768-48k` / `w384-48k`・既定は `settings.json` の `codec_decoder`）
+  - **実行の流れと正確な挙動**:
+    1. **事前検証（この段階で失敗すると 1 枚も合成せず `isError: true` で返ります）**:
+       - 対象カードの `text` が空でないこと（`ordinals` 未指定なら空カードは先に除外されるので問題なく、`ordinals` を指定して空テキストの番号を入れると `Card N has empty text.` エラー）。
+       - 対象カードに**登録済みの `voice_id`（ID 完全一致）が設定されていること**。`card.voice_id` が空または削除済みの ID なら `Card N: voice is not registered` で全体が `isError` になります（カード番号 1 つでも事前条件を外れると実行全体が始まりません）。
+       - 声の `model` が有効で、参照音声ファイルが存在すること。
+       - `effects` の値、`speed`（0.75〜1.5）、`silence`（0〜10）が有効な範囲であること。
+       - `continuation: true` のカードは 1 枚目でないこと。かつ「**前のカード（`idx-1`）の生成済み音声ファイルが既にディスクに存在する**」か「**前のカードが今回の合成対象に含まれている**」こと（同じ実行対象に含まれていれば、実行時に直前のカードから続けて生成します）。
+    2. **順次合成**: 対象カードを番号順に 1 枚ずつ合成します。使用するモデルは**そのカードの声に設定された `model`**（`voice.model`）で、`generation` 引数の上書きがあればそれを使います。
+       - 辞書：台本の `dictionary_enabled` が `true` なら `config/reading_dictionary.json` を各カードのテキストに適用します。
+       - 話し方：カードの `style_caption` が空なら声の `style` を使い、`effects` の感情・抑揚の指示があれば末尾に連結します。
+       - 音声処理：`5.4` と同じ順序で音声効果・話速・終了無音を適用し、生 WAV は `outputs/internal/<run_id>/<カード番号2桁>.wav`（例 `01.wav`）に保存します。
+       - **実行中の失敗は部分失敗として継続します**: 何らかの理由でカードの合成・後処理・ファイル書き込みに失敗しても、**残りのカードの処理を続行**します（失敗したカードは `failed` 配列に `{ordinal, error}` として記録されます）。
+    3. **自動書き出し**: `auto_export` が `true`（既定は `settings.auto_export`）のとき、各カードの音声ができた時点で `settings` の保存先・ファイル名パターンで WAV をコピーします（ファイル名の `$連番$` にはカード番号が 3 桁ゼロ埋めで入ります。既存ファイルと重なる場合は `_001` 等のサフィックスが付きます）。書き出しに失敗しても音声自体はできているため `generated` に入り、`status` が `"生成完了・書き出し失敗"`・`export_error` に理由が入ります。
+    4. **結果の保存（`save_results: true` のときのみ）**:
+       - 台本 JSON に各カードの `result`（`path`・`raw_path`・`seed`・`record`・`exported`・`export_error`・`signature`）・`status`・`error` を書き戻して `projects/<id>.json` を更新し、`revision` を +1 します。台本の `generation` は引数で一時上書きしても**元の値のまま保持されます**。
+       - 失敗したカードは `status` が `"失敗"`（キャンセル系なら `"停止"`）になり、`error` に理由が入ります（以前の `result` フィールドが残っていても `status` が `失敗` のためまとめ書き出しの対象外になります）。
+       - **部分実行時の連鎖クリア**: `ordinals` で一部のカードだけ再生成した場合、**再生成したカードより後ろにある「未再生成の `continuation: true` カード」は前のカードの音声を前提に作られているため、その `result` をクリアして `status` を `未生成` に戻します**（`save_results` が `true` のときのみ行われます）。
+  - **戻り値**: `ok` (bool・`failed_count == 0` のときのみ `true`)、`script_id`、`script_name`、`run_id`、`generated`（生成できたカードの配列。各要素は `{ordinal, card_id, status, path, raw_path, seed, device, exported, relative_path(任意), export_error(任意)}`）、`failed`（失敗したカードの配列。各要素 `{ordinal, error}`）、`generated_count` (int)、`failed_count` (int)、`results_saved` (bool, `save_results` の値)、`generation_overridden` (bool, `generation` 引数を指定したか)。
+  - **重要な注意（呼び出し側のチェック）**: 一部カードが失敗しても **`isError` は `false`** で返ります。必ず戻り値の `ok` または `failed_count` を見て成否を判定してください。また**一時上書きした `generation` で生成した結果はシグネチャも上書き後の `generation` で計算されるため、台本の既定 `generation` と異なる場合は `export_bundle` や GUI のまとめ書き出しで「入力が変更されている」と判定されて拒否されます**（意図的な安全設計です。まとめたい場合は `update_script` で台本の `generation` を合わせるか、既定 `generation` で生成し直してください）。
+
+- **`export_bundle`**
+  - **引数**:
+    - `script_id`（**必須**・string・32 文字英数字）
+    - `format`（任意・string・enum `"wav"` / `"zip"`・既定 `"wav"`）
+    - `gap_seconds`（任意・number・**0.0〜10.0**。セリフ間に挿入する無音の秒数。省略時は共通設定の **`settings.bundle_gap_seconds`**（初期値 0.0・GUI の「まとめWAVのセリフ間の無音」）を使います）
+    - `out`（任意・string・出力先パス。拡張子がなければ `format` に応じて `.wav` または `.zip` が付きます。既定は `settings` の書き出しフォルダ（既定 `outputs/exports`）内の一意な名前 `bundle_<id先頭8桁>_<YYYYMMDD>_<ランダム8桁>.wav/.zip`）
+  - **戻り値**: `ok` (`true`)、`script_id`、`format`、`gap_seconds` (float, 実際に使った秒数)、`duration_seconds` (float, **WAV のときのみ結合後の音声の長さ秒数・ZIP のときは `0.0` です**)、`path`、`relative_path`（root 配下の場合のみ）、`size_bytes` (int)、`item_count` (int, まとめたカード数)。
+  - **まとめられる条件（`ready_bundle_items` のチェック）**:
+    台本のうち**`text` が空でないすべてのカード**について、以下を満たしている必要があります（`ordinals` のような対象絞り込み引数はありません）。
+    1. カードに設定された `voice_id` が現在も登録されている。
+    2. `result` が存在し、`result.path` の WAV ファイルが実在する。
+    3. `status` が `失敗`・`待機中`・`生成中` のいずれでもない。
+    4. **現在のカードの入力内容から計算した `signature`（シグネチャ）が `result.signature` と一致する**（生成後にテキスト・話者・Style Caption・速度・無音・`effects`・`generation`・辞書適用後テキストなどを変更すると一致しなくなります）。
+    - これらを 1 つでも満たさない非空カードがあると `Line <番号…> has no audio matching the current input. ...` の英語メッセージで `isError: true` になります。非空カードが 1 枚もない場合も `isError: true` です。戻り値の `item_count` は空カードを除いたまとめたカード数です。
+  - **形式ごとの内容**:
+    - **`format: "wav"`**: モノラル 24bit WAV 1 本に連結します。サンプルレートが異なるカードは先頭カードのサンプルレートに線形補間でリサンプルされます。各カード自身の `silence`（終了無音）はそのカードの WAV にすでに含まれており、それに加えて隣り合うカードの間に `gap_seconds` 秒の無音が挿入されます（合計の間は「前カードの終了無音 + `gap_seconds`」になります）。`out` に既存ファイルがあれば上書きします。
+    - **`format: "zip"`**: 無圧縮（Stored）の ZIP を作成し、設定のファイル名パターンで各カードの WAV を格納します（重複する名前には `_001`・`_002`… の連番が付きます）。`settings.txt` が `true` なら、各 WAV と同名の `.txt`（UTF-8 BOM 付き・カードの元の `text`）も同時に格納します。`gap_seconds` に 0 より大きい値を指定するとエラーになります（ZIP 内の個別ファイルは編集されないためです）。
+
+##### 6.8 読み辞書（3 ツール）
+
+保存先は `config/reading_dictionary.json`（`{"単語": "読み", ...}` の JSON オブジェクト）です。GUI の読み辞書と同じファイルを共有します。
+
+- **`list_dictionary`**（読み取り専用）
+  - **引数**: なし。
+  - **戻り値**: `entries`（`{"表記": "読み方", ...}` のオブジェクト・キー順はソート済みの BTreeMap 順）、`count` (int)。
+
+- **`set_dictionary_entry`**
+  - **引数**: `word`（**必須**・string・スキーマ上 1〜100 文字）、`reading`（**必須**・string・スキーマ上 1〜200 文字）。
+  - **戻り値**: `ok` (`true`)、`word`（前後の空白をトリムした文字列）、`reading`（同様にトリム後）、`updated` (bool, **既に登録済みの単語を上書き更新した場合は `true`・新規追加なら `false`**)、`count` (int, 登録後の総件数)。
+  - **補足・制約**: スキーマの文字数チェックを通った後、実行時に前後の空白をトリムします（前後の空白込みで `word` が 100 文字・`reading` が 200 文字を超えるとスキーマ段階で拒否されます）。トリム後に空になる場合、または内部に改行（`\n`）を含む場合、およびトリム後に文字数上限を超える場合は `isError` になります。
+
+- **`delete_dictionary_entry`**（`destructiveHint: true`）
+  - **引数**: `word`（**必須**・string・スキーマ上最小長 1）。
+  - **戻り値**: `ok` (`true`)、`word`（削除したキー）、`count` (int, 削除後の総件数)。
+  - **補足**: `word` は実行時にトリムされます。**指定したキーが登録されていない場合は `Dictionary entry not found: <word>` で `isError: true`** になります（存在しないキーを削除しても成功扱いにはなりません）。
+
+##### 6.9 オプション設定（2 ツール）
+
+保存先は `config/settings.json` です。戻り値は 5.6 に記載のとおり **`Settings` オブジェクトそのもの**（`ok` ラッパーなし）です。
+
+- **`get_settings`**（読み取り専用）
+  - **引数**: なし。
+  - **戻り値**: `Settings` の全 20 フィールドを直接持つ JSON オブジェクト（`config/settings.json` を読み、値の検証・正規化を行ったもの）。
+
+- **`update_settings`**
+  - **引数**: 以下の 14 フィールドのうち **1 つ以上を指定**します（1 つも指定しない場合は `Provide at least one setting to update.` で `isError`）。
+
+| 引数 | 型 | スキーマ・実行時の制約 | 既定値（初期設定） |
+|---|---|---|---|
+| `device` | string | `auto`・`gpu`・`cpu` またはデバイス名（64 文字以内の英数字と `_ . : -`） | `auto` |
+| `codec_decoder` | string | enum `"original"` / `"w768-48k"` / `"w384-48k"` | `original` |
+| `theme` | string | enum `"light"` / `"dark"` / `"system"` | `light` |
+| `language` | string | enum `"Japanese"` / `"English"` / `"ChineseSimp"` / `"ChineseTrad"` / `"French"` / `"Spanish"` | `Japanese` |
+| `ui_scale` | number | 0.8〜1.6 | `1.25`（既存の config に値があればその値） |
+| `bundle_gap_seconds` | number | 0.0〜5.0 | `0.0` |
+| `auto_export` | boolean | — | `true` |
+| `custom_output` | boolean | — | `false` |
+| `output_dir` | string | `custom_output` が true（引数で更新後の値）のとき、空欄か**絶対パス**である必要がある | `""` |
+| `custom_pattern` | boolean | — | `false` |
+| `pattern` | string | trim 後 1〜300 文字 | `$連番$_$話者名$_$日付$` |
+| `txt` | boolean | — | `false` |
+| `http_api_enabled` | boolean | GUI 起動時に HTTP API を自動開始するか | `false` |
+| `http_api_port` | integer | 1024〜65535 | `9880` |
+
+  - **戻り値**: 更新後の `Settings` オブジェクト本体（20 フィールド）。
+  - **補足・重要な注意**:
+    - 指定しなかったフィールドは `config/settings.json` の現在値を保持します。
+    - **`language` を更新しても、起動中の MCP サーバーや GUI の表示言語は即座には変わりません**（GUI は次回起動時に反映します。また GUI を開いたままだと GUI 側の自動保存で上書きされることがあります。後述の「7.3 GUI との競合」を必ず読んでください）。
+    - **`http_api_enabled` を `true` にしても、この MCP プロセスが HTTP サーバーを起動することはありません**（HTTP API を動かすには GUI で開始するか、別途 `irodori-rust.exe serve` を実行してください）。
+
+#### 7. 使い方（ワークフロー・実例・GUI との併用）
+
+##### 7.1 ワークフロー A：声を用意して 1 行の音声を作る（最短）
+
+1. **初期化とモデルの確認**:
+   - `get_status`（`{}`）を呼び、サーバーが応答し、`workspace_root` が期待する場所であること・`engine` に `error` が出ていないことを確認します。
+   - `list_models` を呼び、使いたいモデルの `fetched` を確認します。`false` なら `download_model` を `{"model": "pdd-4"}` などで呼んで先にダウンロードしておくのが確実です（合成時に自動ダウンロードもされますが、事前ダウンロードの方が進捗とエラーを切り分けやすくなります）。
+2. **声の準備（3 通り）**:
+   - **手持ちの音声で声を登録**: `register_voice` を `{"name": "話者A", "audio_path": "<音声ファイルのパス>", "model": "pdd-4", "style_caption": "落ち着いた口調"}` で呼びます（音声は 1〜120 秒）。戻り値の `voice.id`（32 文字）を控えます。
+   - **言葉で声をデザイン**: `design_voice` を `{"voice_caption": "明るく元気な女性の声", "model": "pdd-4", "candidates": 1, "generation": {"steps": 4}}` で呼び、戻り値の `candidates[0].relative_path` を `audio_path` に渡して `register_voice` を呼びます。
+   - **既に登録済みの声を使う**: `list_voices` から使いたい `name` または `id` を選びます。
+3. **音声の合成**:
+   - `synthesize` を呼びます。`model` を省略すれば `voice` に指定した声のモデルが使われます（事前 DL 済みのモデルで効率よく回したい場合は声をそのモデルで登録しておくか、`synthesize` に `model` を明示します）。
+   - リクエスト例（`tools/call` の 1 行）:
+
+```json
+{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"synthesize","arguments":{"text":"おはようございます。今日はいい天気ですね。","model":"pdd-4","voice":"<登録した声のid>","seed":42,"effects":{"volume":1.0},"out":"outputs/greeting.wav"}}}
+```
+
+   - 戻り値の `result.content[0].text` をパースして `path` を取得すれば、できあがった WAV の場所が分かります。
+
+##### 7.2 ワークフロー B：複数話者の会話を台本にして 1 つの WAV にする
+
+1. **話者ごとの声を登録**しておきます（各声の `id` を控える）。モデルは声ごとに設定でき、`synthesize_script` はカードごとにその声の `model` で合成します（話者 A を Q5_K、話者 B を PDD-4 にするなど、声ごとに異なるモデルを混在させられます）。
+2. **`create_script` で台本を作成**します。例（3 話者の一部）:
+
+```json
+{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"create_script","arguments":{"name":"3話者の会話テスト","dictionary_enabled":false,"cards":[{"text":"おはようございます！今朝は気持ちのいい朝ですね。","voice_id":"<声Aのid>","silence":0.3,"effects":{"joy":0.3}},{"text":"おはよう。今日も穏やかに過ごせそうだね。","voice_id":"<声Bのid>","silence":0.3}]}}}
+```
+
+   - `silence`（カードごとの終了無音）を 0.3 秒など入れておくと、セリフ同士がくっつかず聞きやすくなります。
+3. **`synthesize_script` で一括合成**します:
+
+```json
+{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"synthesize_script","arguments":{"script_id":"<手順2で得たscript_id>","auto_export":false}}}
+```
+
+   - `auto_export: false` を渡すと `outputs/exports/` に個別ファイルを自動コピーせず、内部生成の WAV だけをまとめの材料にします（個別 WAV も保存したい場合は省略して `settings.auto_export` に従わせます）。
+   - 戻り値の `ok` が `true`・`failed_count` が `0` であることを確認します（`false` なら `failed` 配列の `error` を確認し、原因を直して `ordinals` で失敗した番号だけ再実行できます）。
+4. **`export_bundle` で結合**します:
+
+```json
+{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"export_bundle","arguments":{"script_id":"<script_id>","format":"wav","gap_seconds":0.2,"out":"outputs/conversation.wav"}}}
+```
+
+   - 戻り値の `path` に会話全体の WAV が出力されます。`gap_seconds` はカードごとの `silence` に加算される点に注意してください（上記例ならセリフ間は約 `0.3 + 0.2 = 0.5` 秒の間になります）。
+
+**プログラムから MCP を直接叩く最小例（Python）**
+
+MCP クライアントライブラリを使わず、標準ライブラリだけで動かす疎通確認コードです（`Popen` の `stdin` に 1 行ずつ書いて必ず `flush()` します）。
+
+```python
+import json, subprocess
+
+exe = r"<Irodori-Rust-GUI フォルダのパス>\irodori-rust.exe"
+p = subprocess.Popen([exe, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                     text=True, encoding="utf-8")
+
+def rpc(req_id, method, params=None):
+    msg = {"jsonrpc": "2.0", "id": req_id, "method": method}
+    if params is not None:
+        msg["params"] = params
+    p.stdin.write(json.dumps(msg, ensure_ascii=False) + "\n")
+    p.stdin.flush()
+    while True:
+        line = p.stdout.readline()
+        if not line:
+            raise RuntimeError("MCP server closed stdout")
+        obj = json.loads(line)
+        if obj.get("id") == req_id:
+            return obj
+
+rpc(1, "initialize", {"protocolVersion": "2025-06-18"})
+p.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+p.stdin.flush()
+tools = rpc(2, "tools/list")["result"]["tools"]
+print("tools:", len(tools))
+
+resp = rpc(3, "tools/call", {"name": "synthesize", "arguments": {
+    "text": "これはテストです。", "model": "pdd-4", "out": "outputs/mcp_test.wav"
+}})
+res = resp["result"]
+if res["isError"]:
+    print("ERROR:", res["content"][0]["text"])
+else:
+    print("WAV:", json.loads(res["content"][0]["text"])["path"])
+
+p.stdin.close()   # EOF を送って MCP サーバーを正常終了させる
+p.wait(timeout=10)
+```
+
+- 上記の Python の `subprocess.Popen` の `stdin` は**パイプに溜まらないよう、リクエストを書くたびに `flush()` してください**（クライアント側がバッファを吐き出さずに `readline()` で待つと、双方が応答を待ち続けるデッドロックになります）。
+
+##### 7.3 GUI と同時に使うときのファイル競合・注意（重要）
+
+MCP サーバーは GUI とは独立したプロセスで、**メモリ上の GUI 状態を経由せずに直接ディスクのファイルを読み書きします**。GUI の自動保存機構との兼ね合いで、次の現象が起こります（コードの実装に基づく正確な仕様です）。
+
+| 対象ファイル | 起こること（原因） | 安全な使い方 |
+|---|---|---|
+| `config/settings.json`（`update_settings`） | **GUI が開いたままだと設定変更が消えることがあります**。GUI は設定をメモリ上の `self.settings` に持っており、GUI 上でデバイスを変更したとき・「設定を保存」を押したとき・**台本の編集で自動保存が走ったとき（`last_project` を書き換えて `settings.json` を丸ごと保存するため）**に、GUI 側の古い設定をファイルに上書きします。また GUI はディスクの `settings.json` をリアルタイムには読み直しません。 | **設定を確実に変えるには、GUI を終了してから `update_settings` を実行し、次回 GUI 起動時に反映させてください。** |
+| `projects/<id>.json`（`create_script`・`update_script`・`delete_script`・`synthesize_script`） | ① **GUI で開いているのと同じ台本 ID** を MCP で更新・削除しても、GUI はメモリ上の台本を保持し続けるため画面に反映されません。さらに GUI 側で 1 文字でも編集すると **GUI の自動保存（`autosave_project`）がディスクの台本を丸ごと上書き**し、MCP が書いた変更（テキスト修正・生成結果・状態）が消えます。② **GUI には保存済みの台本を一覧から選んで開く UI がなく**（起動時に `config/settings.json` の `last_project` を復元するだけです）、また **MCP のツールに `last_project` を変更する引数・ツールも存在しません**（`create_script` は `last_project` を書き換えません）。そのため `create_script` で新しく作った台本を GUI に表示させることは標準 UI のみではできません。 | **MCP での作業は GUI を閉じて行うのが最も確実です。** MCP で作った新規台本を GUI に表示させたい場合は、GUI を終了してから `config/settings.json` の `last_project` にその台本の `script_id` を書き込んで GUI を起動してください（起動中に外部から書き換えると GUI に上書きされます）。`last_project` に既にある台本を更新・合成しただけなら、GUI を再起動すればその内容が復元されます。 |
+| `voices/index.json`（`register_voice`・`update_voice`・`delete_voice` 等） | GUI は起動時に声の一覧をメモリに読み込みます。そのため **GUI 起動中に MCP で声を追加・変更・削除しても、GUI の画面上の声一覧は更新されません**。さらにその状態で GUI で別の声の登録・削除・編集を行うと、GUI がメモリ上の古い声一覧で `voices/index.json` をまるごと上書きし、**MCP 側の変更が消える**ことがあります。 | **MCP で声を追加・変更・削除する場合は、GUI を終了してから行うか、作業後に GUI を再起動してください。** |
+| `models/`（`download_model`・`delete_model`） | ダウンロード・削除はファイルに対して行われます。GUI が同じモデルを読み込み中だと、Windows ではファイルがロックされて削除に失敗することがあります。また両プロセスが同時に同じモデルをダウンロードすると `.partial` ファイルを共有して壊す危険があります。 | モデルのダウンロード・削除は **GUI 側でモデルをロード・ダウンロードしていない状態で行う**のが確実です（特に `delete_model` は GUI 終了後が安全です）。 |
+
+- **まとめ（推奨する運用）**:
+  - **エージェント（MCP）だけで一連の作業を行い、完成した WAV を受け取る使い方**（GUI は閉じておく）が最も確実です。
+  - GUI も開いたまま使う場合は、GUI で開いている台本と同じ ID の台本を MCP で書き換えないこと、設定（`update_settings`）を MCP から変更しないこと、声の登録・削除を MCP で行ったら GUI を再起動することを守ってください。
+  - 読み辞書（`set_dictionary_entry`・`delete_dictionary_entry`）は GUI が辞書を保存するのは GUI の「登録 / 更新」「削除」ボタンを押した時だけですが、GUI は起動時に読んだ辞書をメモリに持っているため、**MCP で辞書を変えても起動中の GUI の辞書には反映されず、GUI で辞書を編集すると上書きされます**。この点も声や設定と同様です。
+
+##### 7.4 その他の制限・動作上の注意
+
+- **VRAM（GPU メモリ）の二重使用**: MCP は GUI とは別の `speech.dll` インスタンスをロードします。GUI でモデルを読み込んでいる状態で MCP の `synthesize` などを実行すると、**同じ GPU 上にモデルが 2 つロードされて VRAM を二重に消費します**（不足すると合成エラーやモデルロード失敗の原因になります）。同時に使わない場合は `unload_model` を呼ぶか MCP プロセスを終了させてください。
+- **モデルの自動ダウンロード**: `synthesize`・`synthesize_script`・`design_voice` は対象モデルが未取得だと自動で `download_model` を開始します（ダウンロードの進捗は MCP の応答では返りません。完了まで応答がないだけです）。**エージェントの無限リトライで何度もダウンロードが走らないよう、失敗時は原因（ネットワーク・ディスク容量・カタログ取得失敗）を調べてから再試行**してください。
+- **HTTP API との違い**: GUI 内の HTTP API（`serve`）は 1 つのモデルエンジンを共有してリクエストを処理しますが、MCP サーバーは別プロセスのエンジンを使います。HTTP API の合成は `effects` や読み辞書を適用しませんが、**MCP の `synthesize` は `effects` を適用でき、`apply_dictionary: true` で辞書も適用できます**。
+- **ファイルの後始末**: `synthesize` を `out` 指定で何度も呼ぶと、出力 WAV のほかに `outputs/internal/<run_id>/` に各回の生 WAV（`01.wav`）やエフェクト処理中間ファイルが残ります（GUI と同じ仕様で、自動削除の掃除機能は MCP にはありません）。`register_voice`・`replace_voice_audio` で置き換えられた古い参照音声や、`delete_voice` 後の `voices/<id>/` のファイルも残ります。
+- **パストラバーサル対策の範囲**: 台本の読み書き・削除（`get_script`・`update_script`・`delete_script` 等）の `script_id` は **32 文字の半角英数字のみ**許可するため、`..` などで `projects/` の外のファイルを指定することはできません。一方、`audio_path`・`reference_audio`・`out`・`continuation_wav` は**任意の絶対パス・相対パスを指定できる**ため、エージェント（MCP クライアント）の権限で書き込める任意の場所にファイルを書き出せます（`out` の既存ファイル上書きには注意してください）。
+- **プロセスの終了処理**: MCP サーバーは内部でスレッドプール等を持たずシングルスレッドでリクエストを処理します（合成時の CUDA/Vulkan 処理は `speech.dll` 内で行われます）。`unload_model` やプロセス終了（stdin を閉じる）をしないまま放置すると、モデルをロードしたまま VRAM を占有し続けます。
+
+##### 7.5 トラブルシューティング（MCP 固有）
+
+| 症状 | 原因（実装で想定されるもの） | 対処 |
+|---|---|---|
+| リクエストを送ったのに何も返ってこない（無限に待つ） | ① 送信した JSON に **`id` が付いていない**（通知扱いになるため応答しない・`tools/call` も実行されない）。② 1 行の末尾に改行（`\n`）を付けていない、または行が途中で分割されている。③ クライアント側が `flush()` せずパイプにデータが残っている。④ 前のリクエスト（モデルダウンロード・長い台本の合成）がまだ終わっていない（直列処理のため）。 | JSON-RPC の `id` を必ず付ける・1 メッセージにつき 1 行＋改行で書き込み `flush()` する・タイムアウトはダウンロードや一括合成を見込んで十分長く取る |
+| `Content-Length` を付けて送っても応答がない／変な応答になる | 本サーバーは `Content-Length` ヘッダではなく**改行区切り JSON（NDJSON）**を期待しているため、ヘッダ行自体が JSON として解釈され `Parse error`（`id: null`）になります。同様に標準のヘッダ付き MCP stdio クライアントと直結する場合、プロトコル方式が合わないと正常に繋がりません。 | クライアントの設定・実装が改行区切りの JSON 入出力に対応しているか確認します。自作スクリプトの場合は 7.2 の Python 例のように 1 行ずつ読み書きしてください |
+| `Unknown tool: ...`（JSON-RPC error `-32602`） | ツール名の綴り間違い・存在しないツールを指定している | `tools/list` で最新の 25 ツール名を取得して指定し直す |
+| `isError: true` で `Missing required argument:` / `Unknown argument:` / `Unknown property:` | 必須引数の不足・スキーマにないキーの混入（`generation` や `effects`・`cards[]` の中の余計なキーも `additionalProperties: false` で拒否されます） | エラーメッセージ内のパス名のキーを修正・削除する。`tools/list` の `inputSchema` を参照する |
+| `isError: true` で `Argument ... must be of type integer`（`null` を送った場合） | `generation` の `steps` 等に `null` を入れた | 該当キーを `generation` から削除する（省略すれば既定値になります。`null` は使えません） |
+| `isError: true` で `Voice not found` / `ambiguous` / `Card N: voice is not registered` | 声の名前の綴り違い・同名の声が複数ある・`cards` に古い／削除された `voice_id` が入っている・声を登録していない | `list_voices` で `id`（32 文字）を取得し、`voice` 引数・カードの `voice_id` に `id` を指定する |
+| `synthesize_script` が `isError: true` で何も生成しない | **事前検証**で失敗している（対象カードに未登録の `voice_id`・参照音声ファイルが存在しない・`ordinals` に空カードが入っている・1 枚目の `continuation`・continuation の元カードが未生成で今回の対象にも入っていない） | エラー文が示すカード番号の `voice_id` 割り当て（`update_script`）や `ordinals` の指定、前カードの生成状態を修正してから再実行する |
+| `synthesize_script` が `isError: false` なのに `ok: false` / `failed_count` が 1 以上 | 実行は開始されたが、一部または全部のカードで合成・音声処理（FFmpeg 等）・ファイル書き込みに失敗した | 戻り値の `failed` 配列の `error` を読む。FFmpeg 不足・トークン上限超過（テキストを短く分割）・`duration_scale` が小さすぎて音声が短すぎる等を確認し、`ordinals` で失敗番号だけ再実行する |
+| `export_bundle` が `Line ... has no audio matching the current input` で失敗する | 生成後にカードのテキスト・話者・設定を変更した・**台本の既定と異なる `generation` を一時上書きして合成した**・一部カードが未生成・古い形式（署名なし）で生成された | 問題の番号のカードを台本の現在の `generation` で再生成する（`synthesize_script` で全カードを既定設定のまま合成すると確実です） |
+| 生成が遅い／意図しないモデルのダウンロードが始まる | モデルの既定が標準 v5 Q5_K（40 steps・重い）になっている・`design_voice` の `model` を省略した・声の `model` が未取得のモデルだった | モデルに `pdd-4`（4 steps）や `pdd-2`（2 steps）等を指定する。声ごとのモデルは `list_voices` で確認する。事前に `download_model` を済ませておく |
+| `speech.dll` ロード失敗（`get_status` の `engine.error`・`list_devices` の `isError`） | ワークスペースルートの解決ミス・`runtime/speech/` の配置場所が違う・MCP を exe とは別の場所にコピーして `runtime` を持ってこなかった | クライアント設定の `command` に `runtime/speech` と同じ階層にある正規の `irodori-rust.exe` の絶対パスを指定するか、`env` に `IRODORI_ROOT`・`IRODORI_SPEECH_DIR` を正しく設定する |
+| `update_settings` の変更が後から元に戻る | GUI を開いたままで、GUI の自動保存が `settings.json` を上書きした | GUI を閉じてから `update_settings` を実行する（7.3 参照） |
 
 ---
 
@@ -719,6 +1448,8 @@ Irodori-Rust-GUI/
 | 古い結果がまとめ対象外・再生成が必要 | 仕様です（生成時入力のシグネチャが一致しないため）。再生成してください |
 | 文字やUIが大きすぎてはみ出す | 「オプション設定」→「UIの表示倍率」を下げてください（100% / 110% / 125% / 150%）。モデルパスや書き出しパスは省略表示（ホバーで全体）になります |
 | 中国語の文字が □ になる・欠ける | 中国語 UI には Windows の CJK フォントが必要です（簡体: Microsoft YaHei `msyh.ttc`、繁体: Microsoft JhengHei `msjh.ttc`）。無い場合は Zen Maru Gothic にフォールバックし、一部の文字が表示されないことがあります |
+| MCP で応答が返らない・`Content-Length` を付けて `Parse error` になる | 本サーバーは **改行区切り JSON（1 行 1 JSON）** で、`Content-Length` フレーミングではありません。`id` のないリクエストは通知扱いとなり実行・応答ともに行いません。各行の送信後に flush が必要です（**13.3 の 4 節・7.2 節（Python サンプル）** を参照） |
+| MCP が `isError: true` を返す・`synthesize_script` が `ok: false`・`export_bundle` がまとめを拒否する | スキーマ・実行エラーは `isError: true`、一部カードの失敗は `isError: false` のまま `ok: false`（`failed[]` に理由）。`export_bundle` はシグネチャ不一致のカードを拒否します。また GUI 起動中の MCP 設定・声・開いている台本の変更は GUI の自動保存で上書きされることがあります（**13.3 の 4.4・6.7・7.3・7.5 節** を参照） |
 
 ---
 
