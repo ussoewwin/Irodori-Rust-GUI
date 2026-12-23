@@ -459,6 +459,12 @@ impl App {
                 self.save_bundle_dialog(false);
             }
             if ui
+                .add_enabled(self.busy.is_none(), egui::Button::new(t("まとめMP3保存…")))
+                .clicked()
+            {
+                self.save_bundle_mp3_dialog();
+            }
+            if ui
                 .add_enabled(self.busy.is_none(), egui::Button::new(t("まとめZIP保存…")))
                 .clicked()
             {
@@ -1611,7 +1617,105 @@ impl App {
                 )
                 .on_hover_text(t("まとめWAV保存時に各セリフの間へ挿入する無音の秒数（0.0 秒で挿入しません）。ZIP まとめ保存には適用されません。"));
                 ui.end_row();
+
+                ui.label(t("出力形式"));
+                egui::ComboBox::from_id_salt("output_format")
+                    .selected_text(if self.settings.output_format == "mp3" { "MP3" } else { "WAV (24bit PCM)" })
+                    .width(240.0)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.settings.output_format, "wav".to_string(), "WAV (24bit PCM)");
+                        ui.selectable_value(&mut self.settings.output_format, "mp3".to_string(), "MP3");
+                    });
+                ui.end_row();
             });
+            if self.settings.output_format == "mp3" {
+                ui.add_space(6.0);
+                egui::CollapsingHeader::new(t("MP3 音質設定"))
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        egui::Grid::new("mp3_quality_grid").num_columns(2).show(ui, |ui| {
+                            ui.label(t("ビットレート方式"));
+                            egui::ComboBox::from_id_salt("mp3_mode")
+                                .width(280.0)
+                                .selected_text(match self.settings.mp3_mode.as_str() {
+                                    "cbr" => t("CBR（固定ビットレート）"),
+                                    "abr" => t("ABR（平均ビットレート）"),
+                                    _ => t("VBR（可変ビットレート・推奨）"),
+                                })
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.settings.mp3_mode, "vbr".to_string(), t("VBR（可変ビットレート・推奨）"));
+                                    ui.selectable_value(&mut self.settings.mp3_mode, "cbr".to_string(), t("CBR（固定ビットレート）"));
+                                    ui.selectable_value(&mut self.settings.mp3_mode, "abr".to_string(), t("ABR（平均ビットレート）"));
+                                });
+                            ui.end_row();
+
+                            if self.settings.mp3_mode == "vbr" {
+                                ui.label(t("VBR 品質"));
+                                ui.add(egui::DragValue::new(&mut self.settings.mp3_vbr_quality).range(0..=9u8))
+                                    .on_hover_text(t("0 = 最高音質（大きめ）/ 9 = 最小サイズ。LAME の VBR 品質 (-qscale:a) です。"));
+                                ui.end_row();
+                            } else {
+                                ui.label(t("ビットレート"));
+                                if self.settings.mp3_mode == "cbr" {
+                                    let eff_sr = if self.settings.mp3_sample_rate == 0 { 48_000 } else { self.settings.mp3_sample_rate };
+                                    let allowed = crate::audio::cbr_bitrates_for_sample_rate(eff_sr);
+                                    if !allowed.contains(&self.settings.mp3_bitrate_kbps) {
+                                        self.settings.mp3_bitrate_kbps = *allowed.iter().min_by_key(|v| v.abs_diff(self.settings.mp3_bitrate_kbps)).unwrap_or(&192);
+                                    }
+                                    egui::ComboBox::from_id_salt("mp3_bitrate_cbr")
+                                        .width(200.0)
+                                        .selected_text(format!("{} kbps", self.settings.mp3_bitrate_kbps))
+                                        .show_ui(ui, |ui| {
+                                            for &kb in allowed {
+                                                ui.selectable_value(&mut self.settings.mp3_bitrate_kbps, kb, format!("{} kbps", kb));
+                                            }
+                                        });
+                                } else {
+                                    ui.horizontal(|ui| {
+                                        ui.add(egui::DragValue::new(&mut self.settings.mp3_bitrate_kbps).range(8..=320).speed(1));
+                                        ui.label("kbps");
+                                    });
+                                }
+                                ui.end_row();
+                            }
+
+                            ui.label(t("サンプリングレート"));
+                            egui::ComboBox::from_id_salt("mp3_sample_rate")
+                                .width(280.0)
+                                .selected_text(if self.settings.mp3_sample_rate == 0 { t("元のサンプリングレートのまま").to_string() } else { format!("{} Hz", self.settings.mp3_sample_rate) })
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.settings.mp3_sample_rate, 0u32, t("元のサンプリングレートのまま"));
+                                    for &sr in &crate::audio::MP3_SAMPLE_RATES {
+                                        ui.selectable_value(&mut self.settings.mp3_sample_rate, sr, format!("{} Hz", sr));
+                                    }
+                                });
+                            ui.end_row();
+
+                            ui.label(t("チャンネル数"));
+                            egui::ComboBox::from_id_salt("mp3_channels")
+                                .width(200.0)
+                                .selected_text(if self.settings.mp3_channels == 2 { t("ステレオ（2ch）") } else { t("モノラル（1ch）") })
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.settings.mp3_channels, 1u32, t("モノラル（1ch）"));
+                                    ui.selectable_value(&mut self.settings.mp3_channels, 2u32, t("ステレオ（2ch）"));
+                                });
+                            ui.end_row();
+
+                            ui.label("MP3");
+                            ui.vertical(|ui| {
+                                ui.checkbox(&mut self.settings.mp3_bit_reservoir, t("ビットリザーバを使う"))
+                                    .on_hover_text(t("CBR/ABR 時にビットをフレーム間で融通します（MP3 の音質に影響します）。"));
+                                ui.add_enabled_ui(self.settings.mp3_channels == 2, |ui| {
+                                    ui.checkbox(&mut self.settings.mp3_joint_stereo, t("ジョイントステレオ"))
+                                        .on_hover_text(t("ステレオ出力時のみ有効です。"));
+                                });
+                            });
+                            ui.end_row();
+                        });
+                        ui.small(t("MP3 は FFmpeg (libmp3lame) でエンコードされます。出力形式で MP3 を選ぶと自動書き出し・CLI・MCP の既定出力が MP3 になります。まとめWAV保存は常に WAV、まとめMP3保存は常に MP3 で保存します。"));
+                    });
+            }
+            ui.small(t("自動書き出し・CLI・MCP の既定の出力形式です。"));
             ui.separator();
             ui.strong(t("ローカル HTTP API"));
             ui.horizontal_wrapped(|ui| {
@@ -1904,6 +2008,31 @@ impl App {
                 };
                 self.set_status(trf!("入力済データを呼び出しました。{}", suffix));
             }
+            Err(e) => self.set_error(e),
+        }
+    }
+
+    fn save_bundle_mp3_dialog(&mut self) {
+        if self.busy.is_some() {
+            self.set_error(t("音声の生成が終わってから実行してください。"));
+            return;
+        }
+        let items = match features::ready_bundle_items(&self.project, &self.voices, &self.dictionary) {
+            Ok(items) => items,
+            Err(e) => {
+                self.set_error(e);
+                return;
+            }
+        };
+        let dialog = rfd::FileDialog::new()
+            .add_filter("MP3", &["mp3"])
+            .set_file_name("まとめ音声.mp3");
+        let Some(path) = dialog.save_file() else {
+            return;
+        };
+        let opts = crate::audio::Mp3Options::from_settings(&self.settings);
+        match features::write_bundle_mp3(&self.root, &path, &items, self.settings.bundle_gap_seconds, &opts) {
+            Ok(info) => self.set_status(trf!("まとめ音声を保存しました: {}", info.path.display())),
             Err(e) => self.set_error(e),
         }
     }

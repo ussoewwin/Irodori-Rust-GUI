@@ -31,6 +31,8 @@ fn usage() {
                [--voice-id <id>] [--ref-wav <path>] [--voice-caption <text>]\n\
                [--style-caption <text>] [--continuation-wav <path>] [--original-text <text>]\n\
                [--steps N] [--seed N] [--seconds F] [--duration-scale F] [--device auto|gpu|cpu|<name>] [--volume F] [--pitch F] [--intonation F] [--short-pause MS] [--long-pause MS] [--joy F] [--anger F] [--sadness F]\n\
+               [--format wav|mp3] [--mp3-mode vbr|cbr|abr] [--mp3-bitrate KBPS] [--mp3-vbr-quality 0-9]\n\
+               [--mp3-sample-rate Hz(0=元のまま)] [--mp3-channels 1|2] [--mp3-bit-reservoir 0|1] [--mp3-joint-stereo 0|1]\n\
          \n\
          モデル id: irodori-tts-v5:q5_k (既定), irodori-tts-v5:q8_0, irodori-tts-v5-mf:q8_0,\n\
                     irodori-tts-v5-pdd4:q8_0, irodori-tts-v5-pdd2:q8_0"
@@ -293,16 +295,73 @@ fn run_synth_cli(root: &std::path::Path, speech_dir: &std::path::Path, args: &[S
                     let _ = std::fs::remove_file(&shifted);
                 }
             }
-            if let Err(e) = audio::write_wav_pcm24(&out_path, &samples, sr) {
-                fail(e);
+            let settings = store::Settings::load(root);
+            let explicit_format = arg_value(args, "--format").map(|v| v.trim().to_ascii_lowercase());
+            if let Some(f) = &explicit_format {
+                if !matches!(f.as_str(), "wav" | "mp3") {
+                    fail(format!("--format は wav または mp3 を指定してください: {f}"));
+                }
             }
-            println!(
-                "Saved: {} (seed={}, device={}, sample_rate={} Hz)",
-                out_path.display(),
-                result.seed,
-                result.device,
-                sr
-            );
+            let ext_mp3 = out_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("mp3"))
+                .unwrap_or(false);
+            let format = if let Some(f) = explicit_format {
+                f
+            } else if out_path.extension().is_some() {
+                if ext_mp3 { "mp3".to_string() } else { "wav".to_string() }
+            } else {
+                settings.output_format.clone()
+            };
+            if format == "mp3" {
+                let mut mp3_opts = audio::Mp3Options::from_settings(&settings);
+                if let Some(v) = arg_value(args, "--mp3-mode") {
+                    mp3_opts.mode = v.trim().to_ascii_lowercase();
+                }
+                if let Some(v) = arg_value(args, "--mp3-bitrate") {
+                    mp3_opts.bitrate_kbps = v.parse().unwrap_or_else(|_| fail("--mp3-bitrate の値が不正です。"));
+                }
+                if let Some(v) = arg_value(args, "--mp3-vbr-quality") {
+                    mp3_opts.vbr_quality = v.parse().unwrap_or_else(|_| fail("--mp3-vbr-quality (0〜9) の値が不正です。"));
+                }
+                if let Some(v) = arg_value(args, "--mp3-sample-rate") {
+                    mp3_opts.sample_rate = v.parse().unwrap_or_else(|_| fail("--mp3-sample-rate (0 または Hz) の値が不正です。"));
+                }
+                if let Some(v) = arg_value(args, "--mp3-channels") {
+                    mp3_opts.channels = v.parse().unwrap_or_else(|_| fail("--mp3-channels (1 または 2) の値が不正です。"));
+                }
+                if let Some(v) = arg_value(args, "--mp3-bit-reservoir") {
+                    mp3_opts.bit_reservoir = matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes");
+                }
+                if let Some(v) = arg_value(args, "--mp3-joint-stereo") {
+                    mp3_opts.joint_stereo = matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes");
+                }
+                let mp3_path = if ext_mp3 { out_path.clone() } else { out_path.with_extension("mp3") };
+                let info = audio::write_mp3_pcm(root, &mp3_path, &samples, sr, &mp3_opts).unwrap_or_else(|e| fail(e));
+                println!(
+                    "Saved: {} (mp3, mode={}, bitrate={} kbps, vbr_quality={}, sample_rate={} Hz, channels={}, seed={}, device={})",
+                    info.path.display(),
+                    mp3_opts.mode,
+                    mp3_opts.bitrate_kbps,
+                    mp3_opts.vbr_quality,
+                    info.sample_rate,
+                    info.channels,
+                    result.seed,
+                    result.device
+                );
+            } else {
+                if let Err(e) = audio::write_wav_pcm24(&out_path, &samples, sr) {
+                    fail(e);
+                }
+                println!(
+                    "Saved: {} (seed={}, device={}, sample_rate={} Hz)",
+                    out_path.display(),
+                    result.seed,
+                    result.device,
+                    sr
+                );
+            }
         }
         Err(e) => fail(e),
     }

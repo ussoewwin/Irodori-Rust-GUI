@@ -484,7 +484,7 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "synthesize",
-            "Synthesize one line of speech to a 24-bit mono WAV. Supports a registered voice or reference audio, voice design (voice_caption), Style Caption, continuation, device/decoder selection, generation settings, voice effects (volume, pitch, intonation, pauses, emotions), speed and trailing silence. Missing models are downloaded automatically. Returns the output path, raw path, duration, seed, device and model.",
+            "Synthesize one line of speech to a 24-bit mono WAV or MP3 (FFmpeg libmp3lame). Supports a registered voice or reference audio, voice design (voice_caption), Style Caption, continuation, device/decoder selection, generation settings, voice effects (volume, pitch, intonation, pauses, emotions), speed and trailing silence. Missing models are downloaded automatically. Returns the output path, raw path, format, duration, seed, device and model.",
             schema(
                 json!({
                     "text": {"type": "string", "minLength": 1, "maxLength": 100000, "description": "Text to speak (tags such as [calm] are allowed)."},
@@ -506,7 +506,15 @@ fn tool_definitions() -> Vec<Value> {
                     "silence": {"type": "number", "minimum": 0.0, "maximum": 10.0, "description": "Trailing silence in seconds. Default 0.0."},
                     "effects": effects_schema(),
                     "apply_dictionary": {"type": "boolean", "description": "Apply config/reading_dictionary.json to text (and original_text) before synthesis. Default false."},
-                    "out": {"type": "string", "description": "Output WAV path (relative to workspace root or absolute; .wav is appended when omitted). Default: a unique file under outputs/exports/."}
+                    "out": {"type": "string", "description": "Output path (relative to workspace root or absolute; format extension appended when omitted). Default: a unique file under outputs/exports/."},
+                    "format": {"type": "string", "enum": ["wav", "mp3"], "description": "Output format: wav or mp3. Default: settings.output_format (or inferred from .mp3/.wav extension of out)."},
+                    "mp3_mode": {"type": "string", "enum": ["vbr", "cbr", "abr"], "description": "MP3 bitrate mode (default: settings.mp3_mode, initially 'vbr')."},
+                    "mp3_bitrate_kbps": {"type": "integer", "minimum": 8, "maximum": 320, "description": "CBR bitrate or ABR target bitrate in kbps (default: settings.mp3_bitrate_kbps, initially 192)."},
+                    "mp3_vbr_quality": {"type": "integer", "minimum": 0, "maximum": 9, "description": "VBR quality 0 (highest) to 9 (smallest), libmp3lame -qscale:a (default: settings.mp3_vbr_quality, initially 2)."},
+                    "mp3_sample_rate": {"type": "integer", "enum": [0, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000], "description": "MP3 sample rate in Hz; 0 keeps source rate (default: settings.mp3_sample_rate, initially 0)."},
+                    "mp3_channels": {"type": "integer", "enum": [1, 2], "description": "MP3 channels: 1 mono or 2 stereo (default: settings.mp3_channels, initially 1)."},
+                    "mp3_bit_reservoir": {"type": "boolean", "description": "Enable MP3 bit reservoir (default: settings.mp3_bit_reservoir, initially true)."},
+                    "mp3_joint_stereo": {"type": "boolean", "description": "Enable joint stereo when mp3_channels=2 (default: settings.mp3_joint_stereo, initially true)."}
                 }),
                 &["text"],
             ),
@@ -583,7 +591,8 @@ fn tool_definitions() -> Vec<Value> {
                     "save_results": {"type": "boolean", "description": "Store results/statuses back into the script JSON (default true)."},
                     "auto_export": {"type": "boolean", "description": "Override settings.auto_export for this run."},
                     "device": {"type": "string", "description": "Override settings.device for this run."},
-                    "codec_decoder": {"type": "string", "enum": ["original", "w768-48k", "w384-48k"], "description": "Override settings.codec_decoder for this run."}
+                    "codec_decoder": {"type": "string", "enum": ["original", "w768-48k", "w384-48k"], "description": "Override settings.codec_decoder for this run."},
+                    "output_format": {"type": "string", "enum": ["wav", "mp3"], "description": "One-off override of auto-export output format ('wav' or 'mp3'; saved settings.output_format is not modified)."}
                 }),
                 &["script_id"],
             ),
@@ -592,13 +601,20 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "export_bundle",
-            "Combine all rendered cards of a script into one WAV or a ZIP (one WAV per card plus sidecar TXT when enabled). Requires every non-empty card to be rendered with inputs matching its signature. Use gap_seconds to add a pause between lines (e.g. 0.4 for dialogue).",
+            "Combine all rendered cards of a script into one WAV, one MP3 (libmp3lame with quality settings) or a ZIP (one WAV per card plus sidecar TXT when enabled). Requires every non-empty card to be rendered with inputs matching its signature. Use gap_seconds to add a pause between lines (supported for WAV and MP3, not ZIP).",
             schema(
                 json!({
                     "script_id": {"type": "string", "description": "Script id from list_scripts."},
-                    "format": {"type": "string", "enum": ["wav", "zip"], "description": "Bundle format (default wav)."},
-                    "gap_seconds": {"type": "number", "minimum": 0.0, "maximum": 10.0, "description": "Silence inserted between lines in WAV bundles (default: settings bundle_gap_seconds, initially 0.0). Not supported for ZIP."},
-                    "out": {"type": "string", "description": "Output path (relative to workspace root or absolute; .wav/.zip appended when omitted). Default: settings export folder."}
+                    "format": {"type": "string", "enum": ["wav", "mp3", "zip"], "description": "Bundle format: wav, mp3 or zip (default wav)."},
+                    "gap_seconds": {"type": "number", "minimum": 0.0, "maximum": 10.0, "description": "Silence inserted between lines in WAV and MP3 bundles (default: settings bundle_gap_seconds, initially 0.0). Not supported for ZIP."},
+                    "out": {"type": "string", "description": "Output path (relative to workspace root or absolute; .wav/.mp3/.zip appended when omitted). Default: settings export folder."},
+                    "mp3_mode": {"type": "string", "enum": ["vbr", "cbr", "abr"], "description": "MP3 bitrate mode (default: settings.mp3_mode, initially 'vbr')."},
+                    "mp3_bitrate_kbps": {"type": "integer", "minimum": 8, "maximum": 320, "description": "CBR bitrate or ABR target bitrate in kbps (default: settings.mp3_bitrate_kbps, initially 192)."},
+                    "mp3_vbr_quality": {"type": "integer", "minimum": 0, "maximum": 9, "description": "VBR quality 0 (highest) to 9 (smallest), libmp3lame -qscale:a (default: settings.mp3_vbr_quality, initially 2)."},
+                    "mp3_sample_rate": {"type": "integer", "enum": [0, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000], "description": "MP3 sample rate in Hz; 0 keeps source rate (default: settings.mp3_sample_rate, initially 0)."},
+                    "mp3_channels": {"type": "integer", "enum": [1, 2], "description": "MP3 channels: 1 mono or 2 stereo (default: settings.mp3_channels, initially 1)."},
+                    "mp3_bit_reservoir": {"type": "boolean", "description": "Enable MP3 bit reservoir (default: settings.mp3_bit_reservoir, initially true)."},
+                    "mp3_joint_stereo": {"type": "boolean", "description": "Enable joint stereo when mp3_channels=2 (default: settings.mp3_joint_stereo, initially true)."}
                 }),
                 &["script_id"],
             ),
@@ -637,7 +653,7 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "get_settings",
-            "Read the current application settings from config/settings.json (device, codec_decoder, theme, language, ui_scale, auto_export, output folder, filename pattern, text sidecar, HTTP API, ...).",
+            "Read the current application settings from config/settings.json (device, codec_decoder, theme, language, ui_scale, auto_export, output format (wav/mp3), MP3 quality settings, output folder, filename pattern, text sidecar, HTTP API, ...).",
             empty_schema(),
             true,
             false,
@@ -660,7 +676,15 @@ fn tool_definitions() -> Vec<Value> {
                     "pattern": {"type": "string", "description": "Filename pattern using $連番$ / $話者名$ / $テキスト$ / $日付$."},
                     "txt": {"type": "boolean"},
                     "http_api_enabled": {"type": "boolean"},
-                    "http_api_port": {"type": "integer", "minimum": 1024, "maximum": 65535}
+                    "http_api_port": {"type": "integer", "minimum": 1024, "maximum": 65535},
+                    "output_format": {"type": "string", "enum": ["wav", "mp3"], "description": "Default output format for auto-export and synthesize (default 'wav')."},
+                    "mp3_mode": {"type": "string", "enum": ["vbr", "cbr", "abr"], "description": "MP3 bitrate mode (default 'vbr')."},
+                    "mp3_bitrate_kbps": {"type": "integer", "minimum": 8, "maximum": 320, "description": "CBR bitrate or ABR target bitrate in kbps (default 192)."},
+                    "mp3_vbr_quality": {"type": "integer", "minimum": 0, "maximum": 9, "description": "VBR quality 0 (highest) to 9 (smallest) (default 2)."},
+                    "mp3_sample_rate": {"type": "integer", "enum": [0, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000], "description": "MP3 sample rate in Hz (0 = keep source rate, default 0)."},
+                    "mp3_channels": {"type": "integer", "enum": [1, 2], "description": "MP3 channels: 1 mono, 2 stereo (default 1)."},
+                    "mp3_bit_reservoir": {"type": "boolean", "description": "Enable MP3 bit reservoir (default true)."},
+                    "mp3_joint_stereo": {"type": "boolean", "description": "Enable MP3 joint stereo for stereo output (default true)."}
                 }),
                 &[],
             ),
@@ -872,6 +896,37 @@ fn path_fields(value: &mut Value, root: &Path, path: &Path) {
 
 fn map_model_alias(raw: &str) -> String {
     models::map_model_alias(raw)
+}
+
+fn mp3_options_from_args(settings: &Settings, args: &Value) -> Result<audio::Mp3Options, String> {
+    let mut o = audio::Mp3Options::from_settings(settings);
+    if let Some(v) = opt_str(args, "mp3_mode") {
+        o.mode = v.trim().to_ascii_lowercase();
+    }
+    if let Some(v) = args.get("mp3_bitrate_kbps").filter(|v| !v.is_null()) {
+        o.bitrate_kbps = v.as_u64().and_then(|n| u32::try_from(n).ok())
+            .ok_or_else(|| "mp3_bitrate_kbps must be a positive integer.".to_string())?;
+    }
+    if let Some(v) = args.get("mp3_vbr_quality").filter(|v| !v.is_null()) {
+        o.vbr_quality = v.as_u64().and_then(|n| u8::try_from(n).ok())
+            .ok_or_else(|| "mp3_vbr_quality must be an integer between 0 and 9.".to_string())?;
+    }
+    if let Some(v) = args.get("mp3_sample_rate").filter(|v| !v.is_null()) {
+        o.sample_rate = v.as_u64().and_then(|n| u32::try_from(n).ok())
+            .ok_or_else(|| "mp3_sample_rate must be a non-negative integer (Hz).".to_string())?;
+    }
+    if let Some(v) = args.get("mp3_channels").filter(|v| !v.is_null()) {
+        o.channels = v.as_u64().and_then(|n| u32::try_from(n).ok())
+            .ok_or_else(|| "mp3_channels must be 1 or 2.".to_string())?;
+    }
+    if let Some(v) = args.get("mp3_bit_reservoir").and_then(|v| v.as_bool()) {
+        o.bit_reservoir = v;
+    }
+    if let Some(v) = args.get("mp3_joint_stereo").and_then(|v| v.as_bool()) {
+        o.joint_stereo = v;
+    }
+    o.validate()?;
+    Ok(o)
 }
 
 fn ensure_extension(path: PathBuf, ext: &str) -> PathBuf {
@@ -1721,32 +1776,69 @@ impl McpServer {
         let final_path =
             process_rendered_audio(&root, &raw_path, &folder, 1, &effects, speed, silence)?;
 
+        let explicit_format = opt_str(args, "format").map(|s| s.trim().to_ascii_lowercase());
+        if let Some(f) = &explicit_format {
+            if !matches!(f.as_str(), "wav" | "mp3") {
+                return Err("format must be 'wav' or 'mp3'.".to_string());
+            }
+        }
+        let format = if let Some(f) = explicit_format {
+            f
+        } else if let Some(raw) = opt_str(args, "out") {
+            let ext = Path::new(raw).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            if ext == "mp3" {
+                "mp3".to_string()
+            } else if ext == "wav" {
+                "wav".to_string()
+            } else {
+                settings.output_format.clone()
+            }
+        } else {
+            settings.output_format.clone()
+        };
+        let ext = if format == "mp3" { "mp3" } else { "wav" };
         let out_path = match opt_str(args, "out") {
-            Some(raw) => ensure_extension(resolve_path(&root, raw), "wav"),
+            Some(raw) => ensure_extension(resolve_path(&root, raw), ext),
             None => unique_export_path(
                 &root.join("outputs/exports"),
                 &format!("mcp_{}", store::today_yyyymmdd()),
-                ".wav",
+                &format!(".{ext}"),
             ),
         };
+        if let Some(path_ext) = out_path.extension().and_then(|e| e.to_str()) {
+            let pe = path_ext.to_ascii_lowercase();
+            if (pe == "wav" || pe == "mp3") && pe != ext {
+                return Err(format!("Output extension '.{pe}' does not match format '{format}'."));
+            }
+        }
         if out_path != final_path {
             if let Some(parent) = out_path.parent() {
                 fs::create_dir_all(parent)
                     .map_err(|e| format!("Failed to create output folder: {e}"))?;
             }
-            fs::copy(&final_path, &out_path).map_err(|e| {
-                format!("Failed to write output WAV {}: {e}", out_path.display())
-            })?;
         }
-        let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
-        let duration = audio::wav_duration_seconds(&out_path).unwrap_or(0.0);
+        let mp3_opts = mp3_options_from_args(&settings, args)?;
+        let (size, duration, out_sr) = if format == "mp3" {
+            let info = audio::encode_mp3_file(&root, &final_path, &out_path, &mp3_opts)?;
+            (info.size_bytes, info.duration_seconds, info.sample_rate)
+        } else {
+            if out_path != final_path {
+                fs::copy(&final_path, &out_path).map_err(|e| {
+                    format!("Failed to write output WAV {}: {e}", out_path.display())
+                })?;
+            }
+            let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+            let duration = audio::wav_duration_seconds(&out_path).unwrap_or(0.0);
+            (size, duration, result.sample_rate)
+        };
         let mut res = json!({
             "ok": true,
             "path": out_path.to_string_lossy(),
             "raw_path": raw_path.to_string_lossy(),
+            "format": format,
             "size_bytes": size,
             "duration_seconds": duration,
-            "sample_rate": result.sample_rate,
+            "sample_rate": out_sr,
             "seed": result.seed,
             "device": result.device,
             "model": spec.id,
@@ -1756,6 +1848,9 @@ impl McpServer {
             "speed": speed,
             "silence": silence
         });
+        if format == "mp3" {
+            res["mp3"] = serde_json::to_value(&mp3_opts).unwrap_or(Value::Null);
+        }
         path_fields(&mut res, &root, &out_path);
         Ok(res)
     }
@@ -1887,7 +1982,7 @@ impl McpServer {
 
     fn tool_synthesize_script(&mut self, args: &Value) -> Result<Value, String> {
         let root = self.root.clone();
-        let settings = Settings::load(&root);
+        let mut settings = Settings::load(&root);
         let script_id = validate_script_id(req_str(args, "script_id")?)?;
         let mut project = store::load_project(&root, &script_id)
             .ok_or_else(|| format!("Script not found: {script_id}"))?;
@@ -1913,6 +2008,13 @@ impl McpServer {
             .get("auto_export")
             .and_then(|v| v.as_bool())
             .unwrap_or(settings.auto_export);
+        if let Some(ofmt) = opt_str(args, "output_format") {
+            let ofmt = ofmt.trim().to_ascii_lowercase();
+            if !matches!(ofmt.as_str(), "wav" | "mp3") {
+                return Err("output_format must be 'wav' or 'mp3'.".to_string());
+            }
+            settings.output_format = ofmt;
+        }
         let run_generation = match args.get("generation").filter(|v| !v.is_null()) {
             Some(gv) => merge_generation(&project.generation, gv)?,
             None => project.generation.clone(),
@@ -2216,7 +2318,7 @@ impl McpServer {
                     &date,
                 ) {
                     Ok(outcome) => {
-                        exported = Some(outcome.wav.to_string_lossy().into_owned());
+                        exported = Some(outcome.path.to_string_lossy().into_owned());
                         export_error = outcome.error;
                     }
                     Err(e) => export_error = Some(e),
@@ -2316,9 +2418,10 @@ impl McpServer {
             .unwrap_or("wav")
             .trim()
             .to_ascii_lowercase();
-        if !matches!(format.as_str(), "wav" | "zip") {
-            return Err("format must be 'wav' or 'zip'.".to_string());
+        if !matches!(format.as_str(), "wav" | "mp3" | "zip") {
+            return Err("format must be 'wav', 'mp3' or 'zip'.".to_string());
         }
+        let mp3_opts = mp3_options_from_args(&settings, args)?;
         let gap_seconds = args
             .get("gap_seconds")
             .and_then(|v| v.as_f64())
@@ -2327,34 +2430,42 @@ impl McpServer {
             return Err("gap_seconds must be between 0 and 10.".to_string());
         }
         if format == "zip" && gap_seconds > 0.0 {
-            return Err("gap_seconds is only supported for WAV bundles, not ZIP.".to_string());
+            return Err("gap_seconds is only supported for WAV and MP3 bundles, not ZIP.".to_string());
         }
         let items = features::ready_bundle_items(&project, &voices, &dictionary)?;
-        let ext = if format == "zip" { "zip" } else { "wav" };
+        let ext = match format.as_str() {
+            "zip" => "zip",
+            "mp3" => "mp3",
+            _ => "wav",
+        };
         let out_path = match opt_str(args, "out") {
             Some(raw) => ensure_extension(resolve_path(&root, raw), ext),
             None => unique_export_path(
                 &settings.export_folder(&root),
                 &format!("bundle_{}_{}", &script_id[..8], store::today_yyyymmdd()),
-                if format == "zip" { ".zip" } else { ".wav" },
+                &format!(".{ext}"),
             ),
         };
         if let Some(parent) = out_path.parent() {
             fs::create_dir_all(parent)
                 .map_err(|e| format!("Failed to create output folder: {e}"))?;
         }
-        if format == "zip" {
+        let (size, duration) = if format == "zip" {
             features::write_bundle_zip(&out_path, &items, &settings)?;
-        } else if gap_seconds > 0.0 {
-            features::write_bundle_wav_with_gap(&out_path, &items, gap_seconds as f32)?;
+            let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+            (size, 0.0)
+        } else if format == "mp3" {
+            let info = features::write_bundle_mp3(&root, &out_path, &items, gap_seconds as f32, &mp3_opts)?;
+            (info.size_bytes, info.duration_seconds)
         } else {
-            features::write_bundle_wav(&out_path, &items)?;
-        }
-        let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
-        let duration = if format == "wav" {
-            audio::wav_duration_seconds(&out_path).unwrap_or(0.0)
-        } else {
-            0.0
+            if gap_seconds > 0.0 {
+                features::write_bundle_wav_with_gap(&out_path, &items, gap_seconds as f32)?;
+            } else {
+                features::write_bundle_wav(&out_path, &items)?;
+            }
+            let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+            let duration = audio::wav_duration_seconds(&out_path).unwrap_or(0.0);
+            (size, duration)
         };
         let mut res = json!({
             "ok": true,
@@ -2366,6 +2477,9 @@ impl McpServer {
             "size_bytes": size,
             "item_count": items.len()
         });
+        if format == "mp3" {
+            res["mp3"] = serde_json::to_value(&mp3_opts).unwrap_or(Value::Null);
+        }
         path_fields(&mut res, &root, &out_path);
         Ok(res)
     }
@@ -2504,6 +2618,60 @@ impl McpServer {
             s.http_api_port = v as u16;
             touched = true;
         }
+        if let Some(v) = args.get("output_format").and_then(|v| v.as_str()) {
+            let v = v.trim().to_ascii_lowercase();
+            if !matches!(v.as_str(), "wav" | "mp3") {
+                return Err("output_format must be 'wav' or 'mp3'.".to_string());
+            }
+            s.output_format = v;
+            touched = true;
+        }
+        if let Some(v) = args.get("mp3_mode").and_then(|v| v.as_str()) {
+            let v = v.trim().to_ascii_lowercase();
+            if !matches!(v.as_str(), "vbr" | "cbr" | "abr") {
+                return Err("mp3_mode must be one of: vbr, cbr, abr.".to_string());
+            }
+            s.mp3_mode = v;
+            touched = true;
+        }
+        if let Some(v) = args.get("mp3_bitrate_kbps").and_then(|v| v.as_u64()) {
+            if !(8..=320).contains(&v) {
+                return Err("mp3_bitrate_kbps must be between 8 and 320.".to_string());
+            }
+            s.mp3_bitrate_kbps = v as u32;
+            touched = true;
+        }
+        if let Some(v) = args.get("mp3_vbr_quality").and_then(|v| v.as_u64()) {
+            if v > 9 {
+                return Err("mp3_vbr_quality must be between 0 and 9.".to_string());
+            }
+            s.mp3_vbr_quality = v as u8;
+            touched = true;
+        }
+        if let Some(v) = args.get("mp3_sample_rate").and_then(|v| v.as_u64()) {
+            if v != 0 && !audio::MP3_SAMPLE_RATES.contains(&(v as u32)) {
+                return Err(format!("mp3_sample_rate must be 0 (source) or one of {:?}", audio::MP3_SAMPLE_RATES));
+            }
+            s.mp3_sample_rate = v as u32;
+            touched = true;
+        }
+        if let Some(v) = args.get("mp3_channels").and_then(|v| v.as_u64()) {
+            if !matches!(v, 1 | 2) {
+                return Err("mp3_channels must be 1 or 2.".to_string());
+            }
+            s.mp3_channels = v as u32;
+            touched = true;
+        }
+        for (key, field) in [
+            ("mp3_bit_reservoir", &mut s.mp3_bit_reservoir),
+            ("mp3_joint_stereo", &mut s.mp3_joint_stereo),
+        ] {
+            if let Some(v) = args.get(key).and_then(|v| v.as_bool()) {
+                *field = v;
+                touched = true;
+            }
+        }
+        audio::Mp3Options::from_settings(&s).validate()?;
         if !touched {
             return Err("Provide at least one setting to update.".to_string());
         }
@@ -2882,7 +3050,7 @@ mod tests {
             json!({"script_id": project.id, "format": "zip", "gap_seconds": 0.2}),
         );
         assert!(err);
-        assert!(text.contains("WAV bundles"), "{text}");
+        assert!(text.contains("WAV and MP3 bundles"), "{text}");
 
         let (err, text) = call_tool_raw(
             &mut server,
@@ -2893,5 +3061,53 @@ mod tests {
         assert!(!text.contains("Unknown argument"), "{text}");
         assert!(text.contains("reference audio not found"), "{text}");
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn mp3_schema_and_options_validation() {
+        assert!(validate_tool_arguments(
+            "synthesize",
+            &json!({
+                "text": "hi", "format": "mp3", "mp3_mode": "cbr", "mp3_bitrate_kbps": 192,
+                "mp3_sample_rate": 44100, "mp3_channels": 2, "mp3_bit_reservoir": true, "mp3_joint_stereo": false
+            }),
+        ).is_ok());
+        assert!(validate_tool_arguments("synthesize", &json!({"text": "hi", "format": "flac"})).is_err());
+        assert!(validate_tool_arguments("synthesize", &json!({"text": "hi", "mp3_vbr_quality": 10})).is_err());
+        assert!(validate_tool_arguments("synthesize", &json!({"text": "hi", "mp3_sample_rate": 22051})).is_err());
+        assert!(validate_tool_arguments("synthesize", &json!({"text": "hi", "mp3_channels": 3})).is_err());
+
+        assert!(validate_tool_arguments(
+            "export_bundle",
+            &json!({"script_id": "a".repeat(32), "format": "mp3", "mp3_mode": "vbr", "mp3_vbr_quality": 0}),
+        ).is_ok());
+        assert!(validate_tool_arguments(
+            "export_bundle",
+            &json!({"script_id": "a".repeat(32), "format": "zip"}),
+        ).is_ok());
+        assert!(validate_tool_arguments("export_bundle", &json!({"script_id": "a".repeat(32), "format": "flac"})).is_err());
+
+        assert!(validate_tool_arguments(
+            "synthesize_script",
+            &json!({"script_id": "a".repeat(32), "output_format": "mp3"}),
+        ).is_ok());
+        assert!(validate_tool_arguments("synthesize_script", &json!({"script_id": "a".repeat(32), "output_format": "flac"})).is_err());
+
+        assert!(validate_tool_arguments(
+            "update_settings",
+            &json!({
+                "output_format": "mp3", "mp3_mode": "abr", "mp3_bitrate_kbps": 160,
+                "mp3_vbr_quality": 3, "mp3_sample_rate": 32000, "mp3_channels": 2,
+                "mp3_bit_reservoir": false, "mp3_joint_stereo": false
+            }),
+        ).is_ok());
+        assert!(validate_tool_arguments("update_settings", &json!({"mp3_mode": "mp3"})).is_err());
+
+        let settings = Settings::default();
+        let o = mp3_options_from_args(&settings, &json!({"mp3_mode": "cbr", "mp3_bitrate_kbps": 320, "mp3_channels": 2})).unwrap();
+        assert_eq!(o.mode, "cbr");
+        assert_eq!(o.bitrate_kbps, 320);
+        assert_eq!(o.channels, 2);
+        assert!(mp3_options_from_args(&settings, &json!({"mp3_vbr_quality": 99})).is_err());
     }
 }

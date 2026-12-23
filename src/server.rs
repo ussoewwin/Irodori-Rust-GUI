@@ -84,6 +84,7 @@ struct ParsedRequest {
     codec_decoder: String,
     speed: f32,
     response_format: String,
+    mp3_opts: audio::Mp3Options,
     stream: bool,
     framed: bool,
 }
@@ -327,8 +328,8 @@ fn parse_request(root: &Path, body: &Value) -> Result<ParsedRequest, String> {
     } else {
         response_format
     };
-    if !matches!(response_format.as_str(), "wav" | "pcm") {
-        return Err("response_format must be 'wav' or 'pcm' (24-bit little-endian mono PCM).".to_string());
+    if !matches!(response_format.as_str(), "wav" | "pcm" | "mp3") {
+        return Err("response_format must be 'wav', 'pcm' or 'mp3'.".to_string());
     }
 
     let stream = as_flag(body.get("stream"), "stream")?
@@ -337,6 +338,42 @@ fn parse_request(root: &Path, body: &Value) -> Result<ParsedRequest, String> {
     let framed = as_string(body.get("stream_format"), "stream_format")?
         .map(|s| s.eq_ignore_ascii_case("framed"))
         .unwrap_or(false);
+
+    let mut mp3_opts = audio::Mp3Options::from_settings(&settings);
+    if let Some(v) = as_string(field(body, extra, "mp3_mode"), "mp3_mode")? {
+        mp3_opts.mode = v.trim().to_ascii_lowercase();
+    }
+    if let Some(v) = as_i64(field(body, extra, "mp3_bitrate_kbps"), "mp3_bitrate_kbps")? {
+        if !(0..=u32::MAX as i64).contains(&v) {
+            return Err("mp3_bitrate_kbps must be a non-negative integer.".to_string());
+        }
+        mp3_opts.bitrate_kbps = v as u32;
+    }
+    if let Some(v) = as_i64(field(body, extra, "mp3_vbr_quality"), "mp3_vbr_quality")? {
+        if !(0..=u8::MAX as i64).contains(&v) {
+            return Err("mp3_vbr_quality must be between 0 and 9.".to_string());
+        }
+        mp3_opts.vbr_quality = v as u8;
+    }
+    if let Some(v) = as_i64(field(body, extra, "mp3_sample_rate"), "mp3_sample_rate")? {
+        if !(0..=u32::MAX as i64).contains(&v) {
+            return Err("mp3_sample_rate must be a non-negative integer (0 = source rate).".to_string());
+        }
+        mp3_opts.sample_rate = v as u32;
+    }
+    if let Some(v) = as_i64(field(body, extra, "mp3_channels"), "mp3_channels")? {
+        if !(0..=u32::MAX as i64).contains(&v) {
+            return Err("mp3_channels must be 1 or 2.".to_string());
+        }
+        mp3_opts.channels = v as u32;
+    }
+    if let Some(v) = field(body, extra, "mp3_bit_reservoir") {
+        mp3_opts.bit_reservoir = as_flag(Some(v), "mp3_bit_reservoir")?;
+    }
+    if let Some(v) = field(body, extra, "mp3_joint_stereo") {
+        mp3_opts.joint_stereo = as_flag(Some(v), "mp3_joint_stereo")?;
+    }
+    mp3_opts.validate()?;
 
     Ok(ParsedRequest {
         text,
@@ -351,6 +388,7 @@ fn parse_request(root: &Path, body: &Value) -> Result<ParsedRequest, String> {
         codec_decoder,
         speed: speed as f32,
         response_format,
+        mp3_opts,
         stream,
         framed,
     })
@@ -476,15 +514,21 @@ fn handle_oneshot(req: Request, state: &ServerState, parsed: ParsedRequest) {
             return;
         }
     };
-    let (bytes, mime) = if parsed.response_format == "wav" {
-        (audio::wav_bytes_pcm24(&samples, sample_rate), "audio/wav")
-    } else {
-        (audio::pcm24_bytes(&samples), "audio/pcm")
+    let (bytes, mime, out_sr) = match parsed.response_format.as_str() {
+        "wav" => (audio::wav_bytes_pcm24(&samples, sample_rate), "audio/wav", sample_rate),
+        "mp3" => match audio::encode_mp3_to_bytes(&state.root, &samples, sample_rate, &parsed.mp3_opts) {
+            Ok((b, sr)) => (b, "audio/mpeg", sr),
+            Err(e) => {
+                respond_error(req, 500, e);
+                return;
+            }
+        },
+        _ => (audio::pcm24_bytes(&samples), "audio/pcm", sample_rate),
     };
     let response = Response::from_data(bytes)
         .with_status_code(200)
         .with_header(hdr("Content-Type", mime))
-        .with_header(hdr("X-Sample-Rate", sample_rate))
+        .with_header(hdr("X-Sample-Rate", out_sr))
         .with_header(hdr("X-TTS-Seed", seed))
         .with_header(hdr("Cache-Control", "no-store"));
     let _ = req.respond(response);
@@ -524,6 +568,10 @@ fn encode_packet(
 fn handle_stream(req: Request, state: &ServerState, parsed: ParsedRequest) {
     if (parsed.speed - 1.0).abs() > 1e-6 {
         respond_error(req, 400, "speed is not supported with stream=true.".to_string());
+        return;
+    }
+    if parsed.response_format == "mp3" {
+        respond_error(req, 400, "response_format 'mp3' is not supported with stream=true.".to_string());
         return;
     }
     let phrases = segment_phrases(&parsed.text);
@@ -633,7 +681,7 @@ fn handle_request(mut req: Request, state: &ServerState) {
     if is_get {
         match path.as_str() {
             "/" => {
-                let info = "Irodori-Rust local HTTP API\n\nGET  /healthz\nGET  /devices\nGET  /v1/models\nGET  /v1/voices\nPOST /v1/irodori/synthesize\nPOST /v1/audio/speech\n\nPOST /v1/irodori/synthesize JSON example:\n{\n  \"text\": \"こんにちは。今日はいい天気ですね。\",\n  \"model\": \"irodori-tts-v5:q5_k\",\n  \"voice\": \"<registered voice name or id>\",\n  \"style_caption\": \"落ち着いたナレーション\",\n  \"seed\": 42,\n  \"response_format\": \"wav\",\n  \"stream\": false\n}\n\nPOST /v1/audio/speech JSON example (OpenAI-compatible):\n{\n  \"model\": \"irodori-tts-v5:q5_k\",\n  \"input\": \"こんにちは。\",\n  \"voice\": \"<registered voice name or id>\",\n  \"instructions\": \"明るく元気に\",\n  \"speed\": 1.0,\n  \"response_format\": \"wav\"\n}\n\nStreaming: \"stream\": true returns chunked WAV (or PCM24 with response_format=pcm).\n";
+                let info = "Irodori-Rust local HTTP API\n\nGET  /healthz\nGET  /devices\nGET  /v1/models\nGET  /v1/voices\nPOST /v1/irodori/synthesize\nPOST /v1/audio/speech\n\nPOST /v1/irodori/synthesize JSON example:\n{\n  \"text\": \"こんにちは。今日はいい天気ですね。\",\n  \"model\": \"irodori-tts-v5:q5_k\",\n  \"voice\": \"<registered voice name or id>\",\n  \"style_caption\": \"落ち着いたナレーション\",\n  \"seed\": 42,\n  \"response_format\": \"wav\",\n  \"stream\": false\n}\n\nPOST /v1/audio/speech JSON example (OpenAI-compatible):\n{\n  \"model\": \"irodori-tts-v5:q5_k\",\n  \"input\": \"こんにちは。\",\n  \"voice\": \"<registered voice name or id>\",\n  \"instructions\": \"明るく元気に\",\n  \"speed\": 1.0,\n  \"response_format\": \"wav\"\n}\n\nStreaming: \"stream\": true returns chunked WAV (or PCM24 with response_format=pcm). MP3: set response_format=\"mp3\" (stream=false) with optional mp3_mode (vbr/cbr/abr), mp3_bitrate_kbps, mp3_vbr_quality (0-9), mp3_sample_rate (0=source), mp3_channels (1|2), mp3_bit_reservoir, mp3_joint_stereo.\n";
                 let resp = Response::from_string(info)
                     .with_status_code(200)
                     .with_header(hdr("Content-Type", "text/plain; charset=utf-8"));
@@ -807,7 +855,19 @@ mod tests {
         assert_eq!(ok2.response_format, "pcm");
         // Rejections.
         assert!(parse_request(&root, &json!({})).is_err());
-        assert!(parse_request(&root, &json!({"text": "x", "response_format": "mp3"})).is_err());
+        let ok_mp3 = parse_request(
+            &root,
+            &json!({"text": "x", "response_format": "mp3", "mp3_mode": "cbr", "mp3_bitrate_kbps": 192, "mp3_sample_rate": 44100, "mp3_channels": 2}),
+        )
+        .unwrap();
+        assert_eq!(ok_mp3.response_format, "mp3");
+        assert_eq!(ok_mp3.mp3_opts.mode, "cbr");
+        assert_eq!(ok_mp3.mp3_opts.bitrate_kbps, 192);
+        assert_eq!(ok_mp3.mp3_opts.sample_rate, 44100);
+        assert_eq!(ok_mp3.mp3_opts.channels, 2);
+        assert!(parse_request(&root, &json!({"text": "x", "response_format": "ogg"})).is_err());
+        assert!(parse_request(&root, &json!({"text": "x", "response_format": "mp3", "mp3_vbr_quality": 15})).is_err());
+        assert!(parse_request(&root, &json!({"text": "x", "response_format": "mp3", "mp3_channels": 5})).is_err());
         assert!(parse_request(&root, &json!({"text": "x", "speed": 9})).is_err());
         assert!(parse_request(&root, &json!({"text": "x", "model": "unknown"})).is_err());
         assert!(parse_request(&root, &json!({"text": "x", "voice": "no-such-voice"})).is_err());

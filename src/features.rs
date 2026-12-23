@@ -566,6 +566,51 @@ pub fn write_bundle_zip(
     })
 }
 
+/// Concatenate rendered cards and encode them as an MP3 file with the given MP3 quality options.
+/// Returns encoding info including exact source duration.
+pub fn write_bundle_mp3(
+    root: &std::path::Path,
+    target: &std::path::Path,
+    items: &[BundleItem],
+    gap_seconds: f32,
+    opts: &audio::Mp3Options,
+) -> Result<audio::Mp3EncodeInfo, String> {
+    if items.is_empty() {
+        return Err(t("まとめる音声がありません。").to_string());
+    }
+    let target = if target.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("mp3")).unwrap_or(false) {
+        target.to_path_buf()
+    } else {
+        target.with_extension("mp3")
+    };
+    let gap_seconds = if gap_seconds.is_finite() {
+        gap_seconds.clamp(0.0, 10.0)
+    } else {
+        0.0
+    };
+    let mut combined: Vec<f32> = Vec::new();
+    let mut rate = 0u32;
+    for (i, item) in items.iter().enumerate() {
+        let (samples, sr) = audio::read_wav_mono(&item.path)?;
+        if rate == 0 {
+            rate = sr;
+        }
+        if i > 0 && gap_seconds > 0.0 {
+            let gap_n = (gap_seconds * rate as f32).round() as usize;
+            combined.extend(std::iter::repeat(0.0f32).take(gap_n));
+        }
+        if sr == rate {
+            combined.extend_from_slice(&samples);
+        } else {
+            combined.extend_from_slice(&resample_linear(&samples, sr, rate));
+        }
+        if combined.len() > 48_000 * 600 * 2 {
+            return Err(t("結合音声が大きすぎます。セリフを分けて保存してください。").to_string());
+        }
+    }
+    audio::write_mp3_pcm(root, &target, &combined, rate, opts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

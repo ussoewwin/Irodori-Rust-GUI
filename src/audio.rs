@@ -428,6 +428,308 @@ pub fn change_pitch(root: &Path, source: &Path, pitch: f32) -> Result<PathBuf, S
     Ok(target)
 }
 
+// ------------------------------------------------------------------------ MP3 export
+
+/// Sample rates supported by libmp3lame (`0` in settings keeps the source sample rate).
+pub const MP3_SAMPLE_RATES: [u32; 9] = [
+    48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8_000,
+];
+
+/// Standard MPEG Layer III CBR bitrate steps (kbps) for a given sample rate.
+pub fn cbr_bitrates_for_sample_rate(sr: u32) -> &'static [u32] {
+    if sr >= 32_000 {
+        &[32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
+    } else if sr >= 16_000 {
+        &[8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]
+    } else {
+        &[8, 16, 24, 32, 40, 48, 56, 64]
+    }
+}
+
+fn abr_bitrate_bounds_for_sr(sr: u32) -> (u32, u32) {
+    if sr >= 32_000 {
+        (32, 320)
+    } else if sr >= 16_000 {
+        (16, 160)
+    } else {
+        (8, 64)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Mp3Options {
+    /// "vbr" / "cbr" / "abr"
+    pub mode: String,
+    /// CBR fixed bitrate or ABR target average bitrate in kbps (ignored for VBR).
+    pub bitrate_kbps: u32,
+    /// VBR quality 0 (highest) .. 9 (smallest), passed to libmp3lame `-qscale:a`.
+    pub vbr_quality: u8,
+    /// Output sample rate in Hz; `0` keeps the source sample rate unchanged.
+    pub sample_rate: u32,
+    /// `1` (mono) or `2` (stereo).
+    pub channels: u32,
+    /// Enable MP3 bit reservoir (`-reservoir`).
+    pub bit_reservoir: bool,
+    /// Enable joint stereo (`-joint_stereo`, applied only when `channels == 2`).
+    pub joint_stereo: bool,
+}
+
+impl Default for Mp3Options {
+    fn default() -> Self {
+        Self {
+            mode: "vbr".to_string(),
+            bitrate_kbps: 192,
+            vbr_quality: 2,
+            sample_rate: 0,
+            channels: 1,
+            bit_reservoir: true,
+            joint_stereo: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Mp3EncodeInfo {
+    pub path: PathBuf,
+    pub duration_seconds: f64,
+    pub size_bytes: u64,
+    pub sample_rate: u32,
+    pub channels: u32,
+}
+
+impl Mp3Options {
+    pub fn from_settings(s: &crate::store::Settings) -> Self {
+        Self {
+            mode: s.mp3_mode.clone(),
+            bitrate_kbps: s.mp3_bitrate_kbps,
+            vbr_quality: s.mp3_vbr_quality,
+            sample_rate: s.mp3_sample_rate,
+            channels: s.mp3_channels,
+            bit_reservoir: s.mp3_bit_reservoir,
+            joint_stereo: s.mp3_joint_stereo,
+        }
+    }
+
+    pub fn effective_sample_rate(&self, source_sr: u32) -> u32 {
+        if self.sample_rate == 0 {
+            source_sr
+        } else {
+            self.sample_rate
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if !matches!(self.mode.as_str(), "vbr" | "cbr" | "abr") {
+            return Err(format!("mp3_mode must be 'vbr', 'cbr' or 'abr' (got '{}').", self.mode));
+        }
+        if self.vbr_quality > 9 {
+            return Err(format!("mp3_vbr_quality must be between 0 and 9 (got {}).", self.vbr_quality));
+        }
+        if !(8..=320).contains(&self.bitrate_kbps) {
+            return Err(format!("mp3_bitrate_kbps must be between 8 and 320 (got {}).", self.bitrate_kbps));
+        }
+        if self.sample_rate != 0 && !MP3_SAMPLE_RATES.contains(&self.sample_rate) {
+            return Err(format!(
+                "mp3_sample_rate must be 0 (source rate) or one of {:?} Hz (got {}).",
+                MP3_SAMPLE_RATES, self.sample_rate
+            ));
+        }
+        if !matches!(self.channels, 1 | 2) {
+            return Err(format!("mp3_channels must be 1 (mono) or 2 (stereo) (got {}).", self.channels));
+        }
+        Ok(())
+    }
+
+    /// Validate against the actual source sample rate and return the output sample rate.
+    pub fn validate_for_source(&self, source_sr: u32) -> Result<u32, String> {
+        self.validate()?;
+        let eff_sr = self.effective_sample_rate(source_sr);
+        if !MP3_SAMPLE_RATES.contains(&eff_sr) {
+            return Err(format!(
+                "Source sample rate {} Hz is not supported for MP3; set mp3_sample_rate to one of {:?} Hz to resample.",
+                source_sr, MP3_SAMPLE_RATES
+            ));
+        }
+        match self.mode.as_str() {
+            "cbr" => {
+                let allowed = cbr_bitrates_for_sample_rate(eff_sr);
+                if !allowed.contains(&self.bitrate_kbps) {
+                    let list: Vec<String> = allowed.iter().map(|v| v.to_string()).collect();
+                    return Err(format!(
+                        "CBR bitrate {} kbps is not valid at {} Hz. Allowed kbps values: {}.",
+                        self.bitrate_kbps,
+                        eff_sr,
+                        list.join(", ")
+                    ));
+                }
+            }
+            "abr" => {
+                let (min_b, max_b) = abr_bitrate_bounds_for_sr(eff_sr);
+                if !(min_b..=max_b).contains(&self.bitrate_kbps) {
+                    return Err(format!(
+                        "ABR bitrate {} kbps must be between {} and {} kbps at {} Hz.",
+                        self.bitrate_kbps, min_b, max_b, eff_sr
+                    ));
+                }
+            }
+            _ => {}
+        }
+        Ok(eff_sr)
+    }
+
+    /// libmp3lame encoder arguments (without input/output file arguments).
+    pub fn ffmpeg_codec_args(&self, eff_sr: u32) -> Vec<String> {
+        let mut args: Vec<String> = vec!["-c:a".to_string(), "libmp3lame".to_string()];
+        match self.mode.as_str() {
+            "vbr" => {
+                args.push("-qscale:a".to_string());
+                args.push(self.vbr_quality.to_string());
+            }
+            "cbr" => {
+                args.push("-b:a".to_string());
+                args.push(format!("{}k", self.bitrate_kbps));
+            }
+            "abr" => {
+                args.push("-b:a".to_string());
+                args.push(format!("{}k", self.bitrate_kbps));
+                args.push("-abr".to_string());
+                args.push("1".to_string());
+            }
+            _ => {}
+        }
+        args.push("-reservoir".to_string());
+        args.push(if self.bit_reservoir { "1" } else { "0" }.to_string());
+        if self.channels == 2 {
+            args.push("-joint_stereo".to_string());
+            args.push(if self.joint_stereo { "1" } else { "0" }.to_string());
+        }
+        args.push("-ar".to_string());
+        args.push(eff_sr.to_string());
+        args.push("-ac".to_string());
+        args.push(self.channels.to_string());
+        args
+    }
+}
+
+fn run_ffmpeg_mp3(ffmpeg: &Path, source_wav: &Path, partial_mp3: &Path, args: &[String]) -> Result<(), String> {
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i"])
+        .arg(source_wav)
+        .args(["-map", "0:a:0", "-vn"])
+        .args(args)
+        .arg(partial_mp3);
+    hidden(&mut cmd);
+    let output = cmd
+        .output()
+        .map_err(|e| format!("Cannot start ffmpeg for MP3 encoding: {e}"))?;
+    if !output.status.success() {
+        let _ = fs::remove_file(partial_mp3);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let detail = stderr.trim();
+        if detail.is_empty() {
+            return Err(format!("MP3 encoding failed with status {} (no stderr output).", output.status));
+        }
+        return Err(format!("MP3 encoding failed (ffmpeg/libmp3lame): {detail}"));
+    }
+    Ok(())
+}
+
+/// Encode an existing WAV file into an MP3 file using the given quality options.
+pub fn encode_mp3_file(
+    root: &Path,
+    source_wav: &Path,
+    target_mp3: &Path,
+    opts: &Mp3Options,
+) -> Result<Mp3EncodeInfo, String> {
+    if !source_wav.is_file() {
+        return Err(format!("Source WAV for MP3 encoding not found: {}", source_wav.display()));
+    }
+    let (duration, src_sr) = {
+        let reader = hound::WavReader::open(source_wav)
+            .map_err(|e| format!("Cannot open source WAV {}: {e}", source_wav.display()))?;
+        let spec = reader.spec();
+        let dur = reader.len() as f64 / spec.channels.max(1) as f64 / spec.sample_rate.max(1) as f64;
+        (dur, spec.sample_rate)
+    };
+    let eff_sr = opts.validate_for_source(src_sr)?;
+    let ffmpeg = find_ffmpeg(root).ok_or_else(|| {
+        "ffmpeg not found. MP3 export requires ffmpeg with libmp3lame (set PATH, runtime/ffmpeg/bin or IRODORI_FFMPEG).".to_string()
+    })?;
+    if let Some(parent) = target_mp3.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Cannot create output folder {}: {e}", parent.display()))?;
+    }
+    let stem = target_mp3.file_stem().and_then(|s| s.to_str()).unwrap_or("audio");
+    let partial = target_mp3.with_file_name(format!(".{stem}.{}.partial.mp3", crate::store::uid()));
+    let codec_args = opts.ffmpeg_codec_args(eff_sr);
+    run_ffmpeg_mp3(&ffmpeg, source_wav, &partial, &codec_args)?;
+    if target_mp3.exists() {
+        fs::remove_file(target_mp3).map_err(|e| {
+            let _ = fs::remove_file(&partial);
+            format!("Cannot replace existing MP3 {}: {e}", target_mp3.display())
+        })?;
+    }
+    fs::rename(&partial, target_mp3).map_err(|e| {
+        let _ = fs::remove_file(&partial);
+        format!("Cannot save MP3 {}: {e}", target_mp3.display())
+    })?;
+    let size_bytes = fs::metadata(target_mp3).map(|m| m.len()).unwrap_or(0);
+    Ok(Mp3EncodeInfo {
+        path: target_mp3.to_path_buf(),
+        duration_seconds: duration,
+        size_bytes,
+        sample_rate: eff_sr,
+        channels: opts.channels,
+    })
+}
+
+/// Encode in-memory mono samples into an MP3 file via a temporary WAV next to the target.
+pub fn write_mp3_pcm(
+    root: &Path,
+    target_mp3: &Path,
+    samples: &[f32],
+    sample_rate: u32,
+    opts: &Mp3Options,
+) -> Result<Mp3EncodeInfo, String> {
+    opts.validate_for_source(sample_rate)?;
+    let _ = find_ffmpeg(root).ok_or_else(|| {
+        "ffmpeg not found. MP3 export requires ffmpeg with libmp3lame (set PATH, runtime/ffmpeg/bin or IRODORI_FFMPEG).".to_string()
+    })?;
+    if let Some(parent) = target_mp3.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Cannot create output folder {}: {e}", parent.display()))?;
+    }
+    let tmp_wav = target_mp3.with_file_name(format!(".mp3src_{}.tmp.wav", crate::store::uid()));
+    write_wav_pcm24(&tmp_wav, samples, sample_rate)?;
+    let res = encode_mp3_file(root, &tmp_wav, target_mp3, opts);
+    let _ = fs::remove_file(&tmp_wav);
+    res
+}
+
+/// Encode in-memory mono samples and return MP3 file bytes plus sample rate (used by HTTP API).
+pub fn encode_mp3_to_bytes(
+    root: &Path,
+    samples: &[f32],
+    sample_rate: u32,
+    opts: &Mp3Options,
+) -> Result<(Vec<u8>, u32), String> {
+    opts.validate_for_source(sample_rate)?;
+    let dir = root.join("temp");
+    fs::create_dir_all(&dir).map_err(|e| format!("Cannot create temp folder {}: {e}", dir.display()))?;
+    let base = format!("mp3_{}", crate::store::uid());
+    let tmp_wav = dir.join(format!("{base}.wav"));
+    let tmp_mp3 = dir.join(format!("{base}.mp3"));
+    write_wav_pcm24(&tmp_wav, samples, sample_rate)?;
+    let res = encode_mp3_file(root, &tmp_wav, &tmp_mp3, opts);
+    let out = match res {
+        Ok(info) => fs::read(&info.path)
+            .map(|bytes| (bytes, info.sample_rate))
+            .map_err(|e| format!("Cannot read encoded MP3 bytes: {e}")),
+        Err(e) => Err(e),
+    };
+    let _ = fs::remove_file(&tmp_wav);
+    let _ = fs::remove_file(&tmp_mp3);
+    out
+}
+
 #[cfg(test)]
 mod effect_tests {
     use super::*;
@@ -482,6 +784,76 @@ mod effect_tests {
         assert_eq!(s[0], 1.0);
         assert_eq!(s[1], -0.5);
         assert_eq!(s[2], 1.0);
+    }
+
+    #[test]
+    fn mp3_options_validation_and_bitrate_rules() {
+        let mut o = Mp3Options::default();
+        assert_eq!(o.validate_for_source(48_000).unwrap(), 48_000);
+        o.vbr_quality = 9;
+        assert_eq!(o.validate_for_source(48_000).unwrap(), 48_000);
+        o.vbr_quality = 10;
+        assert!(o.validate_for_source(48_000).is_err());
+        o.vbr_quality = 2;
+
+        o.mode = "cbr".to_string();
+        o.bitrate_kbps = 192;
+        assert_eq!(o.validate_for_source(48_000).unwrap(), 48_000);
+        o.bitrate_kbps = 150;
+        assert!(o.validate_for_source(48_000).is_err());
+        o.bitrate_kbps = 320;
+        assert!(o.validate_for_source(48_000).is_ok());
+        o.sample_rate = 8_000;
+        assert!(o.validate_for_source(48_000).is_err());
+        o.bitrate_kbps = 64;
+        assert_eq!(o.validate_for_source(48_000).unwrap(), 8_000);
+
+        o.mode = "abr".to_string();
+        o.bitrate_kbps = 160;
+        o.sample_rate = 22_050;
+        assert_eq!(o.validate_for_source(48_000).unwrap(), 22_050);
+        o.bitrate_kbps = 200;
+        assert!(o.validate_for_source(48_000).is_err());
+
+        o.mode = "vbr".to_string();
+        o.sample_rate = 0;
+        o.channels = 3;
+        assert!(o.validate().is_err());
+        o.channels = 1;
+        o.sample_rate = 44_000;
+        assert!(o.validate().is_err());
+        o.sample_rate = 0;
+        o.mode = "mp3".to_string();
+        assert!(o.validate().is_err());
+    }
+
+    #[test]
+    fn mp3_ffmpeg_args_by_mode_and_channels() {
+        let mut o = Mp3Options::default();
+        let vbr = o.ffmpeg_codec_args(48_000);
+        assert!(vbr.windows(2).any(|w| w == ["-qscale:a", "2"]));
+        assert!(vbr.windows(2).any(|w| w == ["-ar", "48000"]));
+        assert!(vbr.windows(2).any(|w| w == ["-ac", "1"]));
+        assert!(!vbr.iter().any(|a| a == "-joint_stereo"));
+
+        o.mode = "cbr".to_string();
+        o.bitrate_kbps = 256;
+        o.channels = 2;
+        o.joint_stereo = false;
+        o.bit_reservoir = false;
+        let cbr = o.ffmpeg_codec_args(44_100);
+        assert!(cbr.windows(2).any(|w| w == ["-b:a", "256k"]));
+        assert!(!cbr.iter().any(|a| a == "-abr"));
+        assert!(cbr.windows(2).any(|w| w == ["-joint_stereo", "0"]));
+        assert!(cbr.windows(2).any(|w| w == ["-reservoir", "0"]));
+        assert!(cbr.windows(2).any(|w| w == ["-ar", "44100"]));
+        assert!(cbr.windows(2).any(|w| w == ["-ac", "2"]));
+
+        o.mode = "abr".to_string();
+        o.bitrate_kbps = 160;
+        let abr = o.ffmpeg_codec_args(48_000);
+        assert!(abr.windows(2).any(|w| w == ["-b:a", "160k"]));
+        assert!(abr.windows(2).any(|w| w == ["-abr", "1"]));
     }
 }
 

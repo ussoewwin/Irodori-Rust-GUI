@@ -16,7 +16,7 @@ Irodori-Rust-GUI は、**Irodori-TTS v5** 系の音声合成モデルをロー�
 - **対応モデル**: 標準 v5（**F16** / Q8_0 / Q5_K・40ステップ）、公式高速 v5-MF（F16 / Q8_0・4ステップ）、DeNA 蒸留 PDD-4 / PDD-2（F16 / Q8_0・4 / 2ステップ）— **すべての系統で Q8_0 ではなく非量子化のフルサイズ F16（最大精度）を選択可能**
 - **動作環境**: Windows 10 / 11（64bit x64）、Vulkan 対応 GPU（NVIDIA / AMD / Intel）または CPU。GPU は自動選択（外付け GPU 優先）
 - **ネットワーク**: モデルの初回ダウンロード時のみ必要。取得後はオフラインで動作
-- **FFmpeg**: 話速変更（`atempo`）・高さ変更（`rubberband`）と WAV 以外の音声読み込みで使用。`PATH` 上の `ffmpeg.exe`、`runtime/ffmpeg/bin/ffmpeg.exe`、または環境変数 `IRODORI_FFMPEG` で指定したパスを探します（話速 1.0・高さ 1.0・WAV のみなら FFmpeg 不要）
+- **FFmpeg**: 話速変更（`atempo`）・高さ変更（`rubberband`）・WAV 以外の音声読み込み・**MP3 出力（`libmp3lame`）**で使用。`PATH` 上の `ffmpeg.exe`、`runtime/ffmpeg/bin/ffmpeg.exe`、または環境変数 `IRODORI_FFMPEG` で指定したパスを探します（WAV 出力で話速 1.0・高さ 1.0・WAV 入力なら不要ですが、MP3 出力には常に FFmpeg が必要です）
 - **MCP サーバー**: AI エージェント操作向けの組み込み stdio MCP サーバー（`--mcp`・25 ツール、13.3 参照）
 
 ### 1.1 最短の使い方
@@ -225,7 +225,9 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 **図の上部にあるツールバーを上から 1 段ずつ説明します**（この 4 段は下へスクロールしても固定のまま動きません）。
 
 - **1 段目（台本の管理）**: `台本名:` の入力欄（図では `3話者のデモ会話`）、**新規台本**、**保存**、`|` の区切り線、**↶ 元に戻す**・**↷ やり直し**（履歴がないときは薄いグレーで押せません）。
-- **2 段目（入出力・まとめ保存・再生停止）**: **入力データを保存…**、**入力データを読み込む…**、区切り線、**まとめWAV保存…**、**まとめZIP保存…**、区切り線、**■ 再生停止**（このボタンは試聴音声の再生を止めます。生成処理中のキャンセルは最上部の上部バーに出る「停止」ボタンを使います）。
+- **2 段目（入出力・まとめ保存・再生停止）**: **入力データを保存…**、**入力データを読み込む…**、区切り線、**まとめWAV保存…**、**まとめMP3保存…**、**まとめZIP保存…**、区切り線、**■ 再生停止**（このボタンは試聴音声の再生を止めます。生成処理中のキャンセルは最上部の上部バーに出る「停止」ボタンを使います）。
+
+> スクリーンショット注記：上の `01-editor-effects.png` は MP3 ボタン追加前に撮影した画像のため、図の中に `まとめMP3保存…` は写っていません。現在の GUI では **まとめMP3保存…** が **まとめWAV保存…** の直後に並びます。
 - **3 段目（`セリフ:` 切り替え）**: カード 1 枚につき 1 つ「番号＋本文の先頭 18 文字」のクリック項目が並びます（図では `1. おはようございます！今朝はいい天気で…` が水色で選ばれています）。クリックすると選択中のカードが切り替わり、下の入力欄にそのカードの文章や話者が表示されます。
 - **4 段目（カードの編集操作）**: **＋ 追加**、**↑ 上へ**、**↓ 下へ**、**複製**、**削除**、**長文を自動分割**（図のように 1 番目のカードを選んでいると「↑ 上へ」は押せないグレー表示になります）。
 
@@ -439,9 +441,9 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 ---
 
-## 9. まとめ音声（WAV / ZIP）
+## 9. まとめ音声（WAV / MP3 / ZIP）
 
-エディタ上部の **まとめWAV保存…** / **まとめZIP保存…** は、生成済みのセリフをまとめて保存します。
+エディタ上部の **まとめWAV保存…**・**まとめMP3保存…**・**まとめZIP保存…** は、生成済みのセリフをまとめて保存します（WAV と MP3 は 1 本の音声ファイル、ZIP はセリフごとの WAV を格納したファイルです）。
 
 ### 9.1 保存できる条件
 
@@ -462,7 +464,14 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 - `.txt` 書き出し設定は WAV まとめには適用されません（ZIP のみ）。
 - オプション設定の「まとめWAVのセリフ間の無音」（`bundle_gap_seconds`・既定 0.00 秒）が 0 より大きい場合は、各セリフの間にその秒数の無音を挿入して結合します（0.0 秒のときは従来どおり各カードの終了無音のみで結合）。
 
-### 9.3 ZIP まとめ保存
+### 9.3 MP3 まとめ保存
+
+- 保存ダイアログで保存先を指定します（既定名 `まとめ音声.mp3`・拡張子は `.mp3` に揃えて出力します）。
+- 各カードの読み込み・先頭カードのサンプリングレートへの線形リサンプリング・セリフ順の連結は WAV まとめ保存と同じです。「まとめWAVのセリフ間の無音」（`bundle_gap_seconds`・0〜5 秒）の無音も同じようにカード間へ挿入されます。
+- 連結後の音声を FFmpeg `libmp3lame` で **1 本の MP3 ファイル**にエンコードします（`output_format` が `wav` のときでもこのボタンは常に MP3 を出力します。音質は下の MP3 音質設定に従います）。
+- 同名 `.txt` のサイドカーは出力されません。
+
+### 9.4 ZIP まとめ保存
 
 - 保存ダイアログで保存先を指定します（既定名 `まとめ音声.zip`）。
 - ZIP は無圧縮（Stored）で、各カードの WAV をファイル名パターンに従って格納します。
@@ -473,7 +482,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 ## 10. 書き出しとファイル名
 
-- **自動書き出し**: オプション設定の「自動書き出し」が ON（既定）の場合、生成完了ごとに `outputs/exports/`（カスタム保存先を設定した場合はそのフォルダ）へ WAV をコピーします。
+- **自動書き出し**: オプション設定の「自動書き出し」が ON（既定）の場合、生成完了ごとに `outputs/exports/`（カスタム保存先を設定した場合はそのフォルダ）へ設定された **出力形式**（`config/settings.json` の `output_format`・既定 `wav`）で書き出します。`wav` は 24bit PCM WAV をそのままコピーし、`mp3` は FFmpeg `libmp3lame` で下記の MP3 音質設定を使って MP3 に変換して保存します。
 - **ファイル名パターン**（既定 `$連番$_$話者名$_$日付$`）:
   - `$連番$`: セリフ番号（3 桁ゼロ埋め、001 から）
   - `$話者名$`: 話者名
@@ -481,9 +490,36 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
   - `$日付$`: 日付（YYYYMMDD）
 - 使用できない文字（`< > : " / \ | ? *` と制御文字）は `_` に置換され、末尾のドット・空白は除去されます。Windows 予約名（CON/PRN/AUX/NUL/COM1..9/LPT1..9）には先頭に `_` を付けます。
 - 同名ファイルが存在する場合は `_001`、`_002`… と連番を付けます。同名の `.txt` が存在するベース名はスキップされます。
-- 「テキスト保存」が ON の場合、WAV と同じベース名の `.txt`（UTF-8 BOM 付きで元の文章）を書き出します。TXT が同名で内容が異なる場合は「生成完了・書き出し失敗」としてエラーがカードに表示されます。
+- 「テキスト保存」が ON の場合、書き出した音声ファイル（WAV または MP3）と同じベース名の `.txt`（UTF-8 BOM 付きで元の文章）を書き出します。TXT が同名で内容が異なる場合は「生成完了・書き出し失敗」としてエラーがカードに表示されます。
 
 ---
+### MP3 出力と音質設定
+
+- **エンコーダ**: すべての MP3 出力は FFmpeg **`libmp3lame`** を使います。`ffmpeg.exe` の検索場所は他の FFmpeg 機能と同じ（`IRODORI_FFMPEG`・`runtime/ffmpeg/bin/ffmpeg.exe`・`PATH`・`C:\Program Files\ffmpeg\bin\ffmpeg.exe`）です。FFmpeg または `libmp3lame` が無い環境では明示エラーになり、黙って WAV に切り替わることはありません。
+
+MP3 音質設定（`settings.json` のキー名と、MCP・HTTP の上書き引数との対応）:
+
+| キー（`settings.json`） | MCP / HTTP の上書き引数 | 既定値 | 指定可能な値 | 効果 |
+|---|---|---|---|---|
+| `mp3_mode` | `mp3_mode` | `vbr` | `vbr` / `cbr` / `abr` | VBR 可変（`-qscale:a`）・CBR 固定（`-b:a`）・ABR 平均（`-b:a` と `-abr 1`） |
+| `mp3_bitrate_kbps` | `mp3_bitrate_kbps` | `192` | 整数 `8`〜`320`（kbps） | `cbr` では固定値・`abr` では目標平均値（`vbr` では使いません） |
+| `mp3_vbr_quality` | `mp3_vbr_quality` | `2` | 整数 `0`〜`9` | LAME VBR 品質（`-qscale:a`）。`0` が最高音質（大きめ）・`9` が最小サイズ |
+| `mp3_sample_rate` | `mp3_sample_rate` | `0` | `0` または `48000` `44100` `32000` `24000` `22050` `16000` `12000` `11025` `8000` | `0` は元のサンプリングレートのまま・0 以外はその Hz へリサンプリング（`-ar`） |
+| `mp3_channels` | `mp3_channels` | `1` | `1` / `2` | `1` モノラル（`-ac 1`）・`2` ステレオ（`-ac 2`） |
+| `mp3_bit_reservoir` | `mp3_bit_reservoir` | `true` | boolean | ビットリザーバ（`-reservoir 1` / `0`） |
+| `mp3_joint_stereo` | `mp3_joint_stereo` | `true` | boolean | ジョイントステレオ（`-joint_stereo`）。**チャンネル数が `2` のときだけ**引数に渡されます |
+
+CBR のビットレート段階と ABR の指定範囲は実際の出力サンプリングレートに依存します（不正な組み合わせは黙って丸めず、許容値を並べた明示エラーで拒否します）:
+
+| 実効サンプリングレート | 指定可能な CBR ビットレート（kbps） | ABR 目標ビットレートの範囲（kbps） |
+|---|---|---|
+| `48000`, `44100`, `32000`（`mp3_sample_rate` が `0` で元のレートが 32 kHz 以上のときを含む） | `32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320` | `32`〜`320` |
+| `24000`, `22050`, `16000` | `8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160` | `16`〜`160` |
+| `12000`, `11025`, `8000` | `8, 16, 24, 32, 40, 48, 56, 64` | `8`〜`64` |
+
+- MP3 には Xing / LAME ヘッダを付けて出力するため（`write_xing` 有効）、**デコード後の MP3 の長さはエンコード前の音声の長さと一致します**（エンコーダ遅延・末尾パディングがデコード時に除去されます。実測確認済み）。
+- CLI・HTTP・MCP それぞれの引数名は §13.1・§12.3・§13.3 に記載しています。
+
 
 ## 11. オプション設定
 
@@ -494,6 +530,8 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 **図の見どころ** — 上から順に次の項目が並んでいます（図では「UIの表示倍率」が 110% になっていますが、これはこのマシンで変更していた例で、初期インストール直後の既定値は **125%** です）。
 `言語 (Language): 日本語` → `実行機器` → `軽量デコーダ（PDD向け）` → `画面の配色（ライト）` → `UIの表示倍率` → `自動書き出し` → `保存先` → `ファイル名パターン` → `テキスト保存` → `まとめWAVのセリフ間の無音` → **`ローカル HTTP API`**（自動開始チェックボックス・ポート欄・「API サーバーを開始」「API サーバーを停止」ボタン・状態表示）。図の一番下の「設定を保存」「モデルをメモリから解放」ボタンは少しスクロールした下の位置にあります。
 
+> スクリーンショット注記：上の `06-settings.png` は MP3 機能追加前に撮影した画像のため、`出力形式` 行と `MP3 音質設定` パネルは写っていません。現在の GUI では「まとめWAVのセリフ間の無音」の直後に **出力形式** があり、`MP3` を選ぶとその下に **MP3 音質設定** パネルが展開されます（「ローカル HTTP API」はその分下へ移動します）。
+
 | 設定 | 既定 | 説明 |
 |---|---|---|
 | 言語 (Language) | 日本語 | 日本語 / English / 简体中文 / 繁體中文 / Français / Español。即時反映され `config/settings.json` に保存 |
@@ -501,11 +539,18 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 | 軽量デコーダ（PDD向け） | 標準（原版デコーダ） | `標準（原版デコーダ）` / `高速（バランス）`（`w768-48k`） / `最速（超軽量）`（`w384-48k`）。軽量デコーダに対応するモデル（PDD 系）でのみ有効 |
 | 画面の配色 | `light` | `light` / `dark` / `system`。即時反映 |
 | UIの表示倍率 | 125% | 100% / 110% / 125% / 150%。即時反映。文字・アイコン・余白の大きさが変わり、小さい画面やはみ出し時は下げられます |
-| 自動書き出し | ON | 生成後に出力フォルダへ自動コピー |
+| 自動書き出し | ON | 生成後に出力フォルダへ「出力形式」で設定した形式（`wav` なら WAV コピー、`mp3` なら MP3 変換）で書き出し |
 | カスタム保存先 | OFF | ON で「フォルダを選ぶ…」から絶対パスを設定。WAV 書き出し先を変更 |
 | ファイル名パターン | `$連番$_$話者名$_$日付$` | カスタムパターンを ON にすると編集可能 |
 | テキスト保存 | OFF | 書き出し・ZIP に同名 `.txt` を追加 |
-| まとめWAVのセリフ間の無音 | 0.00 秒 | 0.00〜5.00 秒。GUI のまとめ WAV 保存で各セリフ間に挿入する無音の秒数。MCP `export_bundle` の `gap_seconds` 省略時の既定値にも使われます（ZIP には適用されません） |
+| まとめWAVのセリフ間の無音 | 0.00 秒 | 0.00〜5.00 秒。GUI のまとめ WAV 保存とまとめ MP3 保存で各セリフ間に挿入する無音の秒数。MCP `export_bundle` の `gap_seconds` 省略時の既定値にも使われます（ZIP には適用されません） |
+| 出力形式 | `WAV (24bit PCM)` | `WAV (24bit PCM)`（`wav`）または `MP3`（`mp3`）。自動書き出しと MCP `synthesize` の既定の形式。`config/settings.json` の `output_format` に保存されます |
+| ビットレート方式（MP3 音質設定内） | `VBR（可変ビットレート・推奨）` | MP3 のときだけ表示。`VBR（可変ビットレート・推奨）` / `CBR（固定ビットレート）` / `ABR（平均ビットレート）`（`mp3_mode` = `vbr` / `cbr` / `abr`） |
+| ビットレート | `192`（192 kbps） | MP3 の `cbr` / `abr` で表示。`cbr` では現在のサンプリングレートで有効な CBR 段階のみをコンボで表示（SR を変えると自動で近い有効値に補正）、`abr` では 8〜320 kbps の数値入力（`mp3_bitrate_kbps`） |
+| VBR 品質 | `2` | MP3 の `vbr` で表示。0〜9 の数値入力（`mp3_vbr_quality`）。0 が最高音質、9 が最小サイズ |
+| サンプリングレート | `元のサンプリングレートのまま`（`0`） | MP3。`元のサンプリングレートのまま`（`0`）または `48000` / `44100` / `32000` / `24000` / `22050` / `16000` / `12000` / `11025` / `8000` Hz（`mp3_sample_rate`） |
+| チャンネル数 | `モノラル（1ch）`（`1`） | MP3。`モノラル（1ch）`（`1`）または `ステレオ（2ch）`（`2`）（`mp3_channels`） |
+| ビットリザーバを使う / ジョイントステレオ | 両方 ON | MP3 のチェックボックス（`mp3_bit_reservoir`・`mp3_joint_stereo`）。**ジョイントステレオはチャンネル数がステレオ（2ch）のときだけ選択可能**（モノラル時はグレー表示） |
 | ローカル HTTP API 自動開始 | OFF | GUI 起動時に `127.0.0.1` で API サーバーを自動開始 |
 | ポート | 9880 | 1024〜65535。変更後はサーバーを停止→開始（または再起動） |
 
@@ -593,13 +638,19 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 | `codec_decoder` | 設定値 | `original` / `w768-48k` / `w384-48k` |
 | `device` | 設定値 | `auto` / `gpu` / `cpu` / デバイス名 |
 | `speed` | 1.0 | 0.75〜1.5。FFmpeg が必要。**`stream=true` では 1.0 以外不可（400）** |
-| `response_format` | `wav` | `wav`（48kHz・24bit モノラル WAV）または `pcm`（24bit little-endian モノラル・ヘッダなし） |
+| `response_format` | `wav` | `wav`（48kHz・24bit モノラル WAV）・`pcm`（24bit little-endian モノラル・ヘッダなし）または `mp3`（libmp3lame の MP3・`audio/mpeg`・非ストリーミングのみ） |
 | `stream`（別名 `stream_mode` / `streaming_mode`） | false | true で句単位ストリーミング |
 | `stream_format` | なし | `framed` で各チャンク先頭に 4 バイト big-endian 長を付与 |
+| `mp3_mode` | `settings.json` の `mp3_mode` | MP3 のみ：`vbr` / `cbr` / `abr`。トップレベルまたは `irodori` 内に指定可能 |
+| `mp3_bitrate_kbps` | `settings.json` の `mp3_bitrate_kbps` | MP3 の `cbr` / `abr`：整数 8〜320 kbps（`cbr` はサンプリングレート別の有効段階も検証）。トップレベルまたは `irodori` 内 |
+| `mp3_vbr_quality` | `settings.json` の `mp3_vbr_quality` | MP3 の `vbr`：整数 0〜9（範囲外は 400）。トップレベルまたは `irodori` 内 |
+| `mp3_sample_rate` | `settings.json` の `mp3_sample_rate` | MP3：`0`（元のまま）または `48000` `44100` `32000` `24000` `22050` `16000` `12000` `11025` `8000`（それ以外は拒否）。トップレベルまたは `irodori` 内 |
+| `mp3_channels` | `settings.json` の `mp3_channels` | MP3：整数 `1` または `2`（それ以外は拒否）。トップレベルまたは `irodori` 内 |
+| `mp3_bit_reservoir` / `mp3_joint_stereo` | `settings.json`（`true` / `true`） | MP3：boolean。トップレベルまたは `irodori` 内 |
 
 ### 12.4 非ストリーミングレスポンス
 
-- 成功時: HTTP 200、`Content-Type: audio/wav` または `audio/pcm`、`X-Sample-Rate: 48000`（実際のサンプルレート）、`X-TTS-Seed: <使用seed>`、`Cache-Control: no-store`。
+- 成功時: HTTP 200、`Content-Type` は `response_format` に応じて `audio/wav`（`wav`）・`audio/pcm`（`pcm`）・`audio/mpeg`（`mp3`）、`X-Sample-Rate` は出力のサンプリングレート（MP3 で `mp3_sample_rate` が 0 以外なら変換後の値、0 なら元のレート）、`X-TTS-Seed: <使用seed>`、`Cache-Control: no-store`。
 - エラー時: JSON `{"error": "..."}`。ステータスは 400（入力エラー）・413（ボディ過大）・404（不明パス）・500（合成失敗など）。
 
 ### 12.5 ストリーミング
@@ -615,6 +666,7 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 - `pcm`: 各チャンクはヘッダなしの PCM24 フレーム。
 - `stream_format: "framed"`: 各チャンクの先頭に 4 バイト big-endian のチャンク長を付けます（`wav` の場合は各チャンクに完全な WAV ヘッダを含む）。
 - 初句の合成に失敗した場合はヘッダ送信前に JSON エラーを返します。2 句目以降の失敗はストリームをそこで終了します。
+- `"response_format": "mp3"` はストリーミング（`"stream": true`）では使えません（合成前に HTTP 400 `response_format 'mp3' is not supported with stream=true.` を返します）。MP3 は非ストリーミング（`stream: false`）で指定してください。`response_format` が `wav`・`pcm`・`mp3` 以外のときも HTTP 400 `response_format must be 'wav', 'pcm' or 'mp3'.` になります。
 
 ### 12.6 使用例
 
@@ -630,6 +682,12 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/audio/speech `
   -H "Content-Type: application/json" `
   -d '{"model":"irodori-tts-v5:q5_k","input":"おはようございます。","voice":"落ち着いた男性","instructions":"明るく","response_format":"wav"}' `
   -o speech.wav
+
+# MP3 出力（CBR 192 kbps）
+curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
+  -H "Content-Type: application/json" `
+  -d '{"text":"こんにちは。","response_format":"mp3","mp3_mode":"cbr","mp3_bitrate_kbps":192}' `
+  -o out.mp3
 ```
 
 ---
@@ -643,7 +701,7 @@ irodori-rust version | --version    バージョン表示
 irodori-rust devices                利用可能な実行機器を表示
 irodori-rust models                 モデル一覧と取得状況を表示
 irodori-rust pull <model_id>        モデルをダウンロード（進捗・SHA-256 検証）
-irodori-rust synth ...              1 回の音声合成（WAV を保存）
+irodori-rust synth ...              1 回の音声合成（WAV または MP3 を保存）
 irodori-rust serve [--host 127.0.0.1] [--port 9880]  ローカル HTTP API を起動
 irodori-rust --mcp                  組み込み MCP サーバー（stdio）を起動
 irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒待って停止）
@@ -655,7 +713,15 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 |---|---|---|
 | `--text <text>` | 必須 | 読み上げ文章 |
 | `--model <id>` | `irodori-tts-v5:q5_k` | モデル ID または別名（大小無視・`f16` または `irodori-tts-v5:f16` で標準フルサイズ、`irodori-tts-v5-pdd4:f16` 等で各系統の F16 を指定。`--voice-id` 指定時は話者のモデルが優先） |
-| `--out <path>` | `output.wav` | 出力 WAV パス |
+| `--out <path>` | `output.wav` | 出力パス。`--format` 省略時は `.mp3` なら MP3、`.wav` なら WAV、拡張子がない・その他の拡張子なら `settings.json` の `output_format` に従います。MP3 出力では `.mp3` で終わらない名前は `.mp3` に揃えます |
+| `--format <fmt>` | `out` 拡張子または `settings.json` `output_format` | `wav` または `mp3` — 明示的な出力形式（拡張子・`settings.json` より優先。無効値はエラー終了） |
+| `--mp3-mode <m>` | `settings.json` `mp3_mode`（`vbr`） | MP3 のみ：`vbr` / `cbr` / `abr`（大小無視） |
+| `--mp3-bitrate <kbps>` | `settings.json` `mp3_bitrate_kbps`（`192`） | MP3 `cbr` / `abr`：整数 kbps（エンコード時にサンプリングレートとの組み合わせも検証） |
+| `--mp3-vbr-quality <n>` | `settings.json` `mp3_vbr_quality`（`2`） | MP3 `vbr`：整数 0〜9 |
+| `--mp3-sample-rate <hz>` | `settings.json` `mp3_sample_rate`（`0`） | MP3：`0`（元のまま）または対応する 9 つの MP3 サンプリングレート |
+| `--mp3-channels <n>` | `settings.json` `mp3_channels`（`1`） | MP3：`1`（モノラル）または `2`（ステレオ） |
+| `--mp3-bit-reservoir <val>` | `settings.json` `mp3_bit_reservoir` | `1` / `true` / `yes` でビットリザーバ有効・それ以外で無効 |
+| `--mp3-joint-stereo <val>` | `settings.json` `mp3_joint_stereo` | `1` / `true` / `yes` でジョイントステレオ有効（ステレオ出力時のみ引数に渡されます）・それ以外で無効 |
 | `--device <name>` | `auto` | `auto` / `gpu` / `cpu` / デバイス名 |
 | `--seed <n>` | なし | シード |
 | `--steps <n>` | モデル既定 | ステップ数 |
@@ -676,8 +742,8 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 | `--anger <f>` | 0.0 | 怒り（0.0〜1.0） |
 | `--sadness <f>` | 0.0 | 悲しみ（0.0〜1.0） |
 
-- 出力は 24bit PCM モノラル WAV（サンプルレートはモデル依存、通常 48000 Hz）。
-- 成功時に `Saved: <path> (seed=..., device=..., sample_rate=... Hz)` を表示します。
+- 既定（WAV）出力は 24bit PCM モノラル WAV（サンプルレートはモデル依存、通常 48000 Hz）です。`--format mp3` または `--out` の `.mp3` を指定した場合は MP3 として FFmpeg `libmp3lame` でエンコードされます（MP3 には FFmpeg が必要です）。
+- 成功時の表示は WAV が `Saved: <path> (seed=..., device=..., sample_rate=... Hz)`、MP3 が `Saved: <path> (mp3, mode=..., bitrate=... kbps, vbr_quality=..., sample_rate=... Hz, channels=..., seed=..., device=...)` です。CBR・SR の組み合わせが不正な場合は許容値一覧を含むエラーで非ゼロ終了し、MP3 ファイルは作成されません。
 - CLI の `synth` は読み辞書・話速・終了無音・自動書き出し・まとめ書き出しを行いません（音声効果 `--volume`〜`--sadness` は適用されます）。
 - 軽量デコーダは `config/settings.json` の `codec_decoder` を読みます。
 - モデル未取得の場合、自動ダウンロードを試みます（進捗は表示されません。事前に `pull` するのが確実です）。
@@ -1007,7 +1073,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 
 `get_settings` と `update_settings` は、**他のツールの `{ "ok": true, ... }` 形式とは異なり、`Settings` のフィールドを直接トップレベルに持つ JSON オブジェクトをそのまま `content[0].text` に返します（`ok` キーや `settings` というラッパーキーはありません）**。
 
-返るオブジェクトの全フィールド（20 項目）:
+返るオブジェクトの全フィールド（28 項目）:
 
 | フィールド | 型 | 内容 |
 |---|---|---|
@@ -1027,6 +1093,14 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 | `last_project` | string | GUI が起動時に復元する台本 ID |
 | `http_api_enabled` | boolean | **GUI 起動時**にローカル HTTP API を自動開始するか（※ MCP サーバー自身を HTTP 起動する項目ではありません） |
 | `http_api_port` | integer | HTTP API ポート（1024〜65535・既定 9880） |
+| `output_format` | string | 自動書き出し・`synthesize` の既定の出力形式（`wav` / `mp3`・既定 `"wav"`） |
+| `mp3_mode` | string | MP3 のビットレート方式：`vbr` / `cbr` / `abr`（既定 `"vbr"`） |
+| `mp3_bitrate_kbps` | integer | CBR 固定ビットレート・ABR 目標ビットレート（kbps・8〜320・既定 `192`。CBR の有効段階はサンプリングレート依存） |
+| `mp3_vbr_quality` | integer | VBR 品質 0（最高音質）〜9（最小サイズ）・libmp3lame `-qscale:a` に渡されます（既定 `2`） |
+| `mp3_sample_rate` | integer | MP3 のサンプリングレート（Hz）。`0`（元のまま・既定）または `48000` `44100` `32000` `24000` `22050` `16000` `12000` `11025` `8000` |
+| `mp3_channels` | integer | MP3 のチャンネル数：`1`（モノラル・既定）または `2`（ステレオ） |
+| `mp3_bit_reservoir` | boolean | ビットリザーバを使うか（`-reservoir`・既定 `true`） |
+| `mp3_joint_stereo` | boolean | ステレオ出力時にジョイントステレオを使うか（`-joint_stereo`・既定 `true`） |
 | `show_startup_guide` / `auto_browser` / `restore_input` / `inherit` | boolean | 互換用の残存設定フィールド（現在の GUI では操作しません。`get_settings` では読め、`update_settings` では変更できません） |
 
 ##### 5.7 言語の内訳（何が英語で、何が日本語で返るか）
@@ -1052,7 +1126,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 
 - **`get_status`**（読み取り専用）
   - **引数**: なし（`{}` を送ります）。
-  - **戻り値**: `ok` (`true`)、`server` (`{name: "irodori-rust", version: "1.0.0"}`)、`workspace_root` (string)、`speech_cpp_version` (string・エンジン初期化失敗時は `null`)、`engine`（下記）、`settings`（`Settings` 全 20 フィールドのオブジェクト）、`counts`（`{voices, models_total, models_fetched, scripts, dictionary_entries}`（`models_total` は `models::MODELS.len()`＝**9**）・`scripts` は `projects/*.json` の数）、`catalog_error` (string または `null`・`speech.exe` のカタログ取得に失敗した場合の理由)。
+  - **戻り値**: `ok` (`true`)、`server` (`{name: "irodori-rust", version: "1.0.0"}`)、`workspace_root` (string)、`speech_cpp_version` (string・エンジン初期化失敗時は `null`)、`engine`（下記）、`settings`（`Settings` 全 28 フィールドのオブジェクト）、`counts`（`{voices, models_total, models_fetched, scripts, dictionary_entries}`（`models_total` は `models::MODELS.len()`＝**9**）・`scripts` は `projects/*.json` の数）、`catalog_error` (string または `null`・`speech.exe` のカタログ取得に失敗した場合の理由)。
     - `engine` は成功時 `{speech_cpp_version, loaded_model, devices: [{name, kind, description, total_bytes, free_bytes}]}`、エンジン初期化（`speech.dll` のロード等）に失敗した場合は **`{error: "<エラーメッセージ>"}`** になります。この場合も `get_status` 自体は `isError: false` で `ok: true` を返します（初期化に失敗しても状態確認ツール自体は落とさない作りです）。
   - **補足**: 初回呼び出しで `speech.dll` をロードします（`speech.dll` が見つからない環境では `engine` が `{error: ...}` になります）。またモデルカタログの状態を調べるため `speech.exe` をサブプロセスで実行します。
 
@@ -1168,8 +1242,17 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
     - `silence`（任意・number・0.0〜10.0・既定 `0.0`・終了無音秒数）
     - `effects`（任意・5.4 の `effects` オブジェクト）
     - `apply_dictionary`（任意・boolean・既定 `false`）
-    - `out`（任意・string・出力 WAV のパス。拡張子がない場合は `.wav` が付きます。既定は `outputs/exports/mcp_<YYYYMMDD>_<ランダム8桁>.wav`）
-  - **戻り値**: `ok` (`true`)、`path`（最終出力 WAV の絶対パス）、`relative_path`（root 配下の場合のみ）、`raw_path`（エフェクト・話速・無音処理前の生 WAV の絶対パス・`outputs/internal/<run_id>/01.wav`）、`size_bytes` (int)、`duration_seconds` (float, 最終 WAV の秒数)、`sample_rate` (int)、`seed` (int, 実際に使われたシード)、`device` (string, 実際に使われた実行デバイス)、`model` (string, 正規モデル ID)、`text` (string, 辞書適用後など実際に読ませたテキスト)、`dictionary_applied` (bool)、`effects` (オブジェクト, 実際に適用した `effects` 全 8 値)、`speed` (float)、`silence` (float)。
+    - `out`（任意・string・出力ファイルのパス。拡張子がない場合は形式に応じて `.wav` または `.mp3` が付きます。既定は `outputs/exports/mcp_<YYYYMMDD>_<ランダム8桁>.wav` または `.mp3`）
+    - `format`（任意・string・enum `"wav"` / `"mp3"`・優先順位: ①この `format` 引数 → ②`out` の拡張子（`.mp3` なら `mp3`・`.wav` なら `wav`）→ ③`settings.output_format`（初期値 `wav`）。`out` に指定した `.wav` / `.mp3` 拡張子が決定された形式と矛盾すると `Output extension '...' does not match format '...'.` で `isError` になります）
+    - MP3 音質上書き引数（すべて任意・省略時は `settings.json` の `mp3_*` の値を使用し、`settings.json` 自体は書き換えません）:
+      - `mp3_mode`（string・enum `"vbr"` / `"cbr"` / `"abr"`・既定 `settings.mp3_mode`＝`"vbr"`）
+      - `mp3_bitrate_kbps`（integer 8〜320・既定 `192`・CBR 固定ビットレートまたは ABR 目標ビットレート（kbps）。CBR では有効なサンプリングレートと組み合わさる標準値のみ許可されます）
+      - `mp3_vbr_quality`（integer 0〜9・既定 `2`・LAME の VBR 品質 `-qscale:a`。0 が最高音質、9 が最小サイズ）
+      - `mp3_sample_rate`（integer・enum `0` / `48000` / `44100` / `32000` / `24000` / `22050` / `16000` / `12000` / `11025` / `8000`・既定 `0`＝元のサンプリングレートのまま）
+      - `mp3_channels`（integer・enum `1` / `2`・既定 `1`・1 はモノラル、2 はステレオ）
+      - `mp3_bit_reservoir`（boolean・既定 `true`・ビットリザーバ `-reservoir` を使うか）
+      - `mp3_joint_stereo`（boolean・既定 `true`・ジョイントステレオ `-joint_stereo` を使うか。`mp3_channels` が `2` のときのみ引数に含まれます）
+  - **戻り値**: `ok` (`true`)、`path`（最終出力ファイルの絶対パス）、`relative_path`（root 配下の場合のみ）、`raw_path`（エフェクト・話速・無音処理前の生 WAV の絶対パス・`outputs/internal/<run_id>/01.wav`）、`format`（`"wav"` または `"mp3"`）、`size_bytes` (int)、`duration_seconds` (float・最終音声の秒数。MP3 の場合はエンコード前の音声長さで、デコード後の長さと一致します)、`sample_rate` (int・MP3 でリサンプリングした場合は変換後の出力サンプリングレート)、`seed` (int, 実際に使われたシード)、`device` (string, 実際に使われた実行デバイス)、`model` (string, 正規モデル ID)、`text` (string, 辞書適用後など実際に読ませたテキスト)、`dictionary_applied` (bool)、`effects` (オブジェクト, 実際に適用した `effects` 全 8 値)、`speed` (float)、`silence` (float)、そして **`format` が `"mp3"` のときのみ** `mp3`（実際に使った `mode` / `bitrate_kbps` / `vbr_quality` / `sample_rate` / `channels` / `bit_reservoir` / `joint_stereo` を持つオブジェクト）。
   - **補足・制約・正確な動作**:
     - **`voice` と `reference_audio` を両方指定すると、`voice` の参照音声が優先されて `reference_audio` は上書きされます**（`reference_audio` の値は無視されます）。
     - `reference_audio`（または `voice` による参照音声）と `voice_caption` は**同時に指定できません**（同時指定すると `Cannot combine reference audio/voice with voice_caption.` で `isError`）。`voice_caption` を指定する場合は声のデザインに対応するモデル（標準 v5・PDD-4・PDD-2）を使ってください（v5-MF は拒否されます）。
@@ -1177,7 +1260,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
     - `apply_dictionary: true` にすると、`config/reading_dictionary.json` の置換を `text` と `original_text` の両方に適用します（`text` は置換後の文字列が戻り値の `text` と合成に使われます）。既定の `false` では台本の `dictionary_enabled` とは無関係に辞書を適用しません。
     - `generation` 引数を省略した場合の生成設定は **台本のものや GUI の現在の台本ではなく、`Generation` のデフォルト値**（`duration_scale: 1.0`・`steps`・`seed`・`seconds` 未指定・CFG 既定値）になります。生成に関係する設定（`device`・`codec_decoder`）だけ `settings.json` を参照します。
     - **モデルがまだダウンロードされていない場合、自動的にダウンロードしてから合成します**（GUI の「このセリフを生成」が未ダウンロードなら事前エラーにするのとは異なります）。不要な大容量ダウンロードを避けるには事前に `list_models` で `fetched` を確認してください。
-    - `pitch` を 1.0 以外にする場合や `speed` を 1.0 以外にする場合、および参照音声が非 WAV の場合は **FFmpeg（ピッチ変更には rubberband 対応の FFmpeg）が必要**です。`FFmpeg` が見つからない環境では `isError: true` になります（生 WAV や途中の一時ファイルは残ることがあります）。
+    - `pitch` を 1.0 以外にする場合や `speed` を 1.0 以外にする場合、参照音声が非 WAV の場合、または MP3 で出力する場合は **FFmpeg（ピッチ変更には rubberband、MP3 には `libmp3lame` 対応の FFmpeg）が必要**です。`FFmpeg` が見つからない・`libmp3lame` が無い環境では `isError: true` になります（途中の不完全な MP3 は残さず削除しますが、`outputs/internal/` の生 WAV は残ります）。
     - **`out` に既に存在するファイルを指定すると上書きされます**（確認ダイアログなし）。`out` を省略した場合は重複しないファイル名が自動生成されます。
 
 ##### 6.6 台本（スクリプト）管理（5 ツール）
@@ -1230,6 +1313,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
     - `auto_export`（任意・boolean・既定は `settings.json` の `auto_export`）
     - `device`（任意・string・既定は `settings.json` の `device`）
     - `codec_decoder`（任意・string・enum `original` / `w768-48k` / `w384-48k`・既定は `settings.json` の `codec_decoder`）
+    - `output_format`（任意・string・enum `"wav"` / `"mp3"`・**自動書き出しの形式を今回の実行だけ一時上書きします**。`settings.json` の `output_format` は書き換えません。MP3 エンコードの音質には `settings.json` の `mp3_*` 設定が使われます）
   - **実行の流れと正確な挙動**:
     1. **事前検証（この段階で失敗すると 1 枚も合成せず `isError: true` で返ります）**:
        - 対象カードの `text` が空でないこと（`ordinals` 未指定なら空カードは先に除外されるので問題なく、`ordinals` を指定して空テキストの番号を入れると `Card N has empty text.` エラー）。
@@ -1242,7 +1326,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
        - 話し方：カードの `style_caption` が空なら声の `style` を使い、`effects` の感情・抑揚の指示があれば末尾に連結します。
        - 音声処理：`5.4` と同じ順序で音声効果・話速・終了無音を適用し、生 WAV は `outputs/internal/<run_id>/<カード番号2桁>.wav`（例 `01.wav`）に保存します。
        - **実行中の失敗は部分失敗として継続します**: 何らかの理由でカードの合成・後処理・ファイル書き込みに失敗しても、**残りのカードの処理を続行**します（失敗したカードは `failed` 配列に `{ordinal, error}` として記録されます）。
-    3. **自動書き出し**: `auto_export` が `true`（既定は `settings.auto_export`）のとき、各カードの音声ができた時点で `settings` の保存先・ファイル名パターンで WAV をコピーします（ファイル名の `$連番$` にはカード番号が 3 桁ゼロ埋めで入ります。既存ファイルと重なる場合は `_001` 等のサフィックスが付きます）。書き出しに失敗しても音声自体はできているため `generated` に入り、`status` が `"生成完了・書き出し失敗"`・`export_error` に理由が入ります。
+    3. **自動書き出し**: `auto_export` が `true`（既定は `settings.auto_export`）のとき、各カードの音声ができた時点で `settings` の保存先・ファイル名パターンで書き出します（ファイル名の `$連番$` にはカード番号が 3 桁ゼロ埋めで入ります。既存ファイルと重なる場合は `_001` 等のサフィックスが付きます）。出力形式は `output_format` 引数があればその値、なければ `settings.output_format`（`wav` なら処理後 WAV をそのままコピー、`mp3` なら FFmpeg `libmp3lame` で `settings.json` の `mp3_*` 音質設定を使って MP3 に変換して保存）。書き出しに失敗しても音声自体はできているため `generated` に入り、`status` が `"生成完了・書き出し失敗"`・`export_error` に理由が入ります。
     4. **結果の保存（`save_results: true` のときのみ）**:
        - 台本 JSON に各カードの `result`（`path`・`raw_path`・`seed`・`record`・`exported`・`export_error`・`signature`）・`status`・`error` を書き戻して `projects/<id>.json` を更新し、`revision` を +1 します。台本の `generation` は引数で一時上書きしても**元の値のまま保持されます**。
        - 失敗したカードは `status` が `"失敗"`（キャンセル系なら `"停止"`）になり、`error` に理由が入ります（以前の `result` フィールドが残っていても `status` が `失敗` のためまとめ書き出しの対象外になります）。
@@ -1253,10 +1337,11 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 - **`export_bundle`**
   - **引数**:
     - `script_id`（**必須**・string・32 文字英数字）
-    - `format`（任意・string・enum `"wav"` / `"zip"`・既定 `"wav"`）
-    - `gap_seconds`（任意・number・**0.0〜10.0**。セリフ間に挿入する無音の秒数。省略時は共通設定の **`settings.bundle_gap_seconds`**（初期値 0.0・GUI の「まとめWAVのセリフ間の無音」）を使います）
-    - `out`（任意・string・出力先パス。拡張子がなければ `format` に応じて `.wav` または `.zip` が付きます。既定は `settings` の書き出しフォルダ（既定 `outputs/exports`）内の一意な名前 `bundle_<id先頭8桁>_<YYYYMMDD>_<ランダム8桁>.wav/.zip`）
-  - **戻り値**: `ok` (`true`)、`script_id`、`format`、`gap_seconds` (float, 実際に使った秒数)、`duration_seconds` (float, **WAV のときのみ結合後の音声の長さ秒数・ZIP のときは `0.0` です**)、`path`、`relative_path`（root 配下の場合のみ）、`size_bytes` (int)、`item_count` (int, まとめたカード数)。
+    - `format`（任意・string・enum `"wav"` / `"mp3"` / `"zip"`・既定 `"wav"`）
+    - `gap_seconds`（任意・number・**0.0〜10.0**。セリフ間に挿入する無音の秒数。省略時は共通設定の **`settings.bundle_gap_seconds`**（初期値 0.0・GUI の「まとめWAVのセリフ間の無音」）を使います。`wav` と `mp3` で有効、`zip` では使えません）
+    - `out`（任意・string・出力先パス。拡張子がなければ `format` に応じて `.wav`・`.mp3`・`.zip` が付きます。既定は `settings` の書き出しフォルダ（既定 `outputs/exports`）内の一意な名前 `bundle_<id先頭8桁>_<YYYYMMDD>_<ランダム8桁>.wav/.mp3/.zip`）
+    - MP3 音質上書き引数（すべて任意・`format` が `"mp3"` のときに使われます。既定値は `settings.json` の `mp3_*` で設定ファイル自体は変更されません）: `mp3_mode`（`"vbr"`/`"cbr"`/`"abr"`）、`mp3_bitrate_kbps`（integer 8〜320）、`mp3_vbr_quality`（integer 0〜9）、`mp3_sample_rate`（integer・`0` または MP3 対応レート）、`mp3_channels`（integer `1` または `2`）、`mp3_bit_reservoir`（boolean）、`mp3_joint_stereo`（boolean）
+  - **戻り値**: `ok` (`true`)、`script_id`、`format`（`"wav"` / `"mp3"` / `"zip"`）、`gap_seconds` (float, 実際に使った秒数)、`duration_seconds` (float, **WAV と MP3 では結合後の音声の長さ秒数・ZIP のときは `0.0`**)、`path`、`relative_path`（root 配下の場合のみ）、`size_bytes` (int)、`item_count` (int, まとめたカード数)、そして **`format` が `"mp3"` のときのみ** `mp3`（使用した音質設定のオブジェクト）。
   - **まとめられる条件（`ready_bundle_items` のチェック）**:
     台本のうち**`text` が空でないすべてのカード**について、以下を満たしている必要があります（`ordinals` のような対象絞り込み引数はありません）。
     1. カードに設定された `voice_id` が現在も登録されている。
@@ -1266,7 +1351,8 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
     - これらを 1 つでも満たさない非空カードがあると `Line <番号…> has no audio matching the current input. ...` の英語メッセージで `isError: true` になります。非空カードが 1 枚もない場合も `isError: true` です。戻り値の `item_count` は空カードを除いたまとめたカード数です。
   - **形式ごとの内容**:
     - **`format: "wav"`**: モノラル 24bit WAV 1 本に連結します。サンプルレートが異なるカードは先頭カードのサンプルレートに線形補間でリサンプルされます。各カード自身の `silence`（終了無音）はそのカードの WAV にすでに含まれており、それに加えて隣り合うカードの間に `gap_seconds` 秒の無音が挿入されます（合計の間は「前カードの終了無音 + `gap_seconds`」になります）。`out` に既存ファイルがあれば上書きします。
-    - **`format: "zip"`**: 無圧縮（Stored）の ZIP を作成し、設定のファイル名パターンで各カードの WAV を格納します（重複する名前には `_001`・`_002`… の連番が付きます）。`settings.txt` が `true` なら、各 WAV と同名の `.txt`（UTF-8 BOM 付き・カードの元の `text`）も同時に格納します。`gap_seconds` に 0 より大きい値を指定するとエラーになります（ZIP 内の個別ファイルは編集されないためです）。
+    - **`format: "mp3"`**: 連結した音声（WAV のときと同様に `gap_seconds` の無音を各カード間へ挿入したもの）を FFmpeg `libmp3lame` で **1 本の MP3 ファイル**にエンコードします。ビットレート方式（`vbr`/`cbr`/`abr`）・VBR 品質（0〜9）・ビットレート（kbps）・サンプリングレート（`mp3_sample_rate` が 0 以外なら変換）・チャンネル数（モノラル／ステレオ）・ビットリザーバ・ジョイントステレオは、`mp3_*` 引数または `settings.json` の `mp3_*` に従います。`duration_seconds` は結合後の正確な音声の長さ（デコード後の MP3 の長さと一致）です。`.txt` サイドカーは出力されません。**FFmpeg（`libmp3lame` 搭載）が必要**です。
+    - **`format: "zip"`**: 無圧縮（Stored）の ZIP を作成し、設定のファイル名パターンで各カードの WAV を格納します（重複する名前には `_001`・`_002`… の連番が付きます）。`settings.txt` が `true` なら、各 WAV と同名の `.txt`（UTF-8 BOM 付き・カードの元の `text`）も同時に格納します。`gap_seconds` に 0 より大きい値を指定するとエラーになります（`gap_seconds is only supported for WAV and MP3 bundles, not ZIP.`。ZIP 内の個別ファイルは編集されないためです）。
 
 ##### 6.8 読み辞書（3 ツール）
 
@@ -1292,10 +1378,10 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 
 - **`get_settings`**（読み取り専用）
   - **引数**: なし。
-  - **戻り値**: `Settings` の全 20 フィールドを直接持つ JSON オブジェクト（`config/settings.json` を読み、値の検証・正規化を行ったもの）。
+  - **戻り値**: `Settings` の全 28 フィールドを直接持つ JSON オブジェクト（`config/settings.json` を読み、値の検証・正規化を行ったもの）。
 
 - **`update_settings`**
-  - **引数**: 以下の 14 フィールドのうち **1 つ以上を指定**します（1 つも指定しない場合は `Provide at least one setting to update.` で `isError`）。
+  - **引数**: 以下の 22 フィールドのうち **1 つ以上を指定**します（1 つも指定しない場合は `Provide at least one setting to update.` で `isError`）。
 
 | 引数 | 型 | スキーマ・実行時の制約 | 既定値（初期設定） |
 |---|---|---|---|
@@ -1313,8 +1399,16 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 | `txt` | boolean | — | `false` |
 | `http_api_enabled` | boolean | GUI 起動時に HTTP API を自動開始するか | `false` |
 | `http_api_port` | integer | 1024〜65535 | `9880` |
+| `output_format` | string | enum `"wav"` / `"mp3"` | `wav` |
+| `mp3_mode` | string | enum `"vbr"` / `"cbr"` / `"abr"` | `vbr` |
+| `mp3_bitrate_kbps` | integer | 8〜320（kbps。CBR／ABR のエンコード時にサンプリングレートとの組み合わせでも検証されます） | `192` |
+| `mp3_vbr_quality` | integer | 0〜9 | `2` |
+| `mp3_sample_rate` | integer | enum `0` / `48000` / `44100` / `32000` / `24000` / `22050` / `16000` / `12000` / `11025` / `8000` | `0` |
+| `mp3_channels` | integer | enum `1`（モノラル）/ `2`（ステレオ） | `1` |
+| `mp3_bit_reservoir` | boolean | — | `true` |
+| `mp3_joint_stereo` | boolean | — | `true` |
 
-  - **戻り値**: 更新後の `Settings` オブジェクト本体（20 フィールド）。
+  - **戻り値**: 更新後の `Settings` オブジェクト本体（28 フィールド）。
   - **補足・重要な注意**:
     - 指定しなかったフィールドは `config/settings.json` の現在値を保持します。
     - **`language` を更新しても、起動中の MCP サーバーや GUI の表示言語は即座には変わりません**（GUI は次回起動時に反映します。また GUI を開いたままだと GUI 側の自動保存で上書きされることがあります。後述の「7.3 GUI との競合」を必ず読んでください）。
@@ -1519,7 +1613,8 @@ Irodori-Rust-GUI/
 | 入力データ読み込みで「未登録の話者」 | その話者を登録し直すか、話者欄で別の話者を選択 |
 | 試聴再生で音が出ない | Windows の既定再生デバイスと音量を確認（5.1ch 機器では SPDIF とスピーカーの選択にも注意）。再生は 16bit ステレオに変換して WASAPI で出力し、初期化失敗時は MCI にフォールバックします。別の再生が始まると前の再生は停止します |
 | HTTP API に接続できない | GUI の設定で「API サーバーを開始」したか、または `serve` を起動しているか確認。ポート重複（既定 9880）に注意。`127.0.0.1` 以外にはバインドできません |
-| HTTP API が 400 を返す | レスポンスの `error` を確認。`response_format` は `wav` / `pcm` のみ、`speed` は 0.75〜1.5、`stream=true` 時は `speed=1.0` のみ、voice 名は登録済みの名前/IDと完全一致が必要 |
+| HTTP API が 400 を返す | レスポンスの `error` を確認。`response_format` は `wav` / `pcm` / `mp3`、`speed` は 0.75〜1.5、`stream=true` 時は `speed=1.0` かつ `response_format` は `mp3` 以外、voice 名は登録済みの名前/IDと完全一致が必要 |
+| MP3 出力でエラーになる | MP3 には `libmp3lame` 搭載の FFmpeg が必要です（`PATH`・`runtime/ffmpeg/bin/ffmpeg.exe`・`IRODORI_FFMPEG`）。`mp3_mode`・`mp3_channels`・`mp3_sample_rate` の値や、対象サンプリングレートで許可されない CBR ビットレートの組み合わせはファイルを作らず明示エラーになります。エラーメッセージに出る許容値で指定してください |
 | ストリーミングが途中で切れる | 2 句目以降の合成失敗で終了した可能性があります。非ストリーミングで再試行するか、句数を減らす |
 | 古い結果がまとめ対象外・再生成が必要 | 仕様です（生成時入力のシグネチャが一致しないため）。再生成してください |
 | 文字やUIが大きすぎてはみ出す | 「オプション設定」→「UIの表示倍率」を下げてください（100% / 110% / 125% / 150%）。モデルパスや書き出しパスは省略表示（ホバーで全体）になります |
@@ -1531,7 +1626,7 @@ Irodori-Rust-GUI/
 
 ## 16. 制限・未実装（v1.0.0）
 
-- HTTP API の `response_format` は `wav` / `pcm` のみです（FLAC / OGG / MP3 変換なし）。
+- HTTP API の `response_format` は `wav`・`pcm`・非ストリーミングの `mp3` に対応します（FLAC / OGG 出力は非対応・`mp3` は `stream: true` と併用不可）。すべての MP3 出力には `libmp3lame` 搭載の FFmpeg が必要です。GUI の「まとめZIP保存…」は常に WAV を格納します（まとめ MP3 は `.mp3` ファイルとして直接保存します）。
 - WebSocket ストリーミングはありません（HTTP chunked のみ）。
 - 連続再生（プレイリスト自動再生）と「名前を付けて保存」音声ダイアログはありません。
 - 保存済み台本を一覧から開く UI はありません（`last_project` の自動復元と「新規台本」のみ）。

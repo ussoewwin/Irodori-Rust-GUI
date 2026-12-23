@@ -173,6 +173,14 @@ pub struct Settings {
     pub last_project: String,
     pub http_api_enabled: bool,
     pub http_api_port: u16,
+    pub output_format: String,
+    pub mp3_mode: String,
+    pub mp3_bitrate_kbps: u32,
+    pub mp3_vbr_quality: u8,
+    pub mp3_sample_rate: u32,
+    pub mp3_channels: u32,
+    pub mp3_bit_reservoir: bool,
+    pub mp3_joint_stereo: bool,
 }
 
 impl Default for Settings {
@@ -198,6 +206,14 @@ impl Default for Settings {
             last_project: String::new(),
             http_api_enabled: false,
             http_api_port: 9880,
+            output_format: "wav".to_string(),
+            mp3_mode: "vbr".to_string(),
+            mp3_bitrate_kbps: 192,
+            mp3_vbr_quality: 2,
+            mp3_sample_rate: 0,
+            mp3_channels: 1,
+            mp3_bit_reservoir: true,
+            mp3_joint_stereo: true,
         }
     }
 }
@@ -227,7 +243,31 @@ impl Settings {
         if settings.http_api_port == 0 {
             settings.http_api_port = 9880;
         }
+        settings.sanitize_mp3_and_format();
         settings
+    }
+
+    pub fn sanitize_mp3_and_format(&mut self) {
+        self.output_format = self.output_format.trim().to_ascii_lowercase();
+        if !matches!(self.output_format.as_str(), "wav" | "mp3") {
+            self.output_format = "wav".to_string();
+        }
+        self.mp3_mode = self.mp3_mode.trim().to_ascii_lowercase();
+        if !matches!(self.mp3_mode.as_str(), "vbr" | "cbr" | "abr") {
+            self.mp3_mode = "vbr".to_string();
+        }
+        if !(8..=320).contains(&self.mp3_bitrate_kbps) {
+            self.mp3_bitrate_kbps = 192;
+        }
+        if self.mp3_vbr_quality > 9 {
+            self.mp3_vbr_quality = 2;
+        }
+        if self.mp3_sample_rate != 0 && !crate::audio::MP3_SAMPLE_RATES.contains(&self.mp3_sample_rate) {
+            self.mp3_sample_rate = 0;
+        }
+        if !matches!(self.mp3_channels, 1 | 2) {
+            self.mp3_channels = 1;
+        }
     }
 
     pub fn save(&self, root: &Path) -> Result<(), String> {
@@ -1039,13 +1079,14 @@ pub fn export_filename(settings: &Settings, card: &Card, voice_name: &str, ordin
 }
 
 pub struct ExportOutcome {
-    pub wav: PathBuf,
+    pub path: PathBuf,
     pub txt: Option<PathBuf>,
     pub error: Option<String>,
 }
 
-/// Copy the rendered WAV to the export folder with collision-free naming, optionally
-/// writing a sidecar `.txt` with the card's original text.
+/// Export rendered audio to the export folder (WAV copy, or MP3 via libmp3lame when
+/// `settings.output_format == "mp3"`) with collision-free naming and an optional
+/// sidecar `.txt` file with the card's original text.
 pub fn export_audio(
     root: &Path,
     source: &Path,
@@ -1063,15 +1104,25 @@ pub fn export_audio(
     if !source.is_file() {
         return Err(t("書き出す音声ファイルが見つかりません。").to_string());
     }
+    let is_mp3 = settings.output_format == "mp3";
+    let mp3_opts = crate::audio::Mp3Options::from_settings(settings);
+    if is_mp3 {
+        if crate::audio::find_ffmpeg(root).is_none() {
+            return Err("ffmpeg not found. MP3 export requires ffmpeg with libmp3lame (set PATH, runtime/ffmpeg/bin or IRODORI_FFMPEG).".to_string());
+        }
+        let reader = hound::WavReader::open(source).map_err(|e| trf!("WAV を開けません {}: {}", source.display(), e))?;
+        mp3_opts.validate_for_source(reader.spec().sample_rate)?;
+    }
     let base = export_filename(settings, card, voice_name, ordinal, date);
+    let ext = if is_mp3 { "mp3" } else { "wav" };
     let mut index = 0usize;
-    let wav = loop {
+    let output_path = loop {
         let name = if index == 0 {
             base.clone()
         } else {
             format!("{base}_{index:03}")
         };
-        let candidate = folder.join(format!("{name}.wav"));
+        let candidate = folder.join(format!("{name}.{ext}"));
         if candidate.with_extension("txt").exists() {
             index += 1;
             continue;
@@ -1079,11 +1130,37 @@ pub fn export_audio(
         match fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
             Ok(mut dest) => {
                 use std::io::Write;
-                let bytes = fs::read(source).map_err(|e| trf!("音声を読み込めません: {}", e))?;
-                dest.write_all(&bytes).map_err(|e| {
-                    let _ = fs::remove_file(&candidate);
-                    trf!("書き出しに失敗しました: {}", e)
-                })?;
+                if is_mp3 {
+                    let tmp_mp3 = folder.join(format!(".{name}.{}.enc.mp3", crate::store::uid()));
+                    match crate::audio::encode_mp3_file(root, source, &tmp_mp3, &mp3_opts) {
+                        Ok(_) => {
+                            let bytes = match fs::read(&tmp_mp3) {
+                                Ok(b) => b,
+                                Err(e) => {
+                                    let _ = fs::remove_file(&tmp_mp3);
+                                    let _ = fs::remove_file(&candidate);
+                                    return Err(trf!("音声を読み込めません: {}", e));
+                                }
+                            };
+                            let _ = fs::remove_file(&tmp_mp3);
+                            if let Err(e) = dest.write_all(&bytes) {
+                                let _ = fs::remove_file(&candidate);
+                                return Err(trf!("書き出しに失敗しました: {}", e));
+                            }
+                        }
+                        Err(e) => {
+                            let _ = fs::remove_file(&tmp_mp3);
+                            let _ = fs::remove_file(&candidate);
+                            return Err(e);
+                        }
+                    }
+                } else {
+                    let bytes = fs::read(source).map_err(|e| trf!("音声を読み込めません: {}", e))?;
+                    dest.write_all(&bytes).map_err(|e| {
+                        let _ = fs::remove_file(&candidate);
+                        trf!("書き出しに失敗しました: {}", e)
+                    })?;
+                }
                 break candidate;
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -1095,7 +1172,7 @@ pub fn export_audio(
     let mut txt_path = None;
     let mut error = None;
     if settings.txt {
-        let txt = wav.with_extension("txt");
+        let txt = output_path.with_extension("txt");
         match fs::OpenOptions::new().write(true).create_new(true).open(&txt) {
             Ok(mut f) => {
                 use std::io::Write;
@@ -1118,7 +1195,7 @@ pub fn export_audio(
         }
     }
     Ok(ExportOutcome {
-        wav,
+        path: output_path,
         txt: txt_path,
         error,
     })
@@ -1203,6 +1280,41 @@ mod tests {
         assert_eq!(Settings::load(&dir).bundle_gap_seconds, 0.0);
         fs::write(dir.join("config/settings.json"), b"{\"bundle_gap_seconds\": 0.45}").unwrap();
         assert!((Settings::load(&dir).bundle_gap_seconds - 0.45).abs() < 1e-6);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn mp3_settings_defaults_and_sanitize() {
+        let d = Settings::default();
+        assert_eq!(d.output_format, "wav");
+        assert_eq!(d.mp3_mode, "vbr");
+        assert_eq!(d.mp3_bitrate_kbps, 192);
+        assert_eq!(d.mp3_vbr_quality, 2);
+        assert_eq!(d.mp3_sample_rate, 0);
+        assert_eq!(d.mp3_channels, 1);
+        assert!(d.mp3_bit_reservoir);
+        assert!(d.mp3_joint_stereo);
+
+        let dir = std::env::temp_dir().join(format!("irodori_mp3_cfg_{}", uid()));
+        fs::create_dir_all(dir.join("config")).unwrap();
+        fs::write(
+            dir.join("config/settings.json"),
+            b"{\"output_format\":\"MP3\",\"mp3_mode\":\"CBR\",\"mp3_bitrate_kbps\":999,\"mp3_vbr_quality\":15,\"mp3_sample_rate\":12345,\"mp3_channels\":5}",
+        )
+        .unwrap();
+        let loaded = Settings::load(&dir);
+        assert_eq!(loaded.output_format, "mp3");
+        assert_eq!(loaded.mp3_mode, "cbr");
+        assert_eq!(loaded.mp3_bitrate_kbps, 192);
+        assert_eq!(loaded.mp3_vbr_quality, 2);
+        assert_eq!(loaded.mp3_sample_rate, 0);
+        assert_eq!(loaded.mp3_channels, 1);
+
+        // Legacy settings JSON without MP3 fields keeps WAV defaults.
+        fs::write(dir.join("config/settings.json"), b"{\"auto_export\":true}").unwrap();
+        let legacy = Settings::load(&dir);
+        assert_eq!(legacy.output_format, "wav");
+        assert_eq!(legacy.mp3_mode, "vbr");
         let _ = fs::remove_dir_all(dir);
     }
 }

@@ -29,9 +29,9 @@ A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engi
   - **Reading dictionary**: add/update/delete entries in `config/reading_dictionary.json` (tag markup `[...]` / `<soft>` is preserved; spoken text inside a scoped tag `<soft>…</soft>` is still replaced)
   - **Undo / Redo**: up to 100 input snapshots (cards, generation settings, dictionary ON/OFF); each card's rendered result/status is restored by card ID. Toolbar buttons and `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`)
   - **Input data save / load**: portable `irodori-input` v1 JSON containing only inputs (never generated results or audio paths). Unknown voices are kept as missing voices so you can pick a new speaker
-  - **Bundles**: concatenated WAV of rendered lines, or a ZIP with one WAV per line (plus sidecar TXT when enabled). Saving is refused when any line is ungenerated or its inputs changed since generation. Settings **Gap between lines in bundle WAV** (`bundle_gap_seconds`, 0–5 s, default 0.0) inserts silence between lines in bundle WAVs (GUI and MCP share this setting)
+  - **Bundles**: concatenated WAV or MP3 of rendered lines, or a ZIP with one WAV per line (plus sidecar TXT when enabled). Saving is refused when any line is ungenerated or its inputs changed since generation. Settings **Gap between lines in bundle WAV** (`bundle_gap_seconds`, 0–5 s, default 0.0) inserts silence between lines in bundle WAV and MP3 exports (not ZIP). Individual auto-export and bundles also support **MP3** (see [MP3 output & quality settings](#mp3-output--quality-settings))
   - **Audio preview playback**: play/stop rendered results, voice reference audio and design candidates via Windows WASAPI (16-bit stereo, MCI fallback)
-  - **Local HTTP API / streaming**: start/stop from the GUI (Settings) or run `irodori-rust serve` (see below)
+  - **Local HTTP API / streaming**: start/stop from the GUI (Settings) or run `irodori-rust serve` (`wav`, `pcm`, and non-streaming `mp3` output; see below)
   - **MCP server (agent control)**: built-in stdio Model Context Protocol server (`irodori-rust.exe --mcp`) exposing 25 tools for models, voices (clone/design/update/delete), scripts, synthesis, bundles, dictionary and settings
 
 ## Screenshots
@@ -64,7 +64,7 @@ cargo build --release
 copy target\release\irodori-rust.exe .\irodori-rust.exe
 ```
 
-A prebuilt `irodori-rust.exe` is included at the repository root. Requirements to build: Rust 1.99+ (`x86_64-pc-windows-msvc`). `runtime/speech` and `assets/fonts` (Zen Maru Gothic) are included in the repository. FFmpeg is optional and used only for speed changes, pitch shifting (`rubberband`) and non-WAV input; the app looks for `ffmpeg.exe` on `PATH` or at `runtime/ffmpeg/bin/ffmpeg.exe`. For Chinese UI text the app loads Windows system fonts (Microsoft YaHei / Microsoft JhengHei) and Segoe UI Symbol for icons at runtime; they are not bundled.
+A prebuilt `irodori-rust.exe` is included at the repository root. Requirements to build: Rust 1.99+ (`x86_64-pc-windows-msvc`). `runtime/speech` and `assets/fonts` (Zen Maru Gothic) are included in the repository. FFmpeg is required for speed changes, pitch shifting (`rubberband`), non-WAV input and MP3 export (`libmp3lame`); the app looks for `ffmpeg.exe` on `PATH` or at `runtime/ffmpeg/bin/ffmpeg.exe`. For Chinese UI text the app loads Windows system fonts (Microsoft YaHei / Microsoft JhengHei) and Segoe UI Symbol for icons at runtime; they are not bundled.
 
 ## Usage
 
@@ -108,6 +108,52 @@ A prebuilt `irodori-rust.exe` is included at the repository root. Requirements t
 
 Models are stored under `models/`. If a model is missing, generation attempts to download it automatically with progress; downloading explicitly from the **Models** tab of the GUI is recommended.
 
+### MP3 output & quality settings
+
+- **Where MP3 can be selected**:
+  - GUI **Settings → Output format** (`output_format` in `config/settings.json`: `wav` default or `mp3`) sets the default format for **auto-export** and the default for MCP `synthesize`.
+  - GUI Editor toolbar has a dedicated **Save combined MP3…** (`まとめMP3保存…`) button alongside **Save combined WAV…** (always WAV) and **Save combined ZIP…** (always a ZIP of WAVs).
+  - CLI `synth`: pass `--format mp3` or an `.mp3` `--out` path (`--out out.mp3` alone selects MP3 when `--format` is omitted).
+  - HTTP API: `"response_format": "mp3"` (`stream: false` only).
+  - MCP: `synthesize` (`format: "mp3"`), `synthesize_script` (`output_format: "mp3"` for one run), `export_bundle` (`format: "mp3"`), or set `output_format: "mp3"` via `update_settings`.
+- **Encoder**: FFmpeg **`libmp3lame`** is required for every MP3 output (searched via `IRODORI_FFMPEG`, `runtime/ffmpeg/bin/ffmpeg.exe`, `PATH` or `C:\Program Files\ffmpeg\bin\ffmpeg.exe`). If FFmpeg or `libmp3lame` is missing, MP3 export fails with an explicit error and never falls back to WAV silently.
+
+MP3 quality settings (stored in `config/settings.json`; GUI Settings shows the MP3 panel when Output format is `MP3`; MCP `synthesize` / `export_bundle` and HTTP requests accept per-call `mp3_*` overrides; CLI `synth` accepts `--mp3-*` flags without changing `settings.json`):
+
+| Setting (`settings.json` / MCP / HTTP) | GUI label (Japanese UI) | Default | Range / allowed values | Effect |
+|---|---|---|---|---|
+| `output_format` | 出力形式 (`Output format`) | `wav` | `wav` / `mp3` | Default output format for auto-export and `synthesize` |
+| `mp3_mode` | ビットレート方式 | `vbr` | `vbr` / `cbr` / `abr` | VBR (`-qscale:a`), CBR (`-b:a`), or ABR (`-b:a` with `-abr 1`) |
+| `mp3_bitrate_kbps` | ビットレート | `192` | integer `8`–`320` (kbps) | CBR fixed bitrate or ABR target average bitrate (unused in `vbr`) |
+| `mp3_vbr_quality` | VBR 品質 | `2` | integer `0`–`9` | libmp3lame VBR level `-qscale:a`: `0` = highest quality, `9` = smallest file |
+| `mp3_sample_rate` | サンプリングレート | `0` | `0` or `48000` `44100` `32000` `24000` `22050` `16000` `12000` `11025` `8000` | `0` keeps source sample rate; non-zero resamples (`-ar`) |
+| `mp3_channels` | チャンネル数 | `1` | `1` / `2` | `1` mono (`-ac 1`), `2` stereo (`-ac 2`) |
+| `mp3_bit_reservoir` | ビットリザーバを使う | `true` | boolean | Bit reservoir (`-reservoir 1` / `0`) |
+| `mp3_joint_stereo` | ジョイントステレオ | `true` | boolean | Joint stereo (`-joint_stereo`), passed **only when `mp3_channels` is `2`** |
+
+CBR bitrate steps and ABR bounds depend on the effective sample rate (an explicit error lists allowed values instead of silently rounding):
+
+| Effective sample rate | Allowed CBR bitrates (kbps) | Allowed ABR target range (kbps) |
+|---|---|---|
+| `48000`, `44100`, `32000` (also source ≥ 32 kHz when `mp3_sample_rate = 0`) | `32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320` | `32`–`320` |
+| `24000`, `22050`, `16000` | `8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160` | `16`–`160` |
+| `12000`, `11025`, `8000` | `8, 16, 24, 32, 40, 48, 56, 64` | `8`–`64` |
+
+- MP3 files are written with the Xing/LAME header (FFmpeg default `write_xing=true`), so decoded MP3 length matches the source audio duration (encoder delay and padding are trimmed on decode).
+- GUI **Save combined MP3…** and MCP `export_bundle` `format: "mp3"` concatenate cards first (inserting `bundle_gap_seconds` / `gap_seconds` silence between lines) and encode with these MP3 settings.
+
+CLI examples:
+
+```powershell
+# MP3 with VBR quality 2 (keep 48 kHz, mono)
+.\irodori-rust.exe synth --model irodori-tts-v5-pdd4:q8_0 --text "MP3で保存します。" `
+  --format mp3 --mp3-mode vbr --mp3-vbr-quality 2 --out outputs/hello.mp3
+
+# MP3 with CBR 192 kbps, 44.1 kHz, stereo (--out ending in .mp3 also selects MP3)
+.\irodori-rust.exe synth --model irodori-tts-v5-pdd4:q8_0 --text "CBRテストです。" `
+  --out outputs/cbr192.mp3 --mp3-mode cbr --mp3-bitrate 192 --mp3-sample-rate 44100 --mp3-channels 2
+```
+
 ## Local HTTP API
 
 Start/stop from **Settings → Local HTTP API** in the GUI (optional auto-start when the GUI launches), or with `irodori-rust serve [--host 127.0.0.1] [--port 9880]`. Binding is restricted to loopback (`127.0.0.1` / `localhost` / `::1`).
@@ -142,9 +188,10 @@ Start/stop from **Settings → Local HTTP API** in the GUI (optional auto-start 
 | `codec_decoder` | settings value | `original` / `w768-48k` / `w384-48k` |
 | `device` | settings value | `auto` / `gpu` / `cpu` / device name |
 | `speed` | 1.0 | 0.75–1.5 (FFmpeg atempo; **not supported with `stream=true`**) |
-| `response_format` | `wav` | `wav` (48 kHz / 24-bit mono) or `pcm` (24-bit little-endian mono, headerless) |
+| `response_format` | `wav` | `wav` (48 kHz / 24-bit mono), `pcm` (24-bit little-endian mono, headerless) or `mp3` (FFmpeg `libmp3lame`, `Content-Type: audio/mpeg`, non-streaming only) |
 | `stream` | false | Phrase-level streaming |
 | `stream_format` | - | `framed`: prefix every chunk with a 4-byte big-endian length |
+| `mp3_mode` / `mp3_bitrate_kbps` / `mp3_vbr_quality` / `mp3_sample_rate` / `mp3_channels` / `mp3_bit_reservoir` / `mp3_joint_stereo` | `settings.json` `mp3_*` | Per-request MP3 quality overrides used when `response_format` is `"mp3"` (top level or inside `irodori`). Ranges: [MP3 output & quality settings](#mp3-output--quality-settings) |
 
 ### Examples
 
@@ -157,6 +204,12 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 curl.exe -sS -X POST http://127.0.0.1:9880/v1/audio/speech `
   -H "Content-Type: application/json" `
   -d '{"model":"irodori-tts-v5:q5_k","input":"おはようございます。","voice":"<registered voice name>","instructions":"明るく","response_format":"wav"}' `
+
+# MP3 output (CBR 192 kbps, resampled to 44.1 kHz)
+curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
+  -H "Content-Type: application/json" `
+  -d '{"text":"こんにちは。","response_format":"mp3","mp3_mode":"cbr","mp3_bitrate_kbps":192,"mp3_sample_rate":44100}' `
+  -o out.mp3
   -o speech.wav
 ```
 
@@ -168,6 +221,7 @@ With `"stream": true`, the text is split into phrases (`。！？!?；;`, newlin
 - `response_format: "pcm"`: every chunk is raw PCM24.
 - `X-TTS-Segments` reports the number of phrases; `X-Sample-Rate: 48000`.
 - At most 128 phrases. Combining `seconds` or `continuation_wav` with multiple phrases requires non-streaming (returns an error).
+- `"response_format": "mp3"` is **not supported with `"stream": true`** (returns HTTP 400 `response_format 'mp3' is not supported with stream=true.`). Invalid `response_format` values return HTTP 400 `response_format must be 'wav', 'pcm' or 'mp3'.`
 - If synthesis of a later phrase fails, the stream ends early (first-phrase failures are returned as JSON errors).
 
 ## MCP Server (Agent Control)
@@ -480,7 +534,7 @@ Exact thresholds and processing order:
 
 `get_settings` and `update_settings` return the **`Settings` object directly** in `content[0].text`. They do **not** wrap it in `{ "ok": true, ... }` and there is **no `ok` key** — parse `text` and read the fields directly.
 
-The exact 20 fields:
+The exact 28 fields:
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -500,6 +554,14 @@ The exact 20 fields:
 | `last_project` | string | Script ID the GUI restores at startup |
 | `http_api_enabled` | boolean | Whether the **GUI** auto-starts its local HTTP API on launch (does **not** start an HTTP server in MCP) |
 | `http_api_port` | integer | HTTP API port (1024–65535, default `9880`) |
+| `output_format` | string | Default output format for auto-export and `synthesize` (`wav` / `mp3`, default `"wav"`) |
+| `mp3_mode` | string | MP3 bitrate mode: `vbr` / `cbr` / `abr` (default `"vbr"`) |
+| `mp3_bitrate_kbps` | integer | CBR fixed bitrate or ABR target bitrate in kbps, 8–320 (default `192`; CBR steps depend on sample rate) |
+| `mp3_vbr_quality` | integer | VBR quality 0 (highest) to 9 (smallest) passed to libmp3lame `-qscale:a` (default `2`) |
+| `mp3_sample_rate` | integer | MP3 sample rate in Hz: `0` (keep source rate, default) or one of `48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000` |
+| `mp3_channels` | integer | MP3 channels: `1` (mono, default) or `2` (stereo) |
+| `mp3_bit_reservoir` | boolean | Enable MP3 bit reservoir (`-reservoir`, default `true`) |
+| `mp3_joint_stereo` | boolean | Enable joint stereo for MP3 stereo output (`-joint_stereo`, default `true`) |
 | `show_startup_guide` / `auto_browser` / `restore_input` / `inherit` | boolean | Legacy compatibility fields (read in `get_settings`, not editable via `update_settings`) |
 
 #### 5.7 Exact language breakdown (what is English vs. Japanese)
@@ -526,7 +588,7 @@ Every tool validates `arguments` strictly against `inputSchema` from `tools/list
 
 - **`get_status`** (read-only)
   - **Arguments**: none (`{}`).
-  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "1.0.0"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 20-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `9` (`models::MODELS.len()`); `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
+  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "1.0.0"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 28-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `9` (`models::MODELS.len()`); `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
     - `engine` is `{speech_cpp_version, loaded_model, devices: [{name, kind, description, total_bytes, free_bytes}]}` on success, or **`{error: "<message>"}`** if engine initialization (`speech.dll` load) fails. Even in that failure case `get_status` returns `isError: false` with `ok: true`.
   - **Notes**: First call loads `speech.dll` (does not load a model yet, so no model VRAM is allocated). Model status queries spawn `speech.exe models --json` briefly.
 
@@ -642,8 +704,17 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
     - `silence` (optional, number 0.0–10.0, default `0.0`, trailing silence seconds)
     - `effects` (optional, `effects` object from 5.4)
     - `apply_dictionary` (optional, boolean, default `false`)
-    - `out` (optional, string — output WAV path; **`.wav` is appended when omitted from the filename**; default is `outputs/exports/mcp_<YYYYMMDD>_<8hex>.wav`)
-  - **Returns**: `ok` (`true`), `path` (final WAV absolute path), `relative_path` (when inside root), `raw_path` (raw pre-effects WAV path `outputs/internal/<run_id>/01.wav`), `size_bytes` (int), `duration_seconds` (float, final WAV length), `sample_rate` (int), `seed` (int, actual seed used), `device` (string, actual execution device), `model` (string, canonical ID), `text` (string, text actually spoken after dictionary replacement), `dictionary_applied` (bool), `effects` (object, effective 8 effect values), `speed` (float), `silence` (float).
+    - `out` (optional, string — output path; extension for the effective format (`.wav` or `.mp3`) is appended when omitted from the filename; default is `outputs/exports/mcp_<YYYYMMDD>_<8hex>.wav` or `.mp3`)
+    - `format` (optional, string — enum `"wav"` / `"mp3"`; default priority: ① this `format` → ② `out` extension (`.mp3` → `mp3`, `.wav` → `wav`) when present → ③ `settings.output_format` (`wav` by default). If `out` has `.wav` or `.mp3` that contradicts the resolved format, the call fails with `Output extension '...' does not match format '...'.`)
+    - MP3 quality overrides (all optional; default to `settings.json` `mp3_*` values and never modify `settings.json`):
+      - `mp3_mode` (string, enum `"vbr"` / `"cbr"` / `"abr"`, default `settings.mp3_mode` = `"vbr"`)
+      - `mp3_bitrate_kbps` (integer 8–320, default `192` — CBR fixed bitrate or ABR target bitrate in kbps; CBR values must match a standard step for the effective sample rate)
+      - `mp3_vbr_quality` (integer 0–9, default `2` — LAME VBR quality `-qscale:a`, 0 = highest quality, 9 = smallest size)
+      - `mp3_sample_rate` (integer enum `0` / `48000` / `44100` / `32000` / `24000` / `22050` / `16000` / `12000` / `11025` / `8000`, default `0` = keep source sample rate)
+      - `mp3_channels` (integer enum `1` / `2`, default `1` — 1 mono, 2 stereo)
+      - `mp3_bit_reservoir` (boolean, default `true` — libmp3lame `-reservoir`)
+      - `mp3_joint_stereo` (boolean, default `true` — libmp3lame `-joint_stereo`, passed only when `mp3_channels` is `2`)
+  - **Returns**: `ok` (`true`), `path` (final output file absolute path), `relative_path` (when inside root), `raw_path` (raw pre-effects WAV path `outputs/internal/<run_id>/01.wav`), `format` (`"wav"` or `"mp3"`), `size_bytes` (int), `duration_seconds` (float — length of the final audio in seconds; for MP3 this is the source length before encoding and matches decoded length), `sample_rate` (int — output sample rate after any MP3 resampling), `seed` (int, actual seed used), `device` (string, actual execution device), `model` (string, canonical ID), `text` (string, text actually spoken after dictionary replacement), `dictionary_applied` (bool), `effects` (object, effective 8 effect values), `speed` (float), `silence` (float), plus `mp3` (object with the effective `mp3_mode`/`bitrate_kbps`/`vbr_quality`/`sample_rate`/`channels`/`bit_reservoir`/`joint_stereo` values) **only when `format` is `"mp3"`**.
   - **Exact behavior and constraints**:
     - **When both `voice` and `reference_audio` are given, `voice` wins and overwrites `reference_audio` with that voice's reference audio.**
     - Reference audio (via `voice` or `reference_audio`) **cannot be combined with `voice_caption`** (`Cannot combine reference audio/voice with voice_caption.`). `voice_caption` also requires a voice-design-capable model (v5-MF fails).
@@ -651,7 +722,7 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
     - `apply_dictionary: true` applies `config/reading_dictionary.json` to both `text` and `original_text` (returned `text` is the post-dictionary text). Default `false` never applies the dictionary (independent of any script's `dictionary_enabled`).
     - Omitting `generation` uses `Generation` defaults (`duration_scale: 1.0`, `steps`/`seed`/`seconds` unset, default CFG values) — **not** any script's settings. Only `device` and `codec_decoder` fall back to `settings.json`.
     - **Automatically downloads missing models** before synthesis (unlike the GUI's generate button, which refuses an undownloaded model). Call `list_models` first if you want to avoid surprise multi-GB downloads.
-    - FFmpeg is required when `pitch != 1.0`, `speed != 1.0`, or reference audio is non-WAV (`pitch` requires rubberband support). Without FFmpeg, returns `isError: true` (raw/intermediate WAVs may remain on disk).
+    - FFmpeg is required when `pitch != 1.0`, `speed != 1.0`, reference audio is non-WAV, or MP3 output is selected (`pitch` requires rubberband; MP3 uses `libmp3lame`). Without FFmpeg (or without `libmp3lame` for MP3), returns `isError: true` without producing a partial MP3 file (internal WAVs under `outputs/internal/` remain).
     - **Existing `out` files are overwritten without confirmation.** Omit `out` to get an auto-generated non-colliding filename.
 
 #### 6.6 Script (project) management (5 tools)
@@ -704,6 +775,7 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
     - `auto_export` (optional, boolean — default `settings.json`'s `auto_export`)
     - `device` (optional, string — default `settings.json`'s `device`)
     - `codec_decoder` (optional, string, enum `original` / `w768-48k` / `w384-48k` — default `settings.json`'s `codec_decoder`)
+    - `output_format` (optional, string, enum `"wav"` / `"mp3"` — **one-off override of the auto-export output format for this run only**; `config/settings.json` `output_format` is not modified. MP3 encoding uses `settings.json`'s `mp3_*` quality settings)
   - **Execution pipeline (exact behavior)**:
     1. **Up-front validation (if anything here fails, nothing is rendered and `isError: true` is returned)**:
        - Every target card has non-empty `text` (empty cards are filtered out only when `ordinals` is omitted; explicitly selecting an empty card via `ordinals` errors with `Card N has empty text.`).
@@ -716,7 +788,7 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
        - Style: card `style_caption` (falling back to the voice's `style` when empty), plus any `effects` instruction suffix.
        - DSP: same order as 5.4. Raw WAVs go to `outputs/internal/<run_id>/<2-digit ordinal>.wav` (e.g. `01.wav`); processed WAVs are written alongside (or to the same path when no post-processing was needed).
        - **Failures mid-run do not abort remaining cards**: a card that fails during synthesis, DSP, or file writing is added to `failed` as `{ordinal, error}` and the run continues with the next target card.
-    3. **Auto-export**: when `auto_export` is `true` (default from `settings.auto_export`), each successfully rendered card is copied to `settings`'s export folder using the configured filename `pattern` (`$連番$` is the card's 3-digit zero-padded ordinal; name collisions get `_001`, etc.). If export (or sidecar TXT writing) fails, the card still appears in `generated` with `status: "生成完了・書き出し失敗"` and `export_error` set.
+    3. **Auto-export**: when `auto_export` is `true` (default from `settings.auto_export`), each successfully rendered card is written to `settings`'s export folder using the configured filename `pattern` (`$連番$` is the card's 3-digit zero-padded ordinal; name collisions get `_001`, etc.) in the effective format: `output_format` argument when given, otherwise `settings.output_format` (`wav` copies the processed WAV as-is; `mp3` encodes it to MP3 via FFmpeg `libmp3lame` using the `settings.json` `mp3_*` quality settings). If export (or sidecar TXT writing) fails, the card still appears in `generated` with `status: "生成完了・書き出し失敗"` and `export_error` set.
     4. **Saving back to the script (only when `save_results: true`)**:
        - Writes updated `result` (`path`, `raw_path`, `seed`, `record` = `run_id`, `exported`, `export_error`, `signature`), `status` and `error` for rendered/failed cards into `projects/<id>.json` (`revision` +1). **The script's saved `generation` is not modified** by a one-off `generation` override.
        - Failed cards get `status: "失敗"` (`"停止"` for cancel-type messages) and their `error` text. (Any previous `result` field on a failed card is left on the object, but `status` being `失敗` excludes it from `ready_bundle_items` bundles.)
@@ -727,10 +799,11 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
 - **`export_bundle`**
   - **Arguments**:
     - `script_id` (**required**, string, 32 alphanumeric characters)
-    - `format` (optional, string — enum `"wav"` / `"zip"`, default `"wav"`)
-    - `gap_seconds` (optional, number — **0.0–10.0** silence inserted between lines. Default when omitted: **`settings.bundle_gap_seconds`** (initial `0.0`, same setting as the GUI's Settings field))
-    - `out` (optional, string — destination path; `.wav` or `.zip` appended if it has no extension. Default: `settings`'s export folder (default `outputs/exports`) with a unique name `bundle_<id8>_<YYYYMMDD>_<8hex>.wav` or `.zip`)
-  - **Returns**: `ok` (`true`), `script_id`, `format`, `gap_seconds` (float — effective seconds), `duration_seconds` (float — **combined audio seconds for WAV; `0.0` for ZIP**), `path`, `relative_path` (when inside root), `size_bytes` (int), `item_count` (int — number of cards included).
+    - `format` (optional, string — enum `"wav"` / `"mp3"` / `"zip"`, default `"wav"`)
+    - `gap_seconds` (optional, number — **0.0–10.0** silence inserted between lines. Default when omitted: **`settings.bundle_gap_seconds`** (initial `0.0`, same setting as the GUI's Settings field). Supported for `wav` and `mp3`; not supported for `zip`)
+    - `out` (optional, string — destination path; `.wav`, `.mp3` or `.zip` appended if it has no extension. Default: `settings`'s export folder (default `outputs/exports`) with a unique name `bundle_<id8>_<YYYYMMDD>_<8hex>.wav`, `.mp3` or `.zip`)
+    - MP3 quality overrides (all optional, used when `format` is `"mp3"`; defaults come from `settings.json` and are not modified): `mp3_mode` (`"vbr"`/`"cbr"`/`"abr"`), `mp3_bitrate_kbps` (integer 8–320), `mp3_vbr_quality` (integer 0–9), `mp3_sample_rate` (integer, `0` or one of the supported MP3 rates), `mp3_channels` (integer `1` or `2`), `mp3_bit_reservoir` (boolean), `mp3_joint_stereo` (boolean)
+  - **Returns**: `ok` (`true`), `script_id`, `format` (`"wav"` / `"mp3"` / `"zip"`), `gap_seconds` (float — effective seconds), `duration_seconds` (float — **combined audio seconds for WAV and MP3; `0.0` for ZIP**), `path`, `relative_path` (when inside root), `size_bytes` (int), `item_count` (int — number of cards included), plus `mp3` (effective MP3 quality options object) **only when `format` is `"mp3"`**.
   - **Eligibility (`ready_bundle_items`)**: **every card with non-empty `text` in the script** must satisfy **all** of the following (there is no subset-selection argument on `export_bundle`):
     1. Its `voice_id` is still registered.
     2. `result` is present and the WAV file at `result.path` exists.
@@ -739,7 +812,8 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
     - If any non-empty card fails these checks, the call fails with `isError: true` and an English message such as `Line 1, 2 has no audio matching the current input. ...` (line numbers of the offending cards are listed in the message; exact English wording comes from the shared i18n entry). If the script has **no non-empty cards**, it also fails with `isError: true`.
   - **Formats**:
     - **`"wav"`**: One mono 24-bit WAV. Cards with different sample rates are linearly resampled to the first card's sample rate. Each card's own `silence` is already baked into its WAV; `gap_seconds` seconds of zeros are **additionally inserted between cards** (so the pause between line N and N+1 is `card N silence + gap_seconds`). Existing `out` files are overwritten.
-    - **`"zip"`**: Uncompressed (Stored) ZIP containing one WAV per card named with the filename `pattern` (duplicates get `_001`, `_002`, ... suffixes). When `settings.txt` is `true`, a matching UTF-8-with-BOM `.txt` containing the original card `text` is also included. Passing `gap_seconds > 0` with `"zip"` returns `isError: true` (individual files inside a ZIP are not altered).
+    - **`"mp3"`**: Encodes the concatenated cards (with `gap_seconds` silence inserted between them, exactly like the WAV path) into **one MP3 file** via FFmpeg `libmp3lame`. Bitrate mode (`vbr` / `cbr` / `abr`), VBR quality (0–9), bitrate (kbps), sample rate (resampled when `mp3_sample_rate != 0`), channels (mono or stereo), bit reservoir and joint stereo follow `mp3_*` arguments / `settings.json` `mp3_*` values. `duration_seconds` is the exact concatenated source duration (matches decoded MP3 length). No `.txt` sidecar is written. `FFmpeg` with `libmp3lame` is required.
+    - **`"zip"`**: Uncompressed (Stored) ZIP containing one WAV per card named with the filename `pattern` (duplicates get `_001`, `_002`, ... suffixes). When `settings.txt` is `true`, a matching UTF-8-with-BOM `.txt` containing the original card `text` is also included. Passing `gap_seconds > 0` with `"zip"` returns `isError: true` (`gap_seconds is only supported for WAV and MP3 bundles, not ZIP.` — individual files inside a ZIP are not altered).
 
 #### 6.8 Reading dictionary (3 tools)
 
@@ -761,14 +835,14 @@ Stored in `config/reading_dictionary.json` (`{"word": "reading", ...}`), shared 
 
 #### 6.9 Settings (2 tools)
 
-Stored in `config/settings.json`. Return values are the **`Settings` object itself** (20 fields, no `ok` wrapper — see 5.6).
+Stored in `config/settings.json`. Return values are the **`Settings` object itself** (28 fields, no `ok` wrapper — see 5.6).
 
 - **`get_settings`** (read-only)
   - **Arguments**: none.
-  - **Returns**: `Settings` object (20 fields) loaded from `config/settings.json` after validation/normalization.
+  - **Returns**: `Settings` object (28 fields) loaded from `config/settings.json` after validation/normalization.
 
 - **`update_settings`**
-  - **Arguments**: **at least one** of the following 14 fields (none → `Provide at least one setting to update.` with `isError: true`).
+  - **Arguments**: **at least one** of the following 22 fields (none → `Provide at least one setting to update.` with `isError: true`).
 
 | Argument | Type | Schema / runtime constraint | Initial default |
 |---|---|---|---|
@@ -786,8 +860,16 @@ Stored in `config/settings.json`. Return values are the **`Settings` object itse
 | `txt` | boolean | — | `false` |
 | `http_api_enabled` | boolean | whether GUI auto-starts HTTP API at launch | `false` |
 | `http_api_port` | integer | 1024–65535 | `9880` |
+| `output_format` | string | enum `"wav"` / `"mp3"` | `wav` |
+| `mp3_mode` | string | enum `"vbr"` / `"cbr"` / `"abr"` | `vbr` |
+| `mp3_bitrate_kbps` | integer | 8–320 (kbps; validated again against sample rate when encoding CBR/ABR) | `192` |
+| `mp3_vbr_quality` | integer | 0–9 | `2` |
+| `mp3_sample_rate` | integer | enum `0` / `48000` / `44100` / `32000` / `24000` / `22050` / `16000` / `12000` / `11025` / `8000` | `0` |
+| `mp3_channels` | integer | enum `1` (mono) / `2` (stereo) | `1` |
+| `mp3_bit_reservoir` | boolean | — | `true` |
+| `mp3_joint_stereo` | boolean | — | `true` |
 
-  - **Returns**: updated `Settings` object (20 fields).
+  - **Returns**: updated `Settings` object (28 fields).
   - **Notes and warnings**:
     - Unspecified fields keep their current values in `config/settings.json`.
     - Changing `language` does **not** change the running MCP process (it stays English) or an already-running GUI (the GUI picks it up on next launch — and may overwrite it earlier; see **7.3**).
@@ -954,7 +1036,7 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 
 ## Verified (Windows 11 / RTX 5060 Ti 16GB / driver 621.47)
 
-- `cargo test`: **26 passed / 0 failed** — dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation, voice effects DSP (volume, intonation envelope, pause adjustment), six-language tables (placeholder parity) and language switching, MCP protocol/tool-schema validation, workspace tools and voice lifecycle, model alias case handling, `.wav` extension auto-append and `gap_seconds` silence insertion in bundles, shared model alias mapping, `bundle_gap_seconds` settings validation, and F16 full-size model availability / non-remapping to Q8_0 (incl. HTTP API `parse_request` F16 aliases)
+- `cargo test` / `cargo test --release`: **30 passed / 0 failed** — MP3 options validation and CBR/ABR bitrate rules, MP3 FFmpeg argument construction by mode/channels, MP3 tool-schema and settings validation, HTTP `parse_request` MP3 accept/reject rules, plus dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation, voice effects DSP (volume, intonation envelope, pause adjustment), six-language tables (placeholder parity) and language switching, MCP protocol/tool-schema validation, workspace tools and voice lifecycle, model alias case handling, `.wav` extension auto-append and `gap_seconds` silence insertion in bundles, shared model alias mapping, `bundle_gap_seconds` settings validation, and F16 full-size model availability / non-remapping to Q8_0 (incl. HTTP API `parse_request` F16 aliases)
 - Real synthesis (Vulkan1 / RTX 5060 Ti): standard v5 Q5_K (40 steps), reference-audio clone, continuation, PDD-4 Q8_0 (4 steps, Voice caption + Style caption)
 - **F16 full-size models verified (all 4 families, Vulkan1 / RTX 5060 Ti)**:
   - All 4 F16 GGUFs downloaded via the app's `pull` with SHA-256 verification and stored under `models/` (`irodori-tts-v5:f16` 2,747,820,800 B, `v5-mf:f16` 2,727,357,792 B, `pdd4:f16` 2,849,323,584 B, `pdd2:f16` 2,849,159,488 B).
@@ -966,11 +1048,15 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 - Preview playback: `play outputs\test_hello.wav` through WASAPI (16-bit stereo) confirmed
 - GUI (automated mouse navigation): Editor checked in all 6 languages; French tabs (Editor, Voices, Models, Dictionary, Credits, Settings) checked; live switch from Japanese to Simplified Chinese persisted to `config/settings.json`; not every control or synthesis path was exercised through the GUI
 - MCP server (`irodori-rust.exe --mcp`, stdio JSON-RPC): initialize/tools/list (25 tools); get_status/list_devices/list_models/list_voices; synthesize (PDD-4, 4.28 s WAV, 616,364 bytes); design_voice (one 7.04 s candidate); register_voice; create_script → synthesize_script (2 cards including continuation, 0 failed) → export_bundle (WAV, 685,484 bytes) → delete_script/delete_voice; test artifacts cleaned up
+- MP3 output & quality verification (PDD-4 Q8_0, Vulkan1 / RTX 5060 Ti, FFmpeg 7.1-full `libmp3lame`):
+  - CLI `synth`: VBR (`--mp3-mode vbr --mp3-vbr-quality 2`) gave `codec=mp3`, 48000 Hz, mono, decoded 3.88 s, peak 0.999; CBR (`--mp3-mode cbr --mp3-bitrate 192 --mp3-sample-rate 44100 --mp3-channels 2 --format mp3`) gave `codec=mp3`, **44100 Hz, 2 ch, exact 192,000 bps**, decoded 3.08 s, peak 0.905; ABR (`--mp3-mode abr --mp3-bitrate 160`) gave `codec=mp3` (ABR), decoded 2.40 s, peak 0.897. Invalid CBR (`--mp3-bitrate 150`) exited with code `1` (`CBR bitrate 150 kbps is not valid at 48000 Hz. Allowed kbps values: ...`) with no MP3 file created. WAV `--out` remained 24-bit PCM `RIFF/WAVE`.
+  - HTTP API: `POST /v1/irodori/synthesize` with `response_format: "mp3"`, `mp3_mode: "cbr"`, `mp3_bitrate_kbps: 128`, `mp3_sample_rate: 44100`, `mp3_channels: 2` returned HTTP 200, `Content-Type: audio/mpeg`, `X-Sample-Rate: 44100`, MP3 stream 44100 Hz / 2 ch / exact 128,000 bps / peak 0.881. Default WAV remained `audio/wav` RIFF. `mp3` + `stream=true` and `mp3_vbr_quality: 10` returned HTTP 400.
+  - MCP: `get_settings` returned 28 keys; `update_settings` saved MP3 fields and rejected invalid `mp3_bitrate_kbps` / `mp3_sample_rate`; `synthesize` with `format: "mp3"` and extensionless `out` appended `.mp3` and returned `format: "mp3"` (`duration_seconds` 3.08 = decoded 3.08 s); `.mp3` `out` without `format` produced exact CBR 160,000 bps; `synthesize_script` with `output_format: "mp3"` auto-exported both cards as `.mp3` without changing saved `settings.json`; `export_bundle` with `format: "mp3"` and `gap_seconds: 0.3` produced an 11.54 s MP3 (`duration_seconds` 11.54 = decoded 11.54 s). GUI Settings capture showed `Output format: MP3` and the MP3 quality panel (top bar `v1.0.0`). Test files removed and settings byte-identically restored.
 - MCP follow-up verification: engine/storage errors return English (`Reference audio must be 1–120 seconds.`); case-insensitive model ids (`IRODORI-TTS-V5:Q5_K`, `PDD_4`) resolve; `.wav` appended to extensionless `out`; `synthesize_script` one-off `generation` override runs without altering saved script defaults; `export_bundle` with `gap_seconds: 0.4` on the 9-line / 3-speaker conversation produced a 56.28 s WAV (8,104,364 bytes, 53.08 s + 8 × 0.4 s)
 
 ## Limitations
 
-- HTTP `response_format` supports `wav` and `pcm` only (no flac/ogg/mp3 transcoding)
+- HTTP `response_format` supports `wav`, `pcm` and non-streaming `mp3` (no flac/ogg output; `mp3` cannot be combined with `stream: true`). All MP3 output (GUI auto-export, Save combined MP3, CLI, HTTP, MCP) requires FFmpeg with `libmp3lame`
 - No WebSocket streaming (HTTP chunked only)
 - Continuous playlist playback and a "Save As" audio dialog are not implemented (auto-export and bundles are available)
 - Results generated by older builds (no signature) are excluded from bundles; regenerate them

@@ -1983,4 +1983,172 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "Silence (secondes) inséré entre les répliques lors de l'enregistrement du WAV groupé. 0,0 = aucun. Non appliqué au ZIP.",
         "Silencio (segundos) insertado entre líneas al guardar el WAV combinado. 0,0 = ninguno. No se aplica al ZIP."
     ),
+    e!(
+        "出力形式",
+        "Output format",
+        "输出格式",
+        "輸出格式",
+        "Format de sortie",
+        "Formato de salida"
+    ),
+    e!(
+        "自動書き出し・CLI・MCP の既定の出力形式です。",
+        "Default format for auto-export, CLI synth and MCP synthesis.",
+        "自动导出、CLI synth 与 MCP 合成的默认输出格式。",
+        "自動匯出、CLI synth 與 MCP 合成的預設輸出格式。",
+        "Format par défaut pour l'export auto, la CLI synth et MCP.",
+        "Formato predeterminado para exportación automática, CLI synth y MCP."
+    ),
+    e!(
+        "MP3 音質設定",
+        "MP3 audio quality settings",
+        "MP3 音质设置",
+        "MP3 音質設定",
+        "Réglages de qualité MP3",
+        "Ajustes de calidad MP3"
+    ),
+    e!(
+        "ビットレート方式",
+        "Bitrate mode",
+        "码率模式",
+        "位元率模式",
+        "Mode de débit",
+        "Modo de tasa de bits"
+    ),
+    e!(
+        "VBR（可変ビットレート・推奨）",
+        "VBR (variable bitrate, recommended)",
+        "VBR（可变码率，推荐）",
+        "VBR（可變位元率，建議）",
+        "VBR (débit variable, recommandé)",
+        "VBR (tasa variable, recomendado)"
+    ),
+    e!(
+        "CBR（固定ビットレート）",
+        "CBR (constant bitrate)",
+        "CBR（固定码率）",
+        "CBR（固定位元率）",
+        "CBR (débit constant)",
+        "CBR (tasa constante)"
+    ),
+    e!(
+        "ABR（平均ビットレート）",
+        "ABR (average bitrate)",
+        "ABR（平均码率）",
+        "ABR（平均位元率）",
+        "ABR (débit moyen)",
+        "ABR (tasa media)"
+    ),
+    e!(
+        "ビットレート",
+        "Bitrate",
+        "码率",
+        "位元率",
+        "Débit binaire",
+        "Tasa de bits"
+    ),
+    e!(
+        "VBR 品質",
+        "VBR quality",
+        "VBR 质量",
+        "VBR 品質",
+        "Qualité VBR",
+        "Calidad VBR"
+    ),
+    e!(
+        "0 = 最高音質（大きめ）/ 9 = 最小サイズ。LAME の VBR 品質 (-qscale:a) です。",
+        "0 = highest quality (larger files) / 9 = smallest size. LAME VBR quality (-qscale:a).",
+        "0 = 最高音质（文件较大）/ 9 = 最小体积。LAME VBR 品质（-qscale:a）。",
+        "0 = 最高音質（檔案較大）/ 9 = 最小體積。LAME VBR 品質（-qscale:a）。",
+        "0 = qualité maximale (plus grand) / 9 = taille minimale. Qualité VBR LAME (-qscale:a).",
+        "0 = máxima calidad (más grande) / 9 = tamaño mínimo. Calidad VBR de LAME (-qscale:a)."
+    ),
+    e!(
+        "サンプリングレート",
+        "Sample rate",
+        "采样率",
+        "取樣率",
+        "Fréquence d'échantillonnage",
+        "Frecuencia de muestreo"
+    ),
+    e!(
+        "元のサンプリングレートのまま",
+        "Keep source sample rate",
+        "保持原始采样率",
+        "保持原始取樣率",
+        "Conserver la fréquence source",
+        "Mantener frecuencia original"
+    ),
+    e!(
+        "チャンネル数",
+        "Channels",
+        "声道数",
+        "聲道數",
+        "Canaux",
+        "Canales"
+    ),
+    e!(
+        "モノラル（1ch）",
+        "Mono (1 ch)",
+        "单声道（1ch）",
+        "單聲道（1ch）",
+        "Mono (1 canal)",
+        "Mono (1 canal)"
+    ),
+    e!(
+        "ステレオ（2ch）",
+        "Stereo (2 ch)",
+        "立体声（2ch）",
+        "立體聲（2ch）",
+        "Stéréo (2 canaux)",
+        "Estéreo (2 canales)"
+    ),
+    e!(
+        "ビットリザーバを使う",
+        "Use bit reservoir",
+        "使用比特储库",
+        "使用位元儲備",
+        "Utiliser le réservoir de bits",
+        "Usar reserva de bits"
+    ),
+    e!(
+        "CBR/ABR 時にビットをフレーム間で融通します（MP3 の音質に影響します）。",
+        "Shares bits across frames in CBR/ABR mode (affects MP3 audio quality).",
+        "在 CBR/ABR 模式下跨帧调节比特（影响 MP3 音质）。",
+        "在 CBR/ABR 模式下跨幀調節位元（影響 MP3 音質）。",
+        "Mutualise les bits entre trames en mode CBR/ABR (influence la qualité MP3).",
+        "Comparte bits entre fotogramas en modo CBR/ABR (afecta a la calidad MP3)."
+    ),
+    e!(
+        "ジョイントステレオ",
+        "Joint stereo",
+        "联合立体声",
+        "聯合立體聲",
+        "Stéréo jointe",
+        "Estéreo conjunto"
+    ),
+    e!(
+        "ステレオ出力時のみ有効です。",
+        "Effective only when stereo output is selected.",
+        "仅在输出立体声时生效。",
+        "僅在輸出立體聲時生效。",
+        "Actif uniquement en sortie stéréo.",
+        "Efectivo solo con salida estéreo."
+    ),
+    e!(
+        "まとめMP3保存…",
+        "Save combined MP3…",
+        "保存合并 MP3…",
+        "儲存合併 MP3…",
+        "Enregistrer MP3 groupé…",
+        "Guardar MP3 combinado…"
+    ),
+    e!(
+        "MP3 は FFmpeg (libmp3lame) でエンコードされます。出力形式で MP3 を選ぶと自動書き出し・CLI・MCP の既定出力が MP3 になります。まとめWAV保存は常に WAV、まとめMP3保存は常に MP3 で保存します。",
+        "MP3 is encoded with FFmpeg (libmp3lame). Selecting MP3 as output format makes auto-export, CLI and MCP default to MP3. 'Save combined WAV' always writes WAV; 'Save combined MP3' always writes MP3.",
+        "MP3 使用 FFmpeg（libmp3lame）编码。输出格式选为 MP3 时，自动导出、CLI 与 MCP 默认输出为 MP3。「保存合并 WAV」始终为 WAV，「保存合并 MP3」始终为 MP3。",
+        "MP3 使用 FFmpeg（libmp3lame）編碼。輸出格式選為 MP3 時，自動匯出、CLI 與 MCP 預設輸出為 MP3。「儲存合併 WAV」始終為 WAV，「儲存合併 MP3」始終為 MP3。",
+        "MP3 est encodé avec FFmpeg (libmp3lame). Choisir MP3 comme format de sortie règle l'export auto, la CLI et MCP sur MP3. « WAV groupé » reste WAV, « MP3 groupé » est toujours MP3.",
+        "MP3 se codifica con FFmpeg (libmp3lame). Elegir MP3 como formato establece la exportación automática, CLI y MCP en MP3. «WAV combinado» siempre es WAV y «MP3 combinado» siempre es MP3."
+    )
 ];

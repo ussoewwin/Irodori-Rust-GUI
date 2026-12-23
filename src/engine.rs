@@ -624,7 +624,7 @@ pub fn spawn_generate(
                             &date,
                         ) {
                             Ok(outcome) => {
-                                exported = Some(outcome.wav.to_string_lossy().into_owned());
+                                exported = Some(outcome.path.to_string_lossy().into_owned());
                                 export_error = outcome.error;
                             }
                             Err(e) => export_error = Some(e),
