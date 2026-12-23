@@ -13,7 +13,7 @@ Irodori-Rust-GUI is a native Windows desktop app for running **Irodori-TTS v5** 
 - **UI**: Rust + egui (6 UI languages: Japanese / English / Simplified Chinese / Traditional Chinese / French / Spanish; Zen Maru Gothic font bundled, Windows CJK fonts used for Chinese)
 - **Inference engine**: speech.cpp v0.19.0 (GGML / Vulkan / CPU, MIT License)
 - **Bundled**: `runtime/speech/` (`speech.dll`, `speech.exe`, `ggml*.dll`), fonts, license notices
-- **Models**: standard v5 (Q5_K / Q8_0, 40 steps), official fast v5-MF (Q8_0, 4 steps), DeNA distilled PDD-4 / PDD-2 (Q8_0, 4 / 2 steps)
+- **Models**: standard v5 (**F16** / Q8_0 / Q5_K, 40 steps), official fast v5-MF (F16 / Q8_0, 4 steps), DeNA distilled PDD-4 / PDD-2 (F16 / Q8_0, 4 / 2 steps) — every family offers full-size non-quantized **F16** as its maximum-quality selection (not capped at Q8_0)
 - **Requirements**: Windows 10 / 11 (64-bit x64), Vulkan-capable GPU (NVIDIA / AMD / Intel) or CPU. Discrete GPUs are preferred automatically
 - **Network**: only needed for the initial model download; works offline afterwards
 - **FFmpeg**: used for speed changes (`atempo`), pitch shifting (`rubberband`) and non-WAV audio input. Searched on `PATH`, at `runtime/ffmpeg/bin/ffmpeg.exe`, or via `IRODORI_FFMPEG` (not needed when speed is 1.0, pitch is 1.0 and inputs are WAV)
@@ -73,7 +73,7 @@ The window consists of **six regions** from top to bottom and left to right:
 | # | Region | What is shown in the screenshot above | Role |
 |---|---|---|---|
 | 1 | **Top bar** | Rabbit icon, `Irodori-Rust v0.1.0`, `Device: [Auto (GPU first) ▼]`, `Idle` | Always visible on every tab. While a job (generation, download, voice design) is running it shows a spinner, the task label, a **Stop** button and a progress bar with %. Errors and completion messages appear directly under this bar (red for errors, gray otherwise). |
-| 2 | **Left navigation menu** | Six tab buttons, `Open output folder`, `Voices: 3`, `Models: 5`, and the rabbit logo at the bottom | Switches the main panel. Shows the registered voice count and the number of curated models (always 5). Opens the export folder (`outputs/exports` by default) in Windows Explorer. The rabbit logo appears when enough vertical space remains. |
+| 2 | **Left navigation menu** | Six tab buttons, `Open output folder`, `Voices: 3`, `Models: 9` (the screenshots for other tabs may still show `Models: 5` from the 5-model layout), and the rabbit logo at the bottom | Switches the main panel. Shows the registered voice count and the number of curated models (now **9**). Opens the export folder (`outputs/exports` by default) in Windows Explorer. The rabbit logo appears when enough vertical space remains. |
 | 3 | **Script toolbar (row 1 & 2)** | `Script name:`, `New script`, `Save`, `↶ Undo`, `↷ Redo` / `Save input data…`, `Load input data…`, `Save combined WAV…`, `Save combined ZIP…`, `■ Stop playback` | Script-level operations (see 6.1 for each button). Only shown on the **Audio** tab. |
 | 4 | **Line selector & edit buttons** | `Lines: 1. ...`, `2. ...`, `3. ...` / `+ Add`, `↑ Up`, `↓ Down`, `Duplicate`, `Delete`, `Auto-split long text` | Switch the active card or add/reorder/duplicate/delete/split cards. Only shown on the **Audio** tab. |
 | 5 | **Voice effects panel** | `Voice effects (volume, pitch, intonation, pauses, emotion)` with 8 vertical sliders | Top of the card's scrollable area (open by default). Moves up when you scroll down. Detailed in **6.7**. |
@@ -102,24 +102,27 @@ The window consists of **six regions** from top to bottom and left to right:
 
 | Model ID | Display name | Steps | Size (approx.) | Voice design from caption | CFG | Fast decoder | Notes |
 |---|---|---:|---:|---|---|---|---|
+| `irodori-tts-v5:f16` | Standard v5 (full-size, F16) | 40 | ~2.75 GB | Yes | Yes | No | **Full-size (non-quantized FP16) max precision**; highest file size and VRAM usage |
+| `irodori-tts-v5:q8_0` | Standard v5 (high quality, Q8_0) | 40 | ~1.66 GB | Yes | Yes | No | High-quality quantized standard model |
 | `irodori-tts-v5:q5_k` | Standard v5 (standard, Q5_K, recommended) | 40 | ~1.25 GB | Yes | Yes | No | Default; good balance of size and accuracy |
-| `irodori-tts-v5:q8_0` | Standard v5 (high quality, Q8_0) | 40 | ~1.66 GB | Yes | Yes | No | Higher-fidelity standard model |
+| `irodori-tts-v5-mf:f16` | Official fast v5-MF (4 steps, F16) | 4 | ~2.73 GB | **No** | Ignored | No | Full-size F16 of the reference-audio-only official fast model |
 | `irodori-tts-v5-mf:q8_0` | Official fast v5-MF (4 steps, Q8_0) | 4 | ~1.65 GB | **No** | Ignored | No | Reference audio only; official fast model |
+| `irodori-tts-v5-pdd4:f16` | Fast PDD-4 (4 steps, F16, DeNA distilled) | 4 | ~2.85 GB | Yes | Ignored | Yes | Full-size F16 of PDD-4; voice design and fast decoder supported |
 | `irodori-tts-v5-pdd4:q8_0` | Fast PDD-4 (4 steps, Q8_0, DeNA distilled) | 4 | ~1.76 GB | Yes | Ignored | Yes | Fast and accurate |
-| `irodori-tts-v5-pdd2:q8_0` | Ultra-fast PDD-2 (2 steps, Q8_0, DeNA distilled) | 2 | ~1.76 GB | Yes | Ignored | Yes | Fastest; good for CPU and short lines |
-
-- All models are MIT licensed (see `licenses/THIRD-PARTY-NOTICES.md`).
+| `irodori-tts-v5-pdd2:f16` | Ultra-fast PDD-2 (2 steps, F16, DeNA distilled) | 2 | ~2.85 GB | Yes | Ignored | Yes | Full-size F16 of PDD-2; 2-step |
+| `irodori-tts-v5-pdd2:q8_0` | Ultra-fast PDD-2 (2 steps, Q8_0, DeNA distilled) | 2 | ~1.76 GB | Yes | Ignored | Yes | Fastest; good for CPU and short lines |- All models are MIT licensed (see `licenses/THIRD-PARTY-NOTICES.md`).
 - v5-MF / PDD-4 / PDD-2 have guidance distilled into the weights; CFG settings are ignored.
 - v5-MF only works from reference audio (no caption-based voice design).
+- **F16 (`quant: "F16"`) is non-quantized FP16 full-size GGUF** — the maximum-quality option in each family (taking over the top position from Q8_0, while Q8_0 and Q5_K remain selectable). F16 files are larger (2.73–2.85 GB) and use more VRAM. All 4 F16 variants were verified by actual download, SHA-256 verification and real speech synthesis.
 
 ### 4.2 Download and delete (Models tab)
 
 ![Models tab in English UI](images/en/04-models.png)
 
 **What you see in the screenshot:**
-- Heading `Models (5 Irodori-TTS v5 models, all MIT)` with **Refresh** on its right.
-- Each model is a bordered card: bold display name, `[quant / approx. size]` and `Default N steps`, two description lines, `CFG supported` or `Guidance-distilled (CFG settings ignored)`.
-- In this screenshot, only Q5_K is fetched: it shows green **Downloaded**, a **Delete** button and the shortened path (`models\...`, full path on hover). Unfetched cards show **Not downloaded (size MB)** and a **Download** button.
+- Heading `Models (9 Irodori-TTS v5 models, all MIT)` with **Refresh** on its right, and left-menu counts `Voices: 3`, `Models: 9`.
+- Each family is ordered by precision (F16 → Q8_0 → Q5_K). The **top card in this screenshot is `Standard v5 (full-size, F16)`** (`[F16 / approx. 2.75 GB]` `Default 40 steps`, description `Non-quantized FP16 full-size GGUF...`), showing green **Downloaded** and **Delete** because F16 is downloaded.
+- Below it are **`Standard v5 (high quality, Q8_0)`** (shown here as `Not downloaded (1581.5 MB)` with **Download**), **`Standard v5 (standard, Q5_K, recommended)`** (`Downloaded`), and at the bottom edge **`Official fast v5-MF (4 steps, F16)`**. Scroll down to see the remaining cards (v5-MF Q8_0, PDD-4 F16 / Q8_0, PDD-2 F16 / Q8_0).
 
 - **Refresh** reloads the catalog and download status.
 - Press **Download** on an unfetched model.
@@ -157,7 +160,7 @@ The tab scrolls vertically and is organized in this order from top to bottom (ma
 Selecting a voice shows the edit panel:
 
 - **Name**: 1–80 characters.
-- **Models** (label shown in plural on screen): one of the 5 models. The voice's model is used when rendering cards assigned to this voice.
+- **Models** (label shown in plural on screen): one of the **9 models** (F16 / Q8_0 / Q5_K for standard v5; F16 / Q8_0 for v5-MF, PDD-4 and PDD-2). The voice's model is used when rendering cards assigned to this voice.
 - **Style Caption**: up to 2000 characters. Used when a card's own Style Caption is empty.
 - **Icon**: **Choose icon…** accepts PNG / JPEG up to 2 MB, saves it as `voices/<id>/<uid>.png`, and shows it next to the voice in the list. **Remove icon** clears it.
 - **Save changes**: saves name/model/Style Caption (changing model or style updates `sound_revision` so cached results are marked stale).
@@ -522,7 +525,7 @@ Start/stop from **Settings → Local HTTP API** in the GUI, or run:
 | GET | `/` | Endpoint summary (plain text) |
 | GET | `/healthz` / `/health` | Health JSON |
 | GET | `/devices` | Device list |
-| GET | `/v1/models` | 5 models and download status |
+| GET | `/v1/models` | 9 models (including F16) and download status |
 | GET | `/v1/voices` | Registered voices |
 | POST | `/v1/irodori/synthesize` | Native JSON request |
 | POST | `/v1/audio/speech` | OpenAI-style JSON (`input`, `instructions`, `speed`, …) |
@@ -639,7 +642,7 @@ irodori-rust play <wav>            Preview via WASAPI/MCI (waits up to 10 s, the
 | Option | Default | Description |
 |---|---|---|
 | `--text <text>` | required | Text to speak |
-| `--model <id>` | `irodori-tts-v5:q5_k` | Model ID (the voice's model wins when `--voice-id` is used) |
+| `--model <id>` | `irodori-tts-v5:q5_k` | Model ID or alias (case-insensitive; `f16` or `irodori-tts-v5:f16` selects standard full-size F16; `irodori-tts-v5-pdd4:f16` etc. select other F16 models. The voice's model wins when `--voice-id` is used) |
 | `--out <path>` | `output.wav` | Output WAV path |
 | `--device <name>` | `auto` | `auto` / `gpu` / `cpu` / device name |
 | `--seed <n>` | none | Seed |
@@ -897,15 +900,19 @@ All `model` arguments accept canonical IDs or the aliases below, **case-insensit
 
 | Canonical model ID (returned in `model` fields) | Accepted aliases (case-insensitive) |
 |---|---|
-| `irodori-tts-v5:q5_k` | `q5_k` · `q5` · `v5` · `default` · `irodori` · `irodori-tts-v5` · `irodori-tts-v5-small` (canonical IDs themselves are also case-insensitive, e.g. `IRODORI-TTS-V5:Q5_K`) |
+| `irodori-tts-v5:f16` (**full-size, max precision**) | **`f16` · `fp16` · `full` · `fullsize`** (canonical ID also works, e.g. `IRODORI-TTS-V5:F16`) |
 | `irodori-tts-v5:q8_0` | `q8` · `q8_0` (canonical ID works too) |
-| `irodori-tts-v5-mf:q8_0` | `mf` · `v5-mf` · `irodori-tts-v5-small-mf` (and legacy `irodori-tts-v5-mf:q4_k` / `:q5_k` / `:f16` normalize to `:q8_0`) |
+| `irodori-tts-v5:q5_k` (default) | `q5_k` · `q5` · `v5` · `default` · `irodori` · `irodori-tts-v5` · `irodori-tts-v5-small` |
+| `irodori-tts-v5-mf:f16` | canonical ID only (`irodori-tts-v5-mf:f16`, case-insensitive) |
+| `irodori-tts-v5-mf:q8_0` | `mf` · `v5-mf` · `irodori-tts-v5-small-mf` (legacy `irodori-tts-v5-mf:q4_k` / `:q5_k` normalize to `:q8_0`) |
+| `irodori-tts-v5-pdd4:f16` | canonical ID only (`irodori-tts-v5-pdd4:f16`, case-insensitive) |
 | `irodori-tts-v5-pdd4:q8_0` | `pdd-4` · `pdd4` · `pdd_4` · `pdd-4step` · `pdd-4-step` · `irodori-tts-v5-small-pdd-4step` |
+| `irodori-tts-v5-pdd2:f16` | canonical ID only (`irodori-tts-v5-pdd2:f16`, case-insensitive) |
 | `irodori-tts-v5-pdd2:q8_0` | `pdd-2` · `pdd2` · `pdd_2` · `pdd-2step` · `pdd-2-step` · `irodori-tts-v5-small-pdd-2step` |
 
-- Legacy lowercase IDs `irodori-tts-v5:q4_k` and `irodori-tts-v5:f16` also normalize to `irodori-tts-v5:q5_k` and `irodori-tts-v5:q8_0` respectively via `normalize_model_id`.
-- Any string that does not resolve to one of the 5 canonical IDs fails with:
-  ``Unknown model '<input>'. Available models: irodori-tts-v5:q5_k, irodori-tts-v5:q8_0, irodori-tts-v5-mf:q8_0, irodori-tts-v5-pdd4:q8_0, irodori-tts-v5-pdd2:q8_0`` (`isError: true`).
+- **F16 (`:f16`) is a real selectable model and is never remapped to `q8_0`.** Legacy `irodori-tts-v5:q4_k` still normalizes to `q5_k`, and legacy `v5-mf:q4_k` / `v5-mf:q5_k` to `v5-mf:q8_0`. Model IDs are matched case-insensitively across CLI (`pull` / `synth --model`), HTTP API and MCP (the shared `normalize_model_id` lowercases them).
+- Any string that does not resolve to one of the 9 canonical IDs fails with:
+  ``Unknown model '<input>'. Available models: irodori-tts-v5:f16, irodori-tts-v5:q8_0, irodori-tts-v5:q5_k, irodori-tts-v5-mf:f16, irodori-tts-v5-mf:q8_0, irodori-tts-v5-pdd4:f16, irodori-tts-v5-pdd4:q8_0, irodori-tts-v5-pdd2:f16, irodori-tts-v5-pdd2:q8_0`` (`isError: true`).
 
 ##### 5.3 `generation` object
 
@@ -913,7 +920,7 @@ The `generation` argument is a JSON object in which you pass **only the fields y
 
 | Field | Type | Allowed range | Default when omitted (`Generation::default()`) |
 |---|---|---|---|
-| `steps` | integer | 1–120 | omitted (`null` internally) → model default: 40 for Q5_K / Q8_0, 4 for v5-MF / PDD-4, 2 for PDD-2 |
+| `steps` | integer | 1–120 | omitted (`null` internally) → model default: 40 for standard v5 (F16 / Q8_0 / Q5_K), 4 for v5-MF / PDD-4 (F16 / Q8_0), 2 for PDD-2 (F16 / Q8_0) |
 | `duration_scale` | number | 0.5–1.5 | `1.0` |
 | `seed` | integer | 0–9007199254740991 (2^53−1) | omitted (`null` internally) → random seed (the actual seed used is returned in `seed`) |
 | `cfg_scale_text` | number | 0–10 | `3.0` (standard v5 only) |
@@ -1031,7 +1038,7 @@ Every tool validates `arguments` strictly against `inputSchema` from `tools/list
 
 - **`get_status`** (read-only)
   - **Arguments**: none (`{}`).
-  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "0.1.0"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 20-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `5`; `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
+  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "0.1.0"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 20-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `9` (`models::MODELS.len()`); `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
     - `engine` is `{speech_cpp_version, loaded_model, devices: [{name, kind, description, total_bytes, free_bytes}]}` on success, or **`{error: "<message>"}`** if engine initialization (`speech.dll` load) fails. Even in that failure case `get_status` returns `isError: false` with `ok: true`.
   - **Notes**: First call loads `speech.dll` (does not load a model yet, so no model VRAM is allocated). Model status queries spawn `speech.exe models --json` briefly.
 
@@ -1049,7 +1056,7 @@ Every tool validates `arguments` strictly against `inputSchema` from `tools/list
 
 - **`list_models`** (read-only)
   - **Arguments**: none.
-  - **Returns**: `models` (5 items in fixed order: Q5_K, Q8_0, v5-MF, PDD-4, PDD-2), `catalog_error` (string or `null`).
+  - **Returns**: `models` (9 items in fixed order: `irodori-tts-v5:f16` → `:q8_0` → `:q5_k` → `irodori-tts-v5-mf:f16` → `:q8_0` → `irodori-tts-v5-pdd4:f16` → `:q8_0` → `irodori-tts-v5-pdd2:f16` → `:q8_0`; short suffix written after the first full ID for readability), `catalog_error` (string or `null`).
     - Each item: `id`, `name` (Japanese), `group_label` (Japanese), `quant`, `size_label` (Japanese), `description` (Japanese), `steps` (int), `max_seconds` (float, `60.0`), `supports_voice_design` (bool), `supports_cfg` (bool), `supports_fast_decoder` (bool), `is_external_distill` (bool), `fetched` (bool), `partial_bytes` (int, size of `.partial` when downloading; `0` otherwise), `size_bytes` (int, actual file size when fetched else catalog expected size or `0`), `path` (absolute path, or `""` if unresolved), `relative_path` (only when `path` is non-empty and inside workspace root), `error` (only if this item failed to resolve).
   - **Notes**: `fetched` checks **file existence and size match** only (SHA-256 is not recomputed). When `catalog_error` is non-null, `isError` is still `false` and items report `fetched: false`.
 
@@ -1057,7 +1064,7 @@ Every tool validates `arguments` strictly against `inputSchema` from `tools/list
   - **Arguments**: `model` (**required**, string — model ID or alias).
   - **Returns**: `ok` (`true`), `model` (canonical ID), `downloaded` (bool, `!already_present`), `already_present` (bool, whether `fetched` was already true before the call), `path`, `relative_path` (when inside root), `size_bytes` (int, completed file size), `elapsed_ms` (int, wall-clock ms).
   - **Notes and constraints**:
-    - Downloads **1.2–1.8 GB** synchronously; **no response is sent until it completes**. Use a generous client timeout.
+    - Downloads **1.2–2.9 GB** synchronously (F16 full-size models are ~2.73–2.85 GB); **no response is sent until it completes**. Use a generous client timeout.
     - Resumes partial downloads from a `.partial` file via HTTP Range, and verifies **file size and SHA-256** (when `sha256` is present in the catalog) after download; on mismatch the `.partial` is deleted and `isError: true` is returned.
     - If a file of the expected size already exists, it is returned without downloading again (`already_present: true`, tiny `elapsed_ms`).
 

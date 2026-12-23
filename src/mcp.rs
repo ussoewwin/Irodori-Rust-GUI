@@ -381,16 +381,16 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "list_models",
-            "List the 5 curated Irodori-TTS v5 models with metadata (steps, size, voice-design/CFG support) and download status/paths. Also reports catalog errors such as a missing speech.exe.",
+            "List the 9 curated Irodori-TTS v5 models with metadata (steps, size, voice-design/CFG support): standard v5 in F16 (non-quantized full-size, max precision), Q8_0 and Q5_K, plus v5-MF, PDD-4 and PDD-2 each in F16 and Q8_0. Also reports download status/paths and catalog errors such as a missing speech.exe.",
             empty_schema(),
             true,
             false,
         ),
         tool_def(
             "download_model",
-            "Download a model GGUF (Range resume, SHA-256 verification, progress not streamed). Accepts a model id or a common alias (v5, v5-mf, pdd-4, pdd-2, ...). Returns when the file is ready; may take a long time for a 1.2-1.8 GB file.",
+            "Download a model GGUF (Range resume, SHA-256 verification, progress not streamed). Accepts a model id or a common alias (v5, v5-mf, pdd-4, pdd-2, ...). Returns when the file is ready; may take a long time for a 1.2-2.9 GB file (F16 models are ~2.73-2.85 GB).",
             schema(
-                json!({"model": {"type": "string", "description": "Model id or alias, e.g. irodori-tts-v5:q5_k, pdd-4, v5-mf."}}),
+                json!({"model": {"type": "string", "description": "Model id or alias, e.g. irodori-tts-v5:f16, irodori-tts-v5:q5_k, f16, pdd-4, v5-mf."}}),
                 &["model"],
             ),
             false,
@@ -2787,13 +2787,13 @@ mod tests {
         assert_eq!(status["ok"], json!(true));
         assert!(status["engine"]["error"].is_string());
         assert_eq!(status["counts"]["voices"], json!(0));
-        assert_eq!(status["counts"]["models_total"], json!(5));
+        assert_eq!(status["counts"]["models_total"], json!(models::MODELS.len()));
         let (err, _) = call_tool_raw(&mut server, "list_devices", json!({}));
         assert!(err);
         let unload = call_tool_ok(&mut server, "unload_model", json!({}));
         assert_eq!(unload["unloaded"], json!(false));
         let models = call_tool_ok(&mut server, "list_models", json!({}));
-        assert_eq!(models["models"].as_array().unwrap().len(), 5);
+        assert_eq!(models["models"].as_array().unwrap().len(), models::MODELS.len());
         assert!(models["catalog_error"].is_string());
         let _ = fs::remove_dir_all(root);
     }

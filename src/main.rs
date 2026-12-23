@@ -102,7 +102,8 @@ fn main() {
         }
         Some("pull") => {
             let id = args.get(1).unwrap_or_else(|| fail("pull には model_id が必要です"));
-            let spec = models::find_model(id).unwrap_or_else(|| fail(format!("未知のモデル: {id}")));
+            let resolved_id = models::map_model_alias(id);
+            let spec = models::find_model(&resolved_id).unwrap_or_else(|| fail(format!("未知のモデル: {id}")));
             let cancel = Arc::new(AtomicBool::new(false));
             let started = Instant::now();
             let mut last = Instant::now();
@@ -212,6 +213,7 @@ fn run_synth_cli(root: &std::path::Path, speech_dir: &std::path::Path, args: &[S
             style_caption = voice.style().to_string();
         }
     }
+    model_id = models::map_model_alias(&model_id);
     let spec = models::find_model(&model_id).unwrap_or_else(|| fail(format!("未知のモデル: {model_id}")));
     let device = arg_value(args, "--device").unwrap_or_else(|| "auto".to_string());
     let voice_caption = arg_value(args, "--voice-caption").unwrap_or_default();

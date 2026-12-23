@@ -1,4 +1,4 @@
-//! Curated Irodori v5 model catalog (5 GGUF models) and download / SHA-256
+//! Curated Irodori v5 model catalog (9 GGUF models) and download / SHA-256
 //! verification through speech.exe's catalog.
 
 use std::collections::HashMap;
@@ -38,19 +38,19 @@ pub struct ModelSpec {
 
 pub const MODELS: &[ModelSpec] = &[
     ModelSpec {
-        id: "irodori-tts-v5:q5_k",
+        id: "irodori-tts-v5:f16",
         group_label: "標準 v5（40ステップ・公式・言葉からの声作成に対応）",
-        name: "標準 v5（標準・Q5_K・おすすめ）",
-        quant: "Q5_K",
-        size_label: "約 1.25 GB",
-        description: "軽さと読み上げ精度のバランスが最も良い公式標準版です（言葉からの声作成に対応）。",
+        name: "標準 v5（フルサイズ・F16）",
+        quant: "F16",
+        size_label: "約 2.75 GB",
+        description: "非量子化 FP16 のフルサイズ GGUF です（量子化による劣化がない最高精度版ですが、モデルサイズとVRAM使用が大きくなります）。",
         steps: 40,
         max_seconds: 60.0,
         supports_voice_design: true,
         supports_cfg: true,
         supports_fast_decoder: false,
         is_external_distill: false,
-        catalog: "irodori-tts-v5:q5_k",
+        catalog: "irodori-tts-v5:f16",
     },
     ModelSpec {
         id: "irodori-tts-v5:q8_0",
@@ -68,6 +68,36 @@ pub const MODELS: &[ModelSpec] = &[
         catalog: "irodori-tts-v5:q8_0",
     },
     ModelSpec {
+        id: "irodori-tts-v5:q5_k",
+        group_label: "標準 v5（40ステップ・公式・言葉からの声作成に対応）",
+        name: "標準 v5（標準・Q5_K・おすすめ）",
+        quant: "Q5_K",
+        size_label: "約 1.25 GB",
+        description: "軽さと読み上げ精度のバランスが最も良い公式標準版です（言葉からの声作成に対応）。",
+        steps: 40,
+        max_seconds: 60.0,
+        supports_voice_design: true,
+        supports_cfg: true,
+        supports_fast_decoder: false,
+        is_external_distill: false,
+        catalog: "irodori-tts-v5:q5_k",
+    },
+    ModelSpec {
+        id: "irodori-tts-v5-mf:f16",
+        group_label: "公式高速版 v5-MF（4ステップ・作者公式・参照音声専用）",
+        name: "公式高速 v5-MF（4ステップ・F16）",
+        quant: "F16",
+        size_label: "約 2.73 GB",
+        description: "非量子化 FP16 のフルサイズ版です（お手本音声専用・言葉からの声作成は非対応。モデルサイズとVRAM使用が大きくなります）。",
+        steps: 4,
+        max_seconds: 60.0,
+        supports_voice_design: false,
+        supports_cfg: false,
+        supports_fast_decoder: false,
+        is_external_distill: false,
+        catalog: "irodori-tts-v5-mf:f16",
+    },
+    ModelSpec {
         id: "irodori-tts-v5-mf:q8_0",
         group_label: "公式高速版 v5-MF（4ステップ・作者公式・参照音声専用）",
         name: "公式高速 v5-MF（4ステップ・Q8_0）",
@@ -83,6 +113,21 @@ pub const MODELS: &[ModelSpec] = &[
         catalog: "irodori-tts-v5-mf:q8_0",
     },
     ModelSpec {
+        id: "irodori-tts-v5-pdd4:f16",
+        group_label: "高速蒸留版 PDD（DeNA蒸留・外部モデル・言葉からの声作成に対応）",
+        name: "高速 PDD-4（4ステップ・F16・DeNA蒸留）",
+        quant: "F16",
+        size_label: "約 2.85 GB",
+        description: "DeNA蒸留PDD-4の非量子化 FP16 フルサイズ版です（言葉からの声作成・軽量デコーダ対応。モデルサイズとVRAM使用が大きくなります）。",
+        steps: 4,
+        max_seconds: 60.0,
+        supports_voice_design: true,
+        supports_cfg: false,
+        supports_fast_decoder: true,
+        is_external_distill: true,
+        catalog: "irodori-tts-v5-pdd4:f16",
+    },
+    ModelSpec {
         id: "irodori-tts-v5-pdd4:q8_0",
         group_label: "高速蒸留版 PDD（DeNA蒸留・外部モデル・言葉からの声作成に対応）",
         name: "高速 PDD-4（4ステップ・Q8_0・DeNA蒸留）",
@@ -96,6 +141,21 @@ pub const MODELS: &[ModelSpec] = &[
         supports_fast_decoder: true,
         is_external_distill: true,
         catalog: "irodori-tts-v5-pdd4:q8_0",
+    },
+    ModelSpec {
+        id: "irodori-tts-v5-pdd2:f16",
+        group_label: "高速蒸留版 PDD（DeNA蒸留・外部モデル・言葉からの声作成に対応）",
+        name: "超高速 PDD-2（2ステップ・F16・DeNA蒸留）",
+        quant: "F16",
+        size_label: "約 2.85 GB",
+        description: "DeNA蒸留PDD-2の非量子化 FP16 フルサイズ版です（2ステップ最速・言葉からの声作成対応。モデルサイズとVRAM使用が大きくなります）。",
+        steps: 2,
+        max_seconds: 60.0,
+        supports_voice_design: true,
+        supports_cfg: false,
+        supports_fast_decoder: true,
+        is_external_distill: true,
+        catalog: "irodori-tts-v5-pdd2:f16",
     },
     ModelSpec {
         id: "irodori-tts-v5-pdd2:q8_0",
@@ -117,10 +177,10 @@ pub const MODELS: &[ModelSpec] = &[
 pub const DEFAULT_MODEL_ID: &str = "irodori-tts-v5:q5_k";
 
 pub fn normalize_model_id(id: &str) -> String {
-    match id {
+    match id.trim().to_ascii_lowercase().as_str() {
+        "f16" | "fp16" | "full" | "fullsize" => "irodori-tts-v5:f16".to_string(),
         "irodori-tts-v5:q4_k" => "irodori-tts-v5:q5_k".to_string(),
-        "irodori-tts-v5:f16" => "irodori-tts-v5:q8_0".to_string(),
-        "irodori-tts-v5-mf:q4_k" | "irodori-tts-v5-mf:q5_k" | "irodori-tts-v5-mf:f16" => {
+        "irodori-tts-v5-mf:q4_k" | "irodori-tts-v5-mf:q5_k" => {
             "irodori-tts-v5-mf:q8_0".to_string()
         }
         other => other.to_string(),
@@ -160,6 +220,26 @@ mod tests {
         assert_eq!(map_model_alias("Q8"), "irodori-tts-v5:q8_0");
         assert_eq!(map_model_alias("PDD-4Step"), "irodori-tts-v5-pdd4:q8_0");
         assert_eq!(map_model_alias("MF"), "irodori-tts-v5-mf:q8_0");
+        assert_eq!(map_model_alias("f16"), "irodori-tts-v5:f16");
+        assert_eq!(map_model_alias("IRODORI-TTS-V5:F16"), "irodori-tts-v5:f16");
+        assert_eq!(map_model_alias("fp16"), "irodori-tts-v5:f16");
+        assert_eq!(map_model_alias("IRODORI-TTS-V5-MF:F16"), "irodori-tts-v5-mf:f16");
+    }
+
+    #[test]
+    fn f16_full_size_models_are_selectable_and_not_remapped_to_q8() {
+        use super::{find_model, normalize_model_id, MODELS};
+        assert_eq!(MODELS.len(), 9);
+        assert_eq!(normalize_model_id("irodori-tts-v5:f16"), "irodori-tts-v5:f16");
+        assert_eq!(normalize_model_id("irodori-tts-v5-mf:f16"), "irodori-tts-v5-mf:f16");
+        assert_eq!(normalize_model_id("irodori-tts-v5-pdd4:f16"), "irodori-tts-v5-pdd4:f16");
+        assert_eq!(normalize_model_id("irodori-tts-v5-pdd2:f16"), "irodori-tts-v5-pdd2:f16");
+        for id in ["irodori-tts-v5:f16", "irodori-tts-v5-mf:f16", "irodori-tts-v5-pdd4:f16", "irodori-tts-v5-pdd2:f16"] {
+            let s = find_model(id).expect("f16 model spec present");
+            assert_eq!(s.quant, "F16");
+            assert_eq!(s.catalog, id);
+            assert!(s.size_label.starts_with("約 2.7") || s.size_label.starts_with("約 2.8"));
+        }
     }
 }
 

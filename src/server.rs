@@ -791,6 +791,10 @@ mod tests {
         assert_eq!(ok.model.id, models::DEFAULT_MODEL_ID);
         let ok_case = parse_request(&root, &json!({"text": "hi", "model": "IRODORI-TTS-V5:Q8_0"})).unwrap();
         assert_eq!(ok_case.model.id, "irodori-tts-v5:q8_0");
+        let ok_f16_alias = parse_request(&root, &json!({"text": "hi", "model": "f16"})).unwrap();
+        assert_eq!(ok_f16_alias.model.id, "irodori-tts-v5:f16");
+        let ok_f16_pdd = parse_request(&root, &json!({"text": "hi", "model": "irodori-tts-v5-pdd4:f16"})).unwrap();
+        assert_eq!(ok_f16_pdd.model.id, "irodori-tts-v5-pdd4:f16");
         assert_eq!(ok.response_format, "wav");
         assert!(!ok.stream);
         // OpenAI-style aliases.

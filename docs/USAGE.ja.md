@@ -13,7 +13,7 @@ Irodori-Rust-GUI は、**Irodori-TTS v5** 系の音声合成モデルをロー�
 - **UI**: Rust + egui（UI 言語 6 種: 日本語 / English / 简体中文 / 繁體中文 / Français / Español・Zen Maru Gothic 同梱）
 - **推論エンジン**: speech.cpp v0.19.0（GGML / Vulkan / CPU、MIT License）
 - **同梱物**: `runtime/speech/`（`speech.dll`・`speech.exe`・`ggml*.dll`）、フォント、各ライセンス
-- **対応モデル**: 標準 v5（Q5_K / Q8_0・40ステップ）、公式高速 v5-MF（Q8_0・4ステップ）、DeNA 蒸留 PDD-4 / PDD-2（Q8_0・4 / 2ステップ）
+- **対応モデル**: 標準 v5（**F16** / Q8_0 / Q5_K・40ステップ）、公式高速 v5-MF（F16 / Q8_0・4ステップ）、DeNA 蒸留 PDD-4 / PDD-2（F16 / Q8_0・4 / 2ステップ）— **すべての系統で Q8_0 ではなく非量子化のフルサイズ F16（最大精度）を選択可能**
 - **動作環境**: Windows 10 / 11（64bit x64）、Vulkan 対応 GPU（NVIDIA / AMD / Intel）または CPU。GPU は自動選択（外付け GPU 優先）
 - **ネットワーク**: モデルの初回ダウンロード時のみ必要。取得後はオフラインで動作
 - **FFmpeg**: 話速変更（`atempo`）・高さ変更（`rubberband`）と WAV 以外の音声読み込みで使用。`PATH` 上の `ffmpeg.exe`、`runtime/ffmpeg/bin/ffmpeg.exe`、または環境変数 `IRODORI_FFMPEG` で指定したパスを探します（話速 1.0・高さ 1.0・WAV のみなら FFmpeg 不要）
@@ -73,7 +73,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 | # | 領域名 | 図に映っている部分 | 役割 |
 |---|---|---|---|
 | 1 | **上部バー** | ウサギロゴ・`Irodori-Rust v0.1.0`・`実行機器: [自動（GPU優先）▼]`・`待機中` | どのタブでも常に最上部に表示。生成・ダウンロード・声の候補生成などの処理中はスピナー・進捗バー（％表示）・「停止」ボタンに変わります。直下には完了メッセージ（灰）やエラーメッセージ（赤）が出ます。 |
-| 2 | **左メニュー（ナビゲーション）** | `音声作成`・`声の登録・管理`・`モデル`・`読み辞書`・`オプション設定`・`クレジット` の 6 ボタン、`出力フォルダを開く`、`話者: 3 件`、`モデル: 5 種`、左下のウサギロゴ | 各機能タブの切り替え。選択中のタブは水色になります。「出力フォルダを開く」で書き出し先（初期値 `outputs/exports`）をエクスプローラーで開きます。左下のウサギロゴは表示の高さに余裕があるときに表示されます。 |
+| 2 | **左メニュー（ナビゲーション）** | `音声作成`・`声の登録・管理`・`モデル`・`読み辞書`・`オプション設定`・`クレジット` の 6 ボタン、`出力フォルダを開く`、`話者: 3 件`、`モデル: 9 種`（モデル以外のタブのスクショの一部には撮影当時の `モデル: 5 種` と写っていますが、現在のモデル数は **9 種**です）、左下のウサギロゴ | 各機能タブの切り替え。選択中のタブは水色になります。「出力フォルダを開く」で書き出し先（初期値 `outputs/exports`）をエクスプローラーで開きます。左下のウサギロゴは表示の高さに余裕があるときに表示されます。 |
 | 3 | **台本ツールバー（上の 2 段）** | 1 段目：`台本名:`・`新規台本`・`保存`・`↶ 元に戻す`・`↷ やり直し`<br>2 段目：`入力データを保存…`・`入力データを読み込む…`・`まとめWAV保存…`・`まとめZIP保存…`・`■ 再生停止` | 台本全体の保存・履歴・入出力・まとめ書き出し・再生停止（「音声作成」タブでのみ表示。各ボタンの詳細は **6.1**）。 |
 | 4 | **セリフの切り替え・編集行（下の 2 段）** | 3 段目：`セリフ:` に続く `1. おはようございます！今朝はいい天気で…` のようなクリックできる項目<br>4 段目：`＋ 追加`・`↑ 上へ`・`↓ 下へ`・`複製`・`削除`・`長文を自動分割` | どのセリフ（カード）を編集するかの選択と、カードの追加・順序変更・複製・削除・分割（「音声作成」タブでのみ表示）。 |
 | 5 | **音声効果パネル** | `音声効果（音量・高さ・抑揚・ポーズ・感情）` と 8 本の縦スライダー | スクロール領域の**先頭**にあり、既定で開いています。下へスクロールするとこのパネルも上へ流れます（詳細は **6.7**）。 |
@@ -102,15 +102,18 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 | モデル ID | 表示名 | ステップ | 容量目安 | 言葉からの声作成 | CFG | 軽量デコーダ | 用途 |
 |---|---|---:|---:|---|---|---|---|
+| `irodori-tts-v5:f16` | 標準 v5（フルサイズ・F16） | 40 | 約 2.75 GB | 対応 | 対応 | 非対応 | **フルサイズ非量子化 FP16 の最高精度版**（最大サイズ・VRAM 使用も大） |
+| `irodori-tts-v5:q8_0` | 標準 v5（高音質・Q8_0） | 40 | 約 1.66 GB | 対応 | 対応 | 非対応 | 量子化劣化を抑えた高音質版 |
 | `irodori-tts-v5:q5_k` | 標準 v5（標準・Q5_K・おすすめ） | 40 | 約 1.25 GB | 対応 | 対応 | 非対応 | 既定・軽さと精度のバランス |
-| `irodori-tts-v5:q8_0` | 標準 v5（高音質・Q8_0） | 40 | 約 1.66 GB | 対応 | 対応 | 非対応 | 量子化劣化を抑えた標準版 |
+| `irodori-tts-v5-mf:f16` | 公式高速 v5-MF（4ステップ・F16） | 4 | 約 2.73 GB | **非対応** | 無効 | 非対応 | 参照音声専用のフルサイズ F16 |
 | `irodori-tts-v5-mf:q8_0` | 公式高速 v5-MF（4ステップ・Q8_0） | 4 | 約 1.65 GB | **非対応** | 無効 | 非対応 | 参照音声専用・公式高速版 |
+| `irodori-tts-v5-pdd4:f16` | 高速 PDD-4（4ステップ・F16・DeNA蒸留） | 4 | 約 2.85 GB | 対応 | 無効 | 対応 | フルサイズ F16 の高速・高精度版 |
 | `irodori-tts-v5-pdd4:q8_0` | 高速 PDD-4（4ステップ・Q8_0・DeNA蒸留） | 4 | 約 1.76 GB | 対応 | 無効 | 対応 | 高速・高精度 |
-| `irodori-tts-v5-pdd2:q8_0` | 超高速 PDD-2（2ステップ・Q8_0・DeNA蒸留） | 2 | 約 1.76 GB | 対応 | 無効 | 対応 | CPU環境・短文量産向け |
-
-- すべて MIT License のモデルです（詳細は `licenses/THIRD-PARTY-NOTICES.md`）。
+| `irodori-tts-v5-pdd2:f16` | 超高速 PDD-2（2ステップ・F16・DeNA蒸留） | 2 | 約 2.85 GB | 対応 | 無効 | 対応 | 2 ステップのフルサイズ F16 |
+| `irodori-tts-v5-pdd2:q8_0` | 超高速 PDD-2（2ステップ・Q8_0・DeNA蒸留） | 2 | 約 1.76 GB | 対応 | 無効 | 対応 | CPU環境・短文量産向け |- すべて MIT License のモデルです（詳細は `licenses/THIRD-PARTY-NOTICES.md`）。
 - v5-MF / PDD-4 / PDD-2 は guidance が蒸留済みのため、CFG 関連の設定値は無視されます。
 - v5-MF は参照音声からのみ声を作れます（言葉からのボイスデザイン不可）。
+- **F16（量子化タイプ `F16`）は非量子化 FP16 のフルサイズ GGUF** です。各系統の最高精度（最大）の選択肢で、以前最大だった Q8_0 はその下位の選択肢として残っています。F16 はファイルサイズが約 2.73〜2.85 GB と大きく VRAM 消費も増えるので、GPU のメモリ容量に余裕があるときに選んでください（4 ファミリーすべてで実ダウンロード・SHA-256 検証・実音声合成を確認済みです）。
 
 ### 4.2 ダウンロードと削除（モデルタブ）
 
@@ -119,9 +122,9 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 ![モデルタブ（日本語 UI）](images/ja/04-models.png)
 
 **図の見どころ（上から順にそのまま対応しています）**
-- 見出し「モデル（Irodori-TTS v5 系 5種・すべて MIT）」の右にある「更新」ボタンで取得状況を再確認できます。
-- 各モデルは枠付きのカードで、上から「表示名（例：標準 v5（標準・Q5_K・おすすめ））」「[量子化 / 容量目安] 既定 N steps」、説明文 2 行、「CFG 対応」または「guidance 蒸留済み（CFG 設定は無視されます）」が並びます。
-- 図では先頭の Q5_K だけが取得済みなので、緑色の **「ダウンロード済み」** と **「削除」** ボタン、その下に保存先パスの省略表示（`models\...`、マウスを乗せるとフルのパスを表示）が見えます。未取得のカードには **「未取得 (1581.5 MB)」のような必要容量の表示**と **「ダウンロード」** ボタンが出ます。
+- 見出しが「モデル（Irodori-TTS v5 系 **9種**・すべて MIT）」で、左メニューの件数表示も `モデル: 9 種` になっています。「更新」ボタンで取得状況を再確認できます。
+- 各系統は精度の高い順（F16 → Q8_0 → Q5_K）に並びます。この図の**一番上のカードが「標準 v5（フルサイズ・F16）」**（`[F16 / 約 2.75 GB] 既定 40 steps`・説明「非量子化 FP16 のフルサイズ GGUF です…」）で、ここでは F16 をダウンロード済みのため緑色の **「ダウンロード済み」** と「削除」ボタンが表示されています。
+- 2 番目が「標準 v5（高音質・Q8_0）」（図では未取得の例 `未取得 (1581.5 MB)` と「ダウンロード」ボタン）、3 番目が「標準 v5（標準・Q5_K・おすすめ）」（ダウンロード済み）、4 番目が「公式高速 v5-MF（4ステップ・F16）」です。下へスクロールすると残りの v5-MF Q8_0・PDD-4 F16 / Q8_0・PDD-2 F16 / Q8_0 も出てきます。
 
 - 「更新」ボタンでカタログと取得状況を再取得します。
 - 未取得のモデルは「ダウンロード」ボタンで取得します。
@@ -161,7 +164,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 一覧で話者を選択すると編集欄が表示されます。
 
 - **名前**: 1〜80 文字。
-- **モデル**: 5 モデルから選択。話者のモデルが生成時の既定モデルになります。
+- **モデル**: **9 モデル**（各系統の F16・Q8_0・Q5_K）から選択。話者のモデルが生成時の既定モデルになります。
 - **話し方（Style Caption）**: 最大 2000 文字。セリフ側の Style Caption が空のときに使われます。
 - **アイコン画像**: 「アイコンを選ぶ…」で PNG / JPEG（2MB 以内）を選択すると `voices/<id>/<uid>.png` として保存され、一覧と編集画面に表示されます。「アイコンを削除」で解除します。
 - **変更を保存**: 名前・モデル・話し方を保存します（モデルまたは話し方が変わると参照音声のサンプル revision が更新されます）。
@@ -534,7 +537,7 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 | GET | `/` | エンドポイント概要（プレーンテキスト） |
 | GET | `/healthz` / `/health` | ヘルス JSON |
 | GET | `/devices` | 実行機器一覧 |
-| GET | `/v1/models` | 5 モデルの一覧・取得状況 |
+| GET | `/v1/models` | 9 モデル（F16 を含む）の一覧・取得状況 |
 | GET | `/v1/voices` | 登録話者一覧 |
 | POST | `/v1/irodori/synthesize` | ネイティブ JSON リクエスト |
 | POST | `/v1/audio/speech` | OpenAI 互換 JSON（`input`・`instructions`・`speed` など） |
@@ -651,7 +654,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 | オプション | 既定 | 説明 |
 |---|---|---|
 | `--text <text>` | 必須 | 読み上げ文章 |
-| `--model <id>` | `irodori-tts-v5:q5_k` | モデル ID（`--voice-id` 指定時は話者のモデルが優先） |
+| `--model <id>` | `irodori-tts-v5:q5_k` | モデル ID または別名（大小無視・`f16` または `irodori-tts-v5:f16` で標準フルサイズ、`irodori-tts-v5-pdd4:f16` 等で各系統の F16 を指定。`--voice-id` 指定時は話者のモデルが優先） |
 | `--out <path>` | `output.wav` | 出力 WAV パス |
 | `--device <name>` | `auto` | `auto` / `gpu` / `cpu` / デバイス名 |
 | `--seed <n>` | なし | シード |
@@ -910,14 +913,18 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 
 | 正規モデル ID（戻り値の `model` にはこの ID が入る） | 受け付ける別名（すべて大小無視） |
 |---|---|
-| `irodori-tts-v5:q5_k` | `q5_k`・`q5`・`v5`・`default`・`irodori`・`irodori-tts-v5`・`irodori-tts-v5-small`（モデル ID 本体も `IRODORI-TTS-V5:Q5_K` のように大小無視） |
+| `irodori-tts-v5:f16`（**フルサイズ・最大精度**） | **`f16`・`fp16`・`full`・`fullsize`**（正規 ID も `IRODORI-TTS-V5:F16` など大小無視で可） |
 | `irodori-tts-v5:q8_0` | `q8`・`q8_0`（正規 ID `irodori-tts-v5:q8_0` も可） |
-| `irodori-tts-v5-mf:q8_0` | `mf`・`v5-mf`・`irodori-tts-v5-small-mf`（`irodori-tts-v5-mf:q4_k`・`:q5_k`・`:f16` は `:q8_0` に正規化） |
+| `irodori-tts-v5:q5_k`（既定モデル） | `q5_k`・`q5`・`v5`・`default`・`irodori`・`irodori-tts-v5`・`irodori-tts-v5-small` |
+| `irodori-tts-v5-mf:f16` | 正規 ID のみ（`irodori-tts-v5-mf:f16`・大小無視） |
+| `irodori-tts-v5-mf:q8_0` | `mf`・`v5-mf`・`irodori-tts-v5-small-mf`（旧 `irodori-tts-v5-mf:q4_k`・`:q5_k` は `:q8_0` に正規化） |
+| `irodori-tts-v5-pdd4:f16` | 正規 ID のみ（`irodori-tts-v5-pdd4:f16`・大小無視） |
 | `irodori-tts-v5-pdd4:q8_0` | `pdd-4`・`pdd4`・`pdd_4`・`pdd-4step`・`pdd-4-step`・`irodori-tts-v5-small-pdd-4step` |
+| `irodori-tts-v5-pdd2:f16` | 正規 ID のみ（`irodori-tts-v5-pdd2:f16`・大小無視） |
 | `irodori-tts-v5-pdd2:q8_0` | `pdd-2`・`pdd2`・`pdd_2`・`pdd-2step`・`pdd-2-step`・`irodori-tts-v5-small-pdd-2step` |
 
-- 別名・正規 ID のいずれにも一致しない文字列はエラーになります（`Unknown model '<入力>'. Available models: irodori-tts-v5:q5_k, irodori-tts-v5:q8_0, irodori-tts-v5-mf:q8_0, irodori-tts-v5-pdd4:q8_0, irodori-tts-v5-pdd2:q8_0`）。
-- `irodori-tts-v5:q4_k` や `irodori-tts-v5:f16`（小文字）は `normalize_model_id` の正規化で `irodori-tts-v5:q5_k`・`irodori-tts-v5:q8_0` に置き換えられます（古い台本や設定からの互換のための変換）。
+- **F16（`:f16`）は正式な選択モデルであり、`q8_0` に置き換えられません**。旧 `irodori-tts-v5:q4_k` は `q5_k` に、旧 `v5-mf:q4_k`・`v5-mf:q5_k` は `v5-mf:q8_0` に正規化されます（互換のための残存変換のみ）。モデル ID の大小無視は GUI の保存 ID・CLI（`pull`／`synth --model`）・HTTP API・MCP で共通です（`normalize_model_id` が小文字化して比較します）。
+- 別名・正規 ID のいずれにも一致しない文字列はエラーになります（実際のメッセージ例: `Unknown model '<入力>'. Available models: irodori-tts-v5:f16, irodori-tts-v5:q8_0, irodori-tts-v5:q5_k, irodori-tts-v5-mf:f16, irodori-tts-v5-mf:q8_0, irodori-tts-v5-pdd4:f16, irodori-tts-v5-pdd4:q8_0, irodori-tts-v5-pdd2:f16, irodori-tts-v5-pdd2:q8_0`）。**CLI の `pull` や `synth --model`、HTTP API・MCP の `model` 引数は共通のリゾルバ（`models::map_model_alias`）を通るため、どこでも `f16` や `:f16` を指定できます**。
 
 ##### 5.3 生成設定オブジェクト（`generation`）
 
@@ -925,7 +932,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 
 | フィールド | 型 | 範囲 | デフォルト（`Generation::default()`） |
 |---|---|---|---|
-| `steps` | integer | 1〜120 | キー省略で未指定（モデル既定：Q5_K / Q8_0 は 40、v5-MF / PDD-4 は 4、PDD-2 は 2） |
+| `steps` | integer | 1〜120 | キー省略で未指定（モデル既定：標準 v5（F16 / Q8_0 / Q5_K）は 40、v5-MF / PDD-4（F16 / Q8_0）は 4、PDD-2（F16 / Q8_0）は 2） |
 | `duration_scale` | number | 0.5〜1.5 | `1.0` |
 | `seed` | integer | 0〜9007199254740991（2^53−1） | キー省略でランダム（戻り値の `seed` に実際に使われた値が入ります） |
 | `cfg_scale_text` | number | 0〜10 | `3.0`（標準 v5 のみ有効） |
@@ -950,7 +957,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
   - `cfg_min_t` が `cfg_max_t` を超えるとエラーです（`Condition start must not exceed the end.`）。
   - `cfg_guidance_mode` が `"independent"` でも `"alternating"` でもない場合はエラーです（スキーマの `enum` でも拒否されます）。
   - `rescale_k` と `rescale_sigma` は**両方指定**する必要があります（どちらか一方だけ指定すると `"Specify both rescale fields."` のエラーになります）。
-  - CFG 系のパラメータは **標準 v5（`irodori-tts-v5:q5_k`・`q8_0`）でのみモデルに渡され**、v5-MF・PDD-4・PDD-2 では無視されます（モデル側の仕様）。エラーにはなりません。
+  - CFG 系のパラメータは **標準 v5（`irodori-tts-v5:f16`・`q8_0`・`q5_k`）でのみモデルに渡され**、v5-MF・PDD-4・PDD-2 では無視されます（モデル側の仕様）。エラーにはなりません。
 - **`null` は受け付けられません**。`steps`・`seed`・`seconds`・`rescale_k` などに `null` を送るとスキーマ検証で拒否されます（例: ``Argument `generation.steps` must be of type integer``）。「未指定（既定）」にするには**そのキー自体を `generation` に入れない**方法のみです。
 - このため `update_script` の `generation`（部分マージ）では、既に設定されている `steps` や `seed` を後から「未指定（`null`）」へ戻すことはできません（値を別の整数に変更するか、台本を作り直してください）。
 
@@ -1045,7 +1052,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 
 - **`get_status`**（読み取り専用）
   - **引数**: なし（`{}` を送ります）。
-  - **戻り値**: `ok` (`true`)、`server` (`{name: "irodori-rust", version: "0.1.0"}`)、`workspace_root` (string)、`speech_cpp_version` (string・エンジン初期化失敗時は `null`)、`engine`（下記）、`settings`（`Settings` 全 20 フィールドのオブジェクト）、`counts`（`{voices, models_total, models_fetched, scripts, dictionary_entries}`・`scripts` は `projects/*.json` の数）、`catalog_error` (string または `null`・`speech.exe` のカタログ取得に失敗した場合の理由)。
+  - **戻り値**: `ok` (`true`)、`server` (`{name: "irodori-rust", version: "0.1.0"}`)、`workspace_root` (string)、`speech_cpp_version` (string・エンジン初期化失敗時は `null`)、`engine`（下記）、`settings`（`Settings` 全 20 フィールドのオブジェクト）、`counts`（`{voices, models_total, models_fetched, scripts, dictionary_entries}`（`models_total` は `models::MODELS.len()`＝**9**）・`scripts` は `projects/*.json` の数）、`catalog_error` (string または `null`・`speech.exe` のカタログ取得に失敗した場合の理由)。
     - `engine` は成功時 `{speech_cpp_version, loaded_model, devices: [{name, kind, description, total_bytes, free_bytes}]}`、エンジン初期化（`speech.dll` のロード等）に失敗した場合は **`{error: "<エラーメッセージ>"}`** になります。この場合も `get_status` 自体は `isError: false` で `ok: true` を返します（初期化に失敗しても状態確認ツール自体は落とさない作りです）。
   - **補足**: 初回呼び出しで `speech.dll` をロードします（`speech.dll` が見つからない環境では `engine` が `{error: ...}` になります）。またモデルカタログの状態を調べるため `speech.exe` をサブプロセスで実行します。
 
@@ -1063,7 +1070,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 
 - **`list_models`**（読み取り専用）
   - **引数**: なし。
-  - **戻り値**: `models`（5 件の配列・順序は固定で `q5_k` → `q8_0` → `v5-mf:q8_0` → `pdd4` → `pdd2`）、`catalog_error`（`speech.exe` のカタログ取得に失敗した場合のエラー文字列・成功時は `null`）。
+  - **戻り値**: `models`（9 件の配列・順序は固定で `irodori-tts-v5:f16` → `:q8_0` → `:q5_k` → `irodori-tts-v5-mf:f16` → `:q8_0` → `irodori-tts-v5-pdd4:f16` → `:q8_0` → `irodori-tts-v5-pdd2:f16` → `:q8_0`）、`catalog_error`（`speech.exe` のカタログ取得に失敗した場合のエラー文字列・成功時は `null`）。
     - 各要素のキー: `id`・`name`（日本語）・`group_label`（日本語）・`quant`・`size_label`（日本語）・`description`（日本語）・`steps` (int, 既定ステップ数)・`max_seconds` (float, 60.0)・`supports_voice_design` (bool)・`supports_cfg` (bool)・`supports_fast_decoder` (bool)・`is_external_distill` (bool)・`fetched` (bool)・`partial_bytes` (int, ダウンロード途中の `.partial` のバイト数・未取得なら 0)・`size_bytes` (int, ダウンロード済みなら実ファイルサイズ・未ダウンロードならカタログの想定サイズ・不明なら 0)・`path`（ファイルの絶対パス・解決失敗時は `""`）・`relative_path`（`path` が root 配下の場合のみ）・`error`（そのモデルの解決でエラーがあった場合のみ）。
   - **補足**: `fetched` の判定は**ファイルの存在とサイズの一致**で行い、毎回 SHA-256 は計算しません。`catalog_error` が非 `null`（例: `speech.exe` が見つからない）の場合も `isError: false` で返り、各要素の `fetched` は `false` になります。
 
@@ -1071,7 +1078,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
   - **引数**: `model`（**必須**・string・モデル ID または別名）。
   - **戻り値**: `ok` (`true`)、`model`（正規モデル ID）、`downloaded` (bool, `!already_present`)、`already_present` (bool, 呼び出し前にダウンロード済みだったか)、`path`・`relative_path`（root 配下の場合）・`size_bytes`（完成ファイルのバイト数）、`elapsed_ms` (int, 所要ミリ秒)。
   - **補足・制約**:
-    - **1.2〜1.8 GB のファイルをダウンロードするため、実行には時間がかかります（同期処理のため完了するまで応答は返りません）**。クライアント側のタイムアウトに注意してください。
+    - **1.2〜2.9 GB のファイル（Q5_K/Q8_0 は約 1.25〜1.76 GB、フルサイズ F16 は約 2.73〜2.85 GB）をダウンロードするため、実行には時間がかかります（同期処理のため完了するまで応答は返りません）**。クライアント側のタイムアウトに注意してください。
     - `.partial` ファイルによる Range レジューム（途中再開）と、完了後の**ファイルサイズ検証と SHA-256 検証**を行います（`speech.exe` のカタログに `sha256` がある場合）。SHA-256 不一致時は `.partial` を削除してエラーになります。
     - 既にサイズの合うファイルが存在する場合は再ダウンロードせず、存在するパスを即座に返します（このときの `elapsed_ms` はごく小さな値です）。
 

@@ -1216,12 +1216,12 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "Generando candidatos de voz…"
     ),
     e!(
-        "モデル（Irodori-TTS v5 系 5種・すべて MIT）",
-        "Models (5 Irodori-TTS v5 models, all MIT)",
-        "模型（Irodori-TTS v5 系列 5 种・全部 MIT）",
-        "模型（Irodori-TTS v5 系列 5 種・全部 MIT）",
-        "Modèles (5 modèles Irodori-TTS v5, tous MIT)",
-        "Modelos (5 modelos Irodori-TTS v5, todos MIT)"
+        "モデル（Irodori-TTS v5 系 9種・すべて MIT）",
+        "Models (9 Irodori-TTS v5 models, all MIT)",
+        "模型（Irodori-TTS v5 系列 9 种・全部 MIT）",
+        "模型（Irodori-TTS v5 系列 9 種・全部 MIT）",
+        "Modèles (9 modèles Irodori-TTS v5, tous MIT)",
+        "Modelos (9 modelos Irodori-TTS v5, todos MIT)"
     ),
     e!(
         "更新",

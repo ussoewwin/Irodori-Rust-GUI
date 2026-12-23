@@ -279,4 +279,92 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "Suppression impossible : {}",
         "No se puede eliminar: {}"
     ),
+    e!(
+        "標準 v5（フルサイズ・F16）",
+        "Standard v5 (full-size, F16)",
+        "标准 v5（全尺寸・F16）",
+        "標準 v5（全尺寸・F16）",
+        "v5 standard (pleine taille, F16)",
+        "v5 estándar (tamaño completo, F16)"
+    ),
+    e!(
+        "公式高速 v5-MF（4ステップ・F16）",
+        "Official fast v5-MF (4 steps, F16)",
+        "官方高速 v5-MF（4 步・F16）",
+        "官方高速 v5-MF（4 步・F16）",
+        "v5-MF rapide officiel (4 étapes, F16)",
+        "v5-MF rápida oficial (4 pasos, F16)"
+    ),
+    e!(
+        "高速 PDD-4（4ステップ・F16・DeNA蒸留）",
+        "Fast PDD-4 (4 steps, F16, DeNA distilled)",
+        "高速 PDD-4（4 步・F16・DeNA 蒸馏）",
+        "高速 PDD-4（4 步・F16・DeNA 蒸餾）",
+        "PDD-4 rapide (4 étapes, F16, distillé DeNA)",
+        "PDD-4 rápido (4 pasos, F16, destilado DeNA)"
+    ),
+    e!(
+        "超高速 PDD-2（2ステップ・F16・DeNA蒸留）",
+        "Ultra-fast PDD-2 (2 steps, F16, DeNA distilled)",
+        "超高速 PDD-2（2 步・F16・DeNA 蒸馏）",
+        "超高速 PDD-2（2 步・F16・DeNA 蒸餾）",
+        "PDD-2 ultra-rapide (2 étapes, F16, distillé DeNA)",
+        "PDD-2 ultrarrápido (2 pasos, F16, destilado DeNA)"
+    ),
+    e!(
+        "約 2.75 GB",
+        "approx. 2.75 GB",
+        "约 2.75 GB",
+        "約 2.75 GB",
+        "env. 2,75 Go",
+        "aprox. 2,75 GB"
+    ),
+    e!(
+        "約 2.73 GB",
+        "approx. 2.73 GB",
+        "约 2.73 GB",
+        "約 2.73 GB",
+        "env. 2,73 Go",
+        "aprox. 2,73 GB"
+    ),
+    e!(
+        "約 2.85 GB",
+        "approx. 2.85 GB",
+        "约 2.85 GB",
+        "約 2.85 GB",
+        "env. 2,85 Go",
+        "aprox. 2,85 GB"
+    ),
+    e!(
+        "非量子化 FP16 のフルサイズ GGUF です（量子化による劣化がない最高精度版ですが、モデルサイズとVRAM使用が大きくなります）。",
+        "Non-quantized FP16 full-size GGUF: highest precision without quantization loss, but larger file size and higher VRAM usage.",
+        "非量化 FP16 全尺寸 GGUF（无精度损失的量化级最高精度版本，但模型体积和显存占用更大）。",
+        "非量化 FP16 全尺寸 GGUF（無精度損失的最高精度版本，但模型體積和顯存佔用更大）。",
+        "GGUF pleine taille non quantifié en FP16 : précision maximale sans perte de quantification, mais taille de fichier et utilisation VRAM plus élevées.",
+        "GGUF de tamaño completo sin cuantizar en FP16: máxima precisión sin pérdida por cuantización, pero mayor tamaño de archivo y uso de VRAM."
+    ),
+    e!(
+        "非量子化 FP16 のフルサイズ版です（お手本音声専用・言葉からの声作成は非対応。モデルサイズとVRAM使用が大きくなります）。",
+        "Non-quantized FP16 full-size edition (reference audio only, no voice design from captions; larger file size and higher VRAM usage).",
+        "非量化 FP16 全尺寸版（仅限参考音频・不支持文字生成声音；模型体积和显存占用更大）。",
+        "非量化 FP16 全尺寸版（僅限參考音頻・不支援文字生成聲音；模型體積和顯存佔用更大）。",
+        "Édition pleine taille non quantifiée FP16 (audio de référence uniquement, pas de voice design à partir d'une description ; taille et VRAM plus élevées).",
+        "Edición de tamaño completo sin cuantizar en FP16 (solo audio de referencia, sin diseño de voz por descripción; mayor tamaño y uso de VRAM)."
+    ),
+    e!(
+        "DeNA蒸留PDD-4の非量子化 FP16 フルサイズ版です（言葉からの声作成・軽量デコーダ対応。モデルサイズとVRAM使用が大きくなります）。",
+        "DeNA-distilled PDD-4 non-quantized FP16 full-size edition (supports voice design from captions and lightweight decoder; larger size and higher VRAM usage).",
+        "DeNA 蒸馏 PDD-4 的非量化 FP16 全尺寸版（支持文字生成声音和轻量解码器；模型体积和显存占用更大）。",
+        "DeNA 蒸餾 PDD-4 的非量化 FP16 全尺寸版（支援文字生成聲音和輕量解碼器；模型體積和顯存佔用更大）。",
+        "Édition pleine taille non quantifiée FP16 du PDD-4 distillé par DeNA (voice design par description et décodeur léger pris en charge ; taille et VRAM plus élevées).",
+        "Edición de tamaño completo sin cuantizar en FP16 del PDD-4 destilado por DeNA (admite diseño de voz por descripción y decodificador ligero; mayor tamaño y uso de VRAM)."
+    ),
+    e!(
+        "DeNA蒸留PDD-2の非量子化 FP16 フルサイズ版です（2ステップ最速・言葉からの声作成対応。モデルサイズとVRAM使用が大きくなります）。",
+        "DeNA-distilled PDD-2 non-quantized FP16 full-size edition (fastest 2-step synthesis, supports voice design from captions; larger size and higher VRAM usage).",
+        "DeNA 蒸馏 PDD-2 的非量化 FP16 全尺寸版（最快 2 步生成・支持文字生成声音；模型体积和显存占用更大）。",
+        "DeNA 蒸餾 PDD-2 的非量化 FP16 全尺寸版（最快 2 步生成・支援文字生成聲音；模型體積和顯存佔用更大）。",
+        "Édition pleine taille non quantifiée FP16 du PDD-2 distillé par DeNA (2 étapes le plus rapide, voice design par description ; taille et VRAM plus élevées).",
+        "Edición de tamaño completo sin cuantizar en FP16 del PDD-2 destilado por DeNA (el más rápido en 2 pasos, admite diseño de voz por descripción; mayor tamaño y uso de VRAM)."
+    ),
 ];

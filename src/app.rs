@@ -1323,7 +1323,7 @@ impl App {
 
     fn models_tab(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            ui.heading(t("モデル（Irodori-TTS v5 系 5種・すべて MIT）"));
+            ui.heading(t("モデル（Irodori-TTS v5 系 9種・すべて MIT）"));
             if ui.button(t("更新")).clicked() {
                 self.refresh_models();
             }
@@ -2094,6 +2094,10 @@ fn model_short(id: &str) -> &'static str {
     match models::normalize_model_id(id).as_str() {
         "irodori-tts-v5:q5_k" => "v5 Q5_K",
         "irodori-tts-v5:q8_0" => "v5 Q8_0",
+        "irodori-tts-v5:f16" => "v5 F16",
+        "irodori-tts-v5-mf:f16" => "v5-MF F16",
+        "irodori-tts-v5-pdd4:f16" => "PDD-4 F16",
+        "irodori-tts-v5-pdd2:f16" => "PDD-2 F16",
         "irodori-tts-v5-mf:q8_0" => "v5-MF Q8_0",
         "irodori-tts-v5-pdd4:q8_0" => "PDD-4 Q8_0",
         "irodori-tts-v5-pdd2:q8_0" => "PDD-2 Q8_0",
