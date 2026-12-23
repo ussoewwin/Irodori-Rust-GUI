@@ -19,7 +19,7 @@ use store::{Generation, VoiceEffects};
 
 fn usage() {
     println!(
-        "Irodori-Rust v0.1.0 — Irodori-TTS v5 native Windows app (speech.cpp)\n\
+        "Irodori-Rust v1.0.0 — Irodori-TTS v5 native Windows app (speech.cpp)\n\
          \n\
          使い方:\n\
            irodori-rust --mcp                    MCP サーバー（stdio）を起動\n\
@@ -61,7 +61,7 @@ fn main() {
             }
         }
         Some("help" | "--help" | "-h") => usage(),
-        Some("version" | "--version" | "-V") => println!("irodori-rust 0.1.0"),
+        Some("version" | "--version" | "-V") => println!("irodori-rust 1.0.0"),
         Some("devices") => {
             let engine = Engine::new(&speech_dir).unwrap_or_else(|e| fail(e));
             println!("speech.cpp {}", engine.library_version);

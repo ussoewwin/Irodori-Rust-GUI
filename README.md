@@ -291,7 +291,7 @@ Actual response shape when requesting `"2025-06-18"` (the long `instructions` st
     "serverInfo": {
       "name": "irodori-rust",
       "title": "Irodori-Rust-GUI",
-      "version": "0.1.0"
+      "version": "1.0.0"
     },
     "instructions": "Irodori-Rust-GUI MCP server for local Irodori-TTS v5 speech synthesis. ..."
   }
@@ -526,7 +526,7 @@ Every tool validates `arguments` strictly against `inputSchema` from `tools/list
 
 - **`get_status`** (read-only)
   - **Arguments**: none (`{}`).
-  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "0.1.0"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 20-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `9` (`models::MODELS.len()`); `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
+  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "1.0.0"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 20-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `9` (`models::MODELS.len()`); `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
     - `engine` is `{speech_cpp_version, loaded_model, devices: [{name, kind, description, total_bytes, free_bytes}]}` on success, or **`{error: "<message>"}`** if engine initialization (`speech.dll` load) fails. Even in that failure case `get_status` returns `isError: false` with `ok: true`.
   - **Notes**: First call loads `speech.dll` (does not load a model yet, so no model VRAM is allocated). Model status queries spawn `speech.exe models --json` briefly.
 

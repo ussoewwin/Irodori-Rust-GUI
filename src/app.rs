@@ -295,7 +295,7 @@ impl App {
                     )));
                 }
                 ui.heading("Irodori-Rust");
-                ui.weak("v0.1.0");
+                ui.weak("v1.0.0");
                 ui.separator();
                 ui.label(t("実行機器:"));
                 let mut device = self.settings.device.clone();
@@ -1708,7 +1708,7 @@ impl App {
                     ui.add_space(6.0);
                 });
             }
-            ui.heading("Irodori-Rust v0.1.0");
+            ui.heading("Irodori-Rust v1.0.0");
             ui.label(t("Irodori-TTS v5 をローカルで使える Windows 向けネイティブデスクトップ音声スタジオです。"));
             ui.separator();
             ui.label(format!("speech.cpp: {}", self.speech_version));
