@@ -41,7 +41,7 @@ All screenshots on this page are from the **English UI** (switch in **Settings �
 | Main screen — **Audio** tab (editor & voice effects) | Card text, voice & generation controls |
 |---|---|
 | <a href="docs/images/en/01-editor-effects.png"><img src="docs/images/en/01-editor-effects.png" alt="Audio editor and voice effects (English UI)" width="500"></a> | <a href="docs/images/en/02-editor-text.png"><img src="docs/images/en/02-editor-text.png" alt="Text, voice, speed and generation buttons (English UI)" width="500"></a> |
-| Top toolbar, left navigation with rabbit logo, script toolbar and the **Voice effects** vertical sliders at the top of the scroll area. | Below the effects panel (scroll down): **Text to read**, **Voice**, **Style Caption**, **Continue from previous line**, **Speed**, **Trailing silence**, **Generation settings (all lines)** and the **Generate this line** / **Generate all** buttons. |
+| Top toolbar, left navigation with rabbit logo, script toolbar (incl. **Save combined WAV…**, **Save combined MP3…**, **Save combined ZIP…**) and the **Voice effects** vertical sliders at the top of the scroll area. | Below the effects panel (scroll down): **Text to read**, **Voice**, **Style Caption**, **Continue from previous line**, **Speed**, **Trailing silence**, **Generation settings (all lines)** and the **Generate this line** / **Generate all** buttons. |
 
 | **Voices** tab | **Models** tab |
 |---|---|
@@ -51,7 +51,7 @@ All screenshots on this page are from the **English UI** (switch in **Settings �
 | **Dictionary** tab | **Settings** tab |
 |---|---|
 | <a href="docs/images/en/05-dictionary.png"><img src="docs/images/en/05-dictionary.png" alt="Reading dictionary tab (English UI)" width="500"></a> | <a href="docs/images/en/06-settings.png"><img src="docs/images/en/06-settings.png" alt="Settings tab (English UI)" width="500"></a> |
-| Word → reading replacement that preserves tag markup (`[...]`, `<soft>`) while replacing spoken text inside tags. | Language, device, decoder, **Color theme**, **UI scale**, export settings, **Gap between lines in bundle WAV** and the **Local HTTP API** controls. |
+| Word → reading replacement that preserves tag markup (`[...]`, `<soft>`) while replacing spoken text inside tags. | Shown with `Output format` set to `MP3`: `UI scale`, `Auto export`, `Save location`, `File name pattern`, `Save text`, `Gap between lines in bundle WAV`, **`Output format`**, and the **`MP3 audio quality settings`** panel (bitrate mode, VBR quality / bitrate, sample rate, channels, bit reservoir / joint stereo). |
 
 Step-by-step GUI instructions with matching-language screenshots are in the **[User Guide (English)](docs/USAGE.md)**.
 
