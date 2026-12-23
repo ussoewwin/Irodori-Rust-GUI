@@ -952,4 +952,28 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "Impossible de démarrer le serveur HTTP ({}) : {}",
         "No se puede iniciar el servidor HTTP ({}): {}"
     ),
+    e!(
+        "{}に音声トラックがありません（動画の場合は音声が含まれるものを選んでください）。 {}",
+        "No audio track found in {}. Choose an audio file or a video with an audio track. Details: {}",
+        "{} 中没有音轨（如果是视频，请选择包含音轨的文件）。详情：{}",
+        "{} 中沒有音軌（如果是影片，請選擇包含音軌的檔案）。詳情：{}",
+        "Aucune piste audio dans {}. Choisissez un fichier audio ou une vidéo avec piste audio. Détails : {}",
+        "No se encontró pista de audio en {}. Elija un archivo de audio o un vídeo con pista de audio. Detalles: {}"
+    ),
+    e!(
+        "{}から音声を抽出できませんでした（音声データが空です）。",
+        "Could not extract audio from {} (extracted audio data is empty).",
+        "无法从 {} 提取音频（提取的数据为空）。",
+        "無法從 {} 擷取音訊（擷取的資料為空）。",
+        "Impossible d'extraire l'audio de {} (données audio vides).",
+        "No se pudo extraer audio de {} (datos de audio vacíos)."
+    ),
+    e!(
+        "お手本音声の読み込みに失敗しました ({}): {}",
+        "Failed to load reference audio ({}): {}",
+        "读取参考音频失败 ({})：{}",
+        "讀取參考音訊失敗 ({})：{}",
+        "Échec du chargement de l'audio de référence ({}) : {}",
+        "Error al cargar el audio de referencia ({}) : {}"
+    )
 ];

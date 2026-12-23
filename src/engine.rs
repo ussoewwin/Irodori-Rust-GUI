@@ -230,6 +230,26 @@ impl Engine {
             h.update(format!("{}|{}|{}", ref_wav.display(), meta.len(), mtime).as_bytes());
             let sig = format!("{:x}", h.finalize());
             let name = format!("v_{}", &sig[..16]);
+            let is_wav_ext = ref_wav
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("wav"))
+                .unwrap_or(false);
+            let ffi_ref: PathBuf = if is_wav_ext {
+                ref_wav.clone()
+            } else {
+                let cache_dir = root.join("temp");
+                std::fs::create_dir_all(&cache_dir)
+                    .map_err(|e| trf!("お手本音声を読めません: {}", e))?;
+                let cached = cache_dir.join(format!("ref_norm_{}.wav", &sig[..16]));
+                let reuse = cached.is_file()
+                    && audio::wav_duration_seconds(&cached).map(|d| d > 0.0).unwrap_or(false);
+                if !reuse {
+                    audio::normalize_to_wav(root, ref_wav, &cached)
+                        .map_err(|e| trf!("お手本音声の読み込みに失敗しました ({}): {}", ref_wav.display(), e))?;
+                }
+                cached
+            };
             let already = self
                 .model
                 .as_ref()
@@ -237,7 +257,7 @@ impl Engine {
                 .unwrap_or(false);
             if !already {
                 self.lib
-                    .add_voice(handle, &name, ref_wav)
+                    .add_voice(handle, &name, &ffi_ref)
                     .map_err(|e| trf!("お手本音声を登録できません: {}", e))?;
                 if let Some(m) = self.model.as_mut() {
                     m.added_voices.insert(name.clone());
@@ -866,10 +886,21 @@ pub fn register_voice_from_audio(
     }
     let vid = store::uid();
     let target = root.join("voices").join(&vid).join(format!("{}.wav", &store::uid()[..12]));
-    audio::normalize_to_wav(root, audio_source, &target)?;
-    let duration = audio::wav_duration_seconds(&target)?;
+    let norm_res = audio::normalize_to_wav(root, audio_source, &target);
+    let duration = match norm_res {
+        Ok(()) => audio::wav_duration_seconds(&target).unwrap_or(0.0),
+        Err(e) => {
+            if let Some(parent) = target.parent() {
+                let _ = std::fs::remove_dir(parent);
+            }
+            return Err(e);
+        }
+    };
     if !(1.0..=120.0).contains(&duration) {
         let _ = std::fs::remove_file(&target);
+        if let Some(parent) = target.parent() {
+            let _ = std::fs::remove_dir(parent);
+        }
         return Err(t("参照音声は 1～120 秒にしてください。").to_string());
     }
     let rel = target

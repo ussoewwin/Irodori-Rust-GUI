@@ -24,7 +24,7 @@ A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engi
 - Features
   - **UI**: 6 languages (Japanese / English / Simplified Chinese / Traditional Chinese / French / Spanish) switchable in Settings with immediate effect and saved to `config/settings.json`; UI scale 100 / 110 / 125 / 150% (applied immediately); bundled Zen Maru Gothic font plus Windows CJK fonts for Chinese
   - **Audio creation**: multi-line script cards, speaker selection, style captions, continuation from the previous line, speed (FFmpeg atempo), trailing silence, generation settings (CFG, steps, seed, seconds, duration_scale, etc.), automatic long-text splitting, auto-save, auto-export (scrollable from the voice-effects panel downward)
-  - **Voice registration & management**: clone from local audio (1–120 s), voice design from captions (generate candidates → pick one to register), edit name/model/style/**avatar image**, replace reference audio, delete
+  - **Voice registration & management**: clone from local audio **or video** (1–120 s; video audio track extracted automatically), voice design from captions (generate candidates → pick one to register), edit name/model/style/**avatar image**, replace reference audio, delete
   - **Models**: list/status/download/delete for the 9 models (including full-size F16; Range resume, progress, SHA-256 verification)
   - **Reading dictionary**: add/update/delete entries in `config/reading_dictionary.json` (tag markup `[...]` / `<soft>` is preserved; spoken text inside a scoped tag `<soft>…</soft>` is still replaced)
   - **Undo / Redo**: up to 100 input snapshots (cards, generation settings, dictionary ON/OFF); each card's rendered result/status is restored by card ID. Toolbar buttons and `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`)
@@ -46,7 +46,7 @@ All screenshots on this page are from the **English UI** (switch in **Settings �
 | **Voices** tab | **Models** tab |
 |---|---|
 | <a href="docs/images/en/03-voices.png"><img src="docs/images/en/03-voices.png" alt="Voices tab (English UI)" width="500"></a> | <a href="docs/images/en/04-models.png"><img src="docs/images/en/04-models.png" alt="Models tab (English UI)" width="500"></a> |
-| Registered voices with **Preview** / **Delete**, the selected-voice editor (**Save changes**, **Replace audio**, icon buttons) and **Register a new voice** with clone / voice-design sections. | The 9 MIT models (full-size F16 included) with `Downloaded` / `Not downloaded` status, size, **Download** / **Delete** buttons and relative storage paths. |
+| Registered voices (`1` in the figure) with **Preview** / **Delete** and **Register a new voice** (Name, Models, Style Caption, plus **Clone from local audio or video (1–120 s)** and voice-design sections). Clicking a voice opens **Edit selected voice** (`Save changes`, `Replace audio`, icon buttons). | The 9 MIT models (full-size F16 included) with `Downloaded` / `Not downloaded` status, size, **Download** / **Delete** buttons and relative storage paths. |
 
 | **Dictionary** tab | **Settings** tab |
 |---|---|
@@ -177,7 +177,7 @@ Start/stop from **Settings → Local HTTP API** in the GUI (optional auto-start 
 | `text` / `input` | required | Text to speak (1–4096 characters) |
 | `model` | `irodori-tts-v5:q5_k` | One of the 9 model IDs including F16 such as `irodori-tts-v5:f16` (case-insensitive; aliases: `f16` / `fp16` → standard F16, `pdd-4`, `pdd_4`, `v5-mf`, `Q5_K`, `q8`, ...) |
 | `voice` / `voice_id` | none | Registered voice name or ID (uses its reference audio and style) |
-| `reference_audio` / `ref_wav` | none | Path to a reference WAV (relative to project root or absolute, max 1) |
+| `reference_audio` / `ref_wav` | none | Path to a reference audio or video file (video audio track is extracted; relative to project root or absolute, max 1) |
 | `voice_caption` | none | Voice design from a caption (cannot be combined with reference audio; not supported by v5-MF) |
 | `style_caption` / `instructions` | none | Style caption |
 | `continuation_wav` + `original_text` | none | Continuation synthesis |
@@ -634,13 +634,13 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
 - **`register_voice`**
   - **Arguments**:
     - `name` (**required**, string, 1–80 chars after trimming)
-    - `audio_path` (**required**, string, path to source audio file)
+    - `audio_path` (**required**, string — path to a source audio **or video** file; for video the first audio track is extracted)
     - `model` (optional, string — model ID or alias; default `irodori-tts-v5:q5_k`)
     - `style_caption` (optional, string, up to 2,000 chars; default `""`)
   - **Returns**: `ok` (`true`), `voice` (the newly registered `voice` object; `audio` is `voices/<new-id>/<uid>.wav`).
   - **Notes and constraints**:
     - Nonexistent `audio_path` → `isError: true` (`Audio file not found: ...`).
-    - Audio is normalized to **mono 48 kHz 24-bit WAV** and copied into `voices/<id>/`. Duration must be **1–120 seconds**; out-of-range audio is deleted from the target and rejected. **Non-WAV formats (MP3/FLAC/OGG/M4A/AAC, etc.) require FFmpeg** on the system / `runtime/ffmpeg/bin` / `IRODORI_FFMPEG`.
+    - Input is normalized to **mono 48 kHz 24-bit WAV** and stored under `voices/<id>/`. **Duration must be 1–120 seconds** (out-of-range input is deleted from the target and rejected). **Audio formats** include WAV / MP3 / FLAC / OGG / M4A / AAC / Opus / WMA and **video formats** include MP4 / MKV / MOV / AVI / WebM / M4V / WMV / FLV / TS / MPG / MPEG (any FFmpeg-readable container): non-WAV input, including video audio tracks, is decoded with FFmpeg (`-map 0:a:0 -vn -sn -dn`). **FFmpeg is required** for non-WAV inputs (resolved via `IRODORI_FFMPEG`, `runtime/ffmpeg/bin`, or system `PATH`). If FFmpeg is missing, registration fails; if the video has **no audio track**, registration fails with an explicit `No audio track found in ...` error — either way no voice entry, partial file, or empty voice folder is left.
     - Updates `voices/index.json`. No model download or synthesis is performed by this tool.
 
 - **`update_voice`**
@@ -655,7 +655,7 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
     - Increments `revision` by 1. Updates `sound_revision` to the new `revision` **only if `model` or effective `style` actually changed** (same logic as the GUI's save button).
 
 - **`replace_voice_audio`**
-  - **Arguments**: `voice` (**required**, string), `audio_path` (**required**, string — new audio file).
+  - **Arguments**: `voice` (**required**, string), `audio_path` (**required**, string — new audio or video file; video audio track is extracted).
   - **Returns**: `ok` (`true`), `voice` (updated `voice` object), `duration_seconds` (float — normalized clip length in seconds).
   - **Notes and constraints**: Same 1–120 s and normalization rules as `register_voice`. Writes to a **new** filename (`voices/<id>/<different-uid>.wav`), so **the previous reference audio file remains in `voices/<id>/`**. Increments `revision` by 1 and sets `sound_revision` equal to the new `revision`.
 
@@ -690,7 +690,7 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
     - `text` (**required**, string — schema 1–100,000 chars; trimmed at runtime, empty after trim → `text must not be empty.`)
     - `model` (optional, string — priority: ① this `model` → ② the `model` of `voice` if `voice` is given → ③ default `irodori-tts-v5:q5_k`)
     - `voice` (optional, string — registered voice ID or exact name)
-    - `reference_audio` (optional, string — reference WAV/audio file path)
+    - `reference_audio` (optional, string — reference audio or video file path; non-WAV inputs and video audio tracks are converted to WAV automatically at synthesis time)
     - `voice_caption` (optional, string — voice design from text; default `""`)
     - `style_caption` (optional, string — Style Caption; priority: ① non-empty `style_caption` argument → ② `voice`'s `style` when `voice` is given → ③ `""`)
     - `continuation_wav` (optional, string — preceding audio file for continuation)
@@ -883,7 +883,7 @@ Stored in `config/settings.json`. Return values are the **`Settings` object itse
    - Call `get_status` (`{}`): check `ok: true`, `workspace_root` is the intended folder, and `engine` does not contain an `error` key.
    - Call `list_models`: check `fetched` for the model you want. If `false`, pre-download with `download_model` (e.g. `{"model": "pdd-4"}`) — synthesis also auto-downloads, but pre-downloading separates download errors from synthesis errors.
 2. **Prepare a voice (three ways)**:
-   - **Clone from a local audio file**: call `register_voice` with `{"name": "Speaker A", "audio_path": "<audio file>", "model": "pdd-4", "style_caption": "calm delivery"}` (1–120 s). Note `voice.id`.
+   - **Clone from a local audio or video file**: call `register_voice` with `{"name": "Speaker A", "audio_path": "<audio or video file>", "model": "pdd-4", "style_caption": "calm delivery"}` (1–120 s; MP4/MKV/MOV/WebM etc. extract the first audio track). Note `voice.id`.
    - **Design a voice from words**: call `design_voice` with `{"voice_caption": "bright energetic female voice", "model": "pdd-4", "candidates": 1, "generation": {"steps": 4}}`, then pass `candidates[0].relative_path` as `audio_path` to `register_voice`.
    - **Use an already registered voice**: pick its `name` or `id` from `list_voices`.
 3. **Synthesize**:
@@ -1036,7 +1036,7 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 
 ## Verified (Windows 11 / RTX 5060 Ti 16GB / driver 621.47)
 
-- `cargo test` / `cargo test --release`: **30 passed / 0 failed** — MP3 options validation and CBR/ABR bitrate rules, MP3 FFmpeg argument construction by mode/channels, MP3 tool-schema and settings validation, HTTP `parse_request` MP3 accept/reject rules, plus dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation, voice effects DSP (volume, intonation envelope, pause adjustment), six-language tables (placeholder parity) and language switching, MCP protocol/tool-schema validation, workspace tools and voice lifecycle, model alias case handling, `.wav` extension auto-append and `gap_seconds` silence insertion in bundles, shared model alias mapping, `bundle_gap_seconds` settings validation, and F16 full-size model availability / non-remapping to Q8_0 (incl. HTTP API `parse_request` F16 aliases)
+- `cargo test` / `cargo test --release`: **31 passed / 0 failed** — reference clone extension coverage (audio + video formats), MP3 options validation and CBR/ABR bitrate rules, MP3 FFmpeg argument construction by mode/channels, MP3 tool-schema and settings validation, HTTP `parse_request` MP3 accept/reject rules, plus dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation, voice effects DSP (volume, intonation envelope, pause adjustment), six-language tables (placeholder parity) and language switching, MCP protocol/tool-schema validation, workspace tools and voice lifecycle, model alias case handling, `.wav` extension auto-append and `gap_seconds` silence insertion in bundles, shared model alias mapping, `bundle_gap_seconds` settings validation, and F16 full-size model availability / non-remapping to Q8_0 (incl. HTTP API `parse_request` F16 aliases)
 - Real synthesis (Vulkan1 / RTX 5060 Ti): standard v5 Q5_K (40 steps), reference-audio clone, continuation, PDD-4 Q8_0 (4 steps, Voice caption + Style caption)
 - **F16 full-size models verified (all 4 families, Vulkan1 / RTX 5060 Ti)**:
   - All 4 F16 GGUFs downloaded via the app's `pull` with SHA-256 verification and stored under `models/` (`irodori-tts-v5:f16` 2,747,820,800 B, `v5-mf:f16` 2,727,357,792 B, `pdd4:f16` 2,849,323,584 B, `pdd2:f16` 2,849,159,488 B).
@@ -1053,6 +1053,11 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
   - HTTP API: `POST /v1/irodori/synthesize` with `response_format: "mp3"`, `mp3_mode: "cbr"`, `mp3_bitrate_kbps: 128`, `mp3_sample_rate: 44100`, `mp3_channels: 2` returned HTTP 200, `Content-Type: audio/mpeg`, `X-Sample-Rate: 44100`, MP3 stream 44100 Hz / 2 ch / exact 128,000 bps / peak 0.881. Default WAV remained `audio/wav` RIFF. `mp3` + `stream=true` and `mp3_vbr_quality: 10` returned HTTP 400.
   - MCP: `get_settings` returned 28 keys; `update_settings` saved MP3 fields and rejected invalid `mp3_bitrate_kbps` / `mp3_sample_rate`; `synthesize` with `format: "mp3"` and extensionless `out` appended `.mp3` and returned `format: "mp3"` (`duration_seconds` 3.08 = decoded 3.08 s); `.mp3` `out` without `format` produced exact CBR 160,000 bps; `synthesize_script` with `output_format: "mp3"` auto-exported both cards as `.mp3` without changing saved `settings.json`; `export_bundle` with `format: "mp3"` and `gap_seconds: 0.3` produced an 11.54 s MP3 (`duration_seconds` 11.54 = decoded 11.54 s). GUI Settings capture showed `Output format: MP3` and the MP3 quality panel (top bar `v1.0.0`). Test files removed and settings byte-identically restored.
 - MCP follow-up verification: engine/storage errors return English (`Reference audio must be 1–120 seconds.`); case-insensitive model ids (`IRODORI-TTS-V5:Q5_K`, `PDD_4`) resolve; `.wav` appended to extensionless `out`; `synthesize_script` one-off `generation` override runs without altering saved script defaults; `export_bundle` with `gap_seconds: 0.4` on the 9-line / 3-speaker conversation produced a 56.28 s WAV (8,104,364 bytes, 53.08 s + 8 × 0.4 s)
+- Video-to-clone verification (MP4 / MKV / silent MP4 generated with FFmpeg; source audio is real TTS speech; PDD-4 Q8_0, Vulkan1 / RTX 5060 Ti, FFmpeg 7.1-full):
+  - MCP `register_voice` with `sample.mp4` (H.264 + AAC): stored `voices/<id>/*.wav` as **48 kHz mono 24-bit PCM**, 6.123 s, peak 0.78 (881,708 B). `synthesize` using that registered voice succeeded (`voice` cloned from MP4; output WAV 2.92 s, peak 0.986). `sample.mkv` registration also succeeded (6.144 s, peak 0.78), and `sample.mp3` audio clone kept working unchanged (6.12 s).
+  - Audio-less `silent.mp4` registration failed with `isError: true` (`No audio track found in ... Choose an audio file or a video with an audio track.`), leaving `voices/index.json` unchanged and no partial or empty leftover folder.
+  - `replace_voice_audio` with `sample.mkv` succeeded (6.144 s WAV). Direct clone synthesis with `reference_audio` = `sample.mp4` on MCP succeeded (3.12 s, peak 0.922), CLI `--ref-wav sample.mp4` exited `0` (WAV 3.28 s, peak 0.87), and HTTP `POST /v1/irodori/synthesize` with `reference_audio` = `sample.mkv` returned HTTP 200 `audio/wav` (4.04 s, peak 0.816).
+  - Real GUI test (isolated temporary `IRODORI_ROOT` so user data is untouched): pasting an `.mp4` path and name into **Clone from local audio or video** and clicking **Register with this audio** added `GUI動画クローン` to `voices/index.json` (3 → 4 voices) with a 48 kHz mono 24-bit 6.123 s reference WAV. All test processes, junctions and temporary files were cleaned up and original `settings.json` / `voices/index.json` byte-identically restored.
 
 ## Limitations
 

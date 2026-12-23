@@ -2150,5 +2150,45 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "MP3 使用 FFmpeg（libmp3lame）編碼。輸出格式選為 MP3 時，自動匯出、CLI 與 MCP 預設輸出為 MP3。「儲存合併 WAV」始終為 WAV，「儲存合併 MP3」始終為 MP3。",
         "MP3 est encodé avec FFmpeg (libmp3lame). Choisir MP3 comme format de sortie règle l'export auto, la CLI et MCP sur MP3. « WAV groupé » reste WAV, « MP3 groupé » est toujours MP3.",
         "MP3 se codifica con FFmpeg (libmp3lame). Elegir MP3 como formato establece la exportación automática, CLI y MCP en MP3. «WAV combinado» siempre es WAV y «MP3 combinado» siempre es MP3."
+    ),
+    e!(
+        "音声・動画",
+        "Audio or video",
+        "音频或视频",
+        "音訊或影片",
+        "Audio ou vidéo",
+        "Audio o vídeo"
+    ),
+    e!(
+        "音声・動画ファイル:",
+        "Audio / video file:",
+        "音频/视频文件：",
+        "音訊/影片檔案：",
+        "Fichier audio/vidéo :",
+        "Archivo de audio/vídeo:"
+    ),
+    e!(
+        "手元の音声・動画からクローン登録（1〜120秒）",
+        "Clone from local audio or video (1–120 s)",
+        "从本地音频或视频克隆注册（1〜120 秒）",
+        "從本機音訊或影片複製註冊（1〜120 秒）",
+        "Cloner depuis un audio ou une vidéo locaux (1–120 s)",
+        "Clonar desde audio o vídeo local (1–120 s)"
+    ),
+    e!(
+        "動画ファイルを選ぶと音声トラックを自動抽出します（WAV・MP3 等の音声ファイルもそのまま指定可）。",
+        "Selecting a video file extracts its audio track automatically (audio files such as WAV or MP3 also work directly).",
+        "选择视频文件时会自动提取其音轨（WAV、MP3 等音频文件也可直接指定）。",
+        "選擇影片檔案時會自動擷取其音軌（WAV、MP3 等音訊檔案也可直接指定）。",
+        "Choisir une vidéo en extrait automatiquement la piste audio (les fichiers audio WAV, MP3, etc. restent acceptés).",
+        "Al elegir un vídeo se extrae su pista de audio automáticamente (los archivos de audio como WAV o MP3 también se aceptan)."
+    ),
+    e!(
+        "音声または動画ファイルを選んでください。",
+        "Select an audio or video file.",
+        "请选择音频或视频文件。",
+        "請選擇音訊或影片檔案。",
+        "Sélectionnez un fichier audio ou vidéo.",
+        "Selecciona un archivo de audio o vídeo."
     )
 ];

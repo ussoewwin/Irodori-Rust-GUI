@@ -141,12 +141,12 @@ The **Voices** tab registers, edits, and previews speakers that have reference a
 
 <img src="images/en/03-voices.png" alt="Voices tab in English UI" width="500">
 
-The tab scrolls vertically and is organized in this order from top to bottom (matching the screenshot):
+The tab scrolls vertically. The screenshot (`03-voices.png`) shows a workspace with **1 registered voice and no voice selected**:
 
-1. **`Registered voices`** — one row per voice. Clicking a voice's name row selects it (highlighted in blue in the screenshot: `Calm narrator`).
-2. **`Edit selected voice`** — appears once you click a voice in the list. Lets you edit its name, model, Style Caption and icon, save changes, or replace its reference audio.
-3. **`+ Register a new voice`** — fields for the new voice's **Name**, **Models** (yes, plural label on screen) and **Style Caption (optional)**, followed by two collapsible sections that are **closed by default** (expand them with a click):
-   - **`Clone from local audio (1–120 s)`** (5.3)
+1. **`Registered voices`** — one row per voice (shown: `Bright assistant [v5 Q5_K]`). Click a voice's name row to select it (it turns blue).
+2. **`Edit selected voice`** — appears below the list once you click a voice (hidden in this screenshot because no voice is selected). Lets you edit its name, model, Style Caption and icon, save changes, or replace its reference audio/video.
+3. **`+ Register a new voice`** — fields for **Name**, **Models** and **Style Caption (optional)**, followed by two collapsible sections that are **closed by default** (both visible in the screenshot):
+   - **`Clone from local audio or video (1–120 s)`** (5.3)
    - **`Design a voice from words (voice design)`** (5.4)
 
 ### 5.1 Voice list
@@ -164,15 +164,16 @@ Selecting a voice shows the edit panel:
 - **Style Caption**: up to 2000 characters. Used when a card's own Style Caption is empty.
 - **Icon**: **Choose icon…** accepts PNG / JPEG up to 2 MB, saves it as `voices/<id>/<uid>.png`, and shows it next to the voice in the list. **Remove icon** clears it.
 - **Save changes**: saves name/model/Style Caption (changing model or style updates `sound_revision` so cached results are marked stale).
-- **Replace audio**: normalizes a new 1–120 s audio file and writes a new reference WAV under `voices/<id>/` (old reference files are kept on disk).
+- **Replace audio**: normalizes a new 1–120 s audio or video file (video audio track extracted) and writes a new reference WAV under `voices/<id>/` (old reference files are kept on disk). File dialog accepts audio and video formats.
 
-### 5.3 Cloning from a local audio file
+### 5.3 Cloning from local audio or video
 
-In **`+ Register a new voice`**, fill in **Name** (1–80 characters, required), **Models** and optional **Style Caption (optional)**. Then expand **`Clone from local audio (1–120 s)`**, press **Choose…** next to `Audio file:` to pick a file, and press **Register with this audio**.
+In **`+ Register a new voice`**, fill in **Name** (1–80 characters, required), **Models** and optional **Style Caption (optional)**. Expand **`Clone from local audio or video (1–120 s)`** (the section shown collapsed in `03-voices.png`), press **Choose…** next to `Audio / video file:` to pick a file (or type/paste a file path directly), and press **Register with this audio**.
 
-- Formats: WAV / MP3 / FLAC / OGG / M4A / AAC (non-WAV requires FFmpeg).
-- WAV files are averaged to mono and stored as 24-bit PCM WAV; non-WAV files are converted by FFmpeg to 48 kHz mono WAV.
+- Formats: **audio** (WAV / MP3 / FLAC / OGG / M4A / AAC / Opus / WMA, etc.) and **video** (MP4 / MKV / MOV / AVI / WebM / M4V / WMV / FLV / TS / MPG / MPEG, etc. — any container FFmpeg can read). Non-WAV inputs require FFmpeg with audio decoding.
+- WAV inputs are averaged to mono and stored as 24-bit PCM WAV; non-WAV audio and video inputs are decoded by FFmpeg from their **first audio track** (`-map 0:a:0 -vn -sn -dn`) to 48 kHz mono 24-bit WAV.
 - Duration must be **1–120 seconds** (otherwise an error).
+- **Videos without an audio track** are rejected with an explicit error (`No audio track found in ...` / `音声トラックがありません`), and no voice entry, partial file, or empty voice folder is left. On direct reference synthesis (CLI `--ref-wav`, HTTP/MCP `reference_audio`) non-WAV / video files are likewise converted to WAV automatically before cloning.
 - Stored at `voices/<id>/<uid>.wav` and registered in `voices/index.json`.
 
 ### 5.4 Voice design from a caption
@@ -604,7 +605,7 @@ Start/stop from **Settings → Local HTTP API** in the GUI, or run:
 | `text` / `input` | required | Text to speak (1–4096 characters) |
 | `model` | `irodori-tts-v5:q5_k` | Model ID (case-insensitive; shared alias resolver with MCP). Aliases: `irodori-tts-v5-small` / `irodori-tts-v5` / `v5` / `default` / `irodori` / `q5_k` / `q5` → Q5_K; `v5-mf` / `mf` / `irodori-tts-v5-small-mf` → MF; `pdd-4` / `pdd4` / `irodori-tts-v5-small-pdd-4step` → PDD-4; `pdd-2` / `pdd2` / `irodori-tts-v5-small-pdd-2step` → PDD-2 |
 | `voice` / `voice_id` / `speaker` | none | Registered voice ID or name (exact match). Uses its reference audio; if `model` is omitted uses the voice's model; if Style Caption is omitted uses the voice's style. `none` / `default` and OpenAI standard names (`alloy`, etc.) mean no reference. Unknown names → 400 |
-| `reference_audio` / `ref_wav` | none | Reference WAV path (string or array of length 0/1), relative to project root or absolute. Missing file → 400 |
+| `reference_audio` / `ref_wav` | none | Reference audio or video file path (string or array of length 0/1), relative to project root or absolute. Non-WAV audio and video tracks are converted to WAV automatically at synthesis time. Missing file → 400 |
 | `voice_caption` | none | Voice design from a caption. Cannot combine with reference audio (400). Not supported by v5-MF (400) |
 | `style_caption` / `instructions` | none | Style Caption |
 | `continuation_wav` + `original_text` | none | Continuation. Both required; empty `original_text` → 400 |
@@ -714,7 +715,7 @@ irodori-rust play <wav>            Preview via WASAPI/MCI (waits up to 10 s, the
 | `--duration-scale <f>` | 1.0 | Duration scale |
 | `--style-caption <text>` | none | Style Caption |
 | `--voice-caption <text>` | none | Voice design from caption (cannot combine with reference audio; not for v5-MF) |
-| `--ref-wav <path>` | none | Reference WAV (voice cloning) |
+| `--ref-wav <path>` | none | Reference audio **or video** file (voice cloning; video audio track is extracted automatically via FFmpeg) |
 | `--voice-id <id>` | none | Registered voice ID; inherits model, reference audio, and style (unless `--style-caption` is given) |
 | `--continuation-wav <path>` | none | Preceding audio for continuation |
 | `--original-text <text>` | none | Preceding text for continuation (used with `--continuation-wav`) |
@@ -1155,13 +1156,13 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
 - **`register_voice`**
   - **Arguments**:
     - `name` (**required**, string, 1–80 chars after trimming)
-    - `audio_path` (**required**, string, path to source audio file)
+    - `audio_path` (**required**, string — path to a source audio **or video** file; for video the first audio track is extracted)
     - `model` (optional, string — model ID or alias; default `irodori-tts-v5:q5_k`)
     - `style_caption` (optional, string, up to 2,000 chars; default `""`)
   - **Returns**: `ok` (`true`), `voice` (the newly registered `voice` object; `audio` is `voices/<new-id>/<uid>.wav`).
   - **Notes and constraints**:
     - Nonexistent `audio_path` → `isError: true` (`Audio file not found: ...`).
-    - Audio is normalized to **mono 48 kHz 24-bit WAV** and copied into `voices/<id>/`. Duration must be **1–120 seconds**; out-of-range audio is deleted from the target and rejected. **Non-WAV formats (MP3/FLAC/OGG/M4A/AAC, etc.) require FFmpeg** on the system / `runtime/ffmpeg/bin` / `IRODORI_FFMPEG`.
+    - Input is normalized to **mono 48 kHz 24-bit WAV** and stored under `voices/<id>/`. **Duration must be 1–120 seconds** (out-of-range input is deleted from the target and rejected). **Audio formats** include WAV / MP3 / FLAC / OGG / M4A / AAC / Opus / WMA and **video formats** include MP4 / MKV / MOV / AVI / WebM / M4V / WMV / FLV / TS / MPG / MPEG (any FFmpeg-readable container): non-WAV input, including video audio tracks, is decoded with FFmpeg (`-map 0:a:0 -vn -sn -dn`). **FFmpeg is required** for non-WAV inputs (resolved via `IRODORI_FFMPEG`, `runtime/ffmpeg/bin`, or system `PATH`). If FFmpeg is missing, registration fails; if the video has **no audio track**, registration fails with an explicit `No audio track found in ...` error — either way no voice entry, partial file, or empty voice folder is left.
     - Updates `voices/index.json`. No model download or synthesis is performed by this tool.
 
 - **`update_voice`**
@@ -1176,7 +1177,7 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
     - Increments `revision` by 1. Updates `sound_revision` to the new `revision` **only if `model` or effective `style` actually changed** (same logic as the GUI's save button).
 
 - **`replace_voice_audio`**
-  - **Arguments**: `voice` (**required**, string), `audio_path` (**required**, string — new audio file).
+  - **Arguments**: `voice` (**required**, string), `audio_path` (**required**, string — new audio or video file; video audio track is extracted).
   - **Returns**: `ok` (`true`), `voice` (updated `voice` object), `duration_seconds` (float — normalized clip length in seconds).
   - **Notes and constraints**: Same 1–120 s and normalization rules as `register_voice`. Writes to a **new** filename (`voices/<id>/<different-uid>.wav`), so **the previous reference audio file remains in `voices/<id>/`**. Increments `revision` by 1 and sets `sound_revision` equal to the new `revision`.
 
@@ -1211,7 +1212,7 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
     - `text` (**required**, string — schema 1–100,000 chars; trimmed at runtime, empty after trim → `text must not be empty.`)
     - `model` (optional, string — priority: ① this `model` → ② the `model` of `voice` if `voice` is given → ③ default `irodori-tts-v5:q5_k`)
     - `voice` (optional, string — registered voice ID or exact name)
-    - `reference_audio` (optional, string — reference WAV/audio file path)
+    - `reference_audio` (optional, string — reference audio or video file path; non-WAV inputs and video audio tracks are converted to WAV automatically at synthesis time)
     - `voice_caption` (optional, string — voice design from text; default `""`)
     - `style_caption` (optional, string — Style Caption; priority: ① non-empty `style_caption` argument → ② `voice`'s `style` when `voice` is given → ③ `""`)
     - `continuation_wav` (optional, string — preceding audio file for continuation)
@@ -1243,7 +1244,7 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
     - `apply_dictionary: true` applies `config/reading_dictionary.json` to both `text` and `original_text` (returned `text` is the post-dictionary text). Default `false` never applies the dictionary (independent of any script's `dictionary_enabled`).
     - Omitting `generation` uses `Generation` defaults (`duration_scale: 1.0`, `steps`/`seed`/`seconds` unset, default CFG values) — **not** any script's settings. Only `device` and `codec_decoder` fall back to `settings.json`.
     - **Automatically downloads missing models** before synthesis (unlike the GUI's generate button, which refuses an undownloaded model). Call `list_models` first if you want to avoid surprise multi-GB downloads.
-    - FFmpeg is required when `pitch != 1.0`, `speed != 1.0`, reference audio is non-WAV, or MP3 output is selected (`pitch` requires rubberband; MP3 uses `libmp3lame`). Without FFmpeg (or without `libmp3lame` for MP3), returns `isError: true` without producing a partial MP3 file (internal WAVs under `outputs/internal/` remain).
+    - FFmpeg is required when `pitch != 1.0`, `speed != 1.0`, reference audio is non-WAV (including video tracks), or MP3 output is selected (`pitch` requires rubberband; MP3 uses `libmp3lame`). Without FFmpeg (or without `libmp3lame` for MP3), returns `isError: true` without producing a partial MP3 file (internal WAVs under `outputs/internal/` remain).
     - **Existing `out` files are overwritten without confirmation.** Omit `out` to get an auto-generated non-colliding filename.
 
 ##### 6.6 Script (project) management (5 tools)
@@ -1404,7 +1405,7 @@ Stored in `config/settings.json`. Return values are the **`Settings` object itse
    - Call `get_status` (`{}`): check `ok: true`, `workspace_root` is the intended folder, and `engine` does not contain an `error` key.
    - Call `list_models`: check `fetched` for the model you want. If `false`, pre-download with `download_model` (e.g. `{"model": "pdd-4"}`) — synthesis also auto-downloads, but pre-downloading separates download errors from synthesis errors.
 2. **Prepare a voice (three ways)**:
-   - **Clone from a local audio file**: call `register_voice` with `{"name": "Speaker A", "audio_path": "<audio file>", "model": "pdd-4", "style_caption": "calm delivery"}` (1–120 s). Note `voice.id`.
+   - **Clone from a local audio or video file**: call `register_voice` with `{"name": "Speaker A", "audio_path": "<audio or video file>", "model": "pdd-4", "style_caption": "calm delivery"}` (1–120 s; MP4/MKV/MOV/WebM etc. extract the first audio track). Note `voice.id`.
    - **Design a voice from words**: call `design_voice` with `{"voice_caption": "bright energetic female voice", "model": "pdd-4", "candidates": 1, "generation": {"steps": 4}}`, then pass `candidates[0].relative_path` as `audio_path` to `register_voice`.
    - **Use an already registered voice**: pick its `name` or `id` from `list_voices`.
 3. **Synthesize**:
@@ -1582,7 +1583,7 @@ When unset, the app searches up to five parent folders of the executable for `ru
 | Continuation fails | Ensure the previous card is generated and its audio file still exists. Use Generate all to regenerate from the start |
 | Speed change fails | FFmpeg is required. Put `ffmpeg.exe` on `PATH`, place it at `runtime/ffmpeg/bin/ffmpeg.exe`, or set `IRODORI_FFMPEG` |
 | Voice design cannot generate | Check that the model is downloaded, is not v5-MF, and that Voice Caption and Name are filled in |
-| Registering reference audio fails | Verify the clip is 1–120 s. Non-WAV needs FFmpeg. Avatars over 2 MB fail |
+| Registering reference audio/video fails | Verify the clip is 1–120 s. Non-WAV (including video audio tracks) needs FFmpeg; video with no audio track is rejected (`No audio track found`). Avatars over 2 MB fail |
 | Avatar not shown | Use PNG or JPEG (WebP unsupported) within 2 MB |
 | Bundle says "no audio for the current inputs" | Regenerate the listed lines (un-generated, edited, failed, or unsigned results) |
 | Loaded input data shows "Unregistered voice" | Register the voice again or choose another voice for the card |

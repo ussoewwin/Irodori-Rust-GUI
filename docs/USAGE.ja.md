@@ -145,12 +145,12 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 <img src="images/ja/03-voices.png" alt="声の登録・管理タブ（日本語 UI）" width="500">
 
-**画面の構成（図の上からの順番と一致しています）**
+**画面の構成（図では声 1 件・未選択の状態で、クローン登録の折りたたみ見出しが見えています）**
 
-1. **「登録済みの声」**: 登録されている声が上から 1 行ずつ並びます。図では 2 行目（テスト声・落ち着き男性）をクリックして選んでいるため水色になっています。
-2. **「選択中の声を編集」**: 一覧の声を 1 つ選ぶと現れる編集欄です。名前・モデル・話し方（Style Caption）・アイコンを編集して「変更を保存」するか、「別の音声で置き換え」でお手本の音声を差し替えます。まだ誰も選んでいない起動直後はこのセクションは表示されません。
-3. **「＋ 新しい声を登録する」**: 新しく声を作るための欄です。上に **「名前」「モデル」「話し方（Style Caption・任意）」** の入力欄があり、その下に **初期状態では閉じた（▸）折りたたみ**が 2 つ並びます。クリックすると開きます。
-   - **「手元の音声からクローン登録（1〜120秒）」** … 手持ちの音声ファイルから登録する場合（5.3）
+1. **「登録済みの声」**: 登録されている声が 1 行ずつ並びます（図では `かわいい女の子【v5 Q5_K】` の 1 件・左下に `話者: 1 件`）。クリックすると水色で選択されます。
+2. **「選択中の声を編集」**: 一覧で声を 1 つクリックすると一覧の下に現れる編集欄です（**図では声を選んでいないため表示されていません**）。名前・モデル・話し方（Style Caption）・アイコンを編集して「変更を保存」するか、「別の音声で置き換え」でお手本の音声・動画を差し替えます。
+3. **「＋ 新しい声を登録する」**: 上に **「名前」「モデル」「話し方（Style Caption・任意）」** の入力欄があり、その下に **閉じた（▸）折りたたみ**が 2 つ並びます（どちらも図に写っています）。
+   - **「手元の音声・動画からクローン登録（1〜120秒）」** … 手持ちの音声・動画ファイルから登録する場合（5.3）
    - **「言葉から声を作る（ボイスデザイン）」** … 声の説明を書いてモデルに作らせる場合（5.4）
 
 ### 5.1 登録済みの声の一覧
@@ -168,15 +168,16 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 - **話し方（Style Caption）**: 最大 2000 文字。セリフ側の Style Caption が空のときに使われます。
 - **アイコン画像**: 「アイコンを選ぶ…」で PNG / JPEG（2MB 以内）を選択すると `voices/<id>/<uid>.png` として保存され、一覧と編集画面に表示されます。「アイコンを削除」で解除します。
 - **変更を保存**: 名前・モデル・話し方を保存します（モデルまたは話し方が変わると参照音声のサンプル revision が更新されます）。
-- **別の音声で置き換え**: 新しい音声（1〜120 秒）を正規化して参照音声を差し替えます。
+- **別の音声で置き換え**: 新しい音声または動画（1〜120 秒・動画は音声トラックを抽出）を正規化して参照音声（48kHz モノラル 24-bit WAV）を差し替えます。「選ぶ…」ダイアログのフィルタも音声と動画の両方の拡張子に対応しています。
 
-### 5.3 手元の音声からクローン登録
+### 5.3 手元の音声・動画からクローン登録
 
-「＋ 新しい声を登録する」の上部で **名前**（1〜80 文字・必須）・**モデル**・**話し方（Style Caption・任意）** を入力し、「手元の音声からクローン登録（1〜120秒）」をクリックして開き、出てくる **「音声ファイル:」の右の「選ぶ…」** ボタンで音声ファイルを選んでから **「この音声で登録」** を押します。
+「＋ 新しい声を登録する」の上部で **名前**（1〜80 文字・必須）・**モデル**・**話し方（Style Caption・任意）** を入力し、「**手元の音声・動画からクローン登録（1〜120秒）**」（図にも写っている見出し）をクリックして開き、出てくる **「音声・動画ファイル:」の右の「選ぶ…」** ボタンでファイルを選ぶ（フィルタ名は「音声・動画」・パス欄に直接入力／ペーストも可能）から、**「この音声で登録」** を押します（動画を選んだ場合は説明文「動画ファイルを選ぶと音声トラックを自動抽出します…」のとおり自動抽出されます）。
 
-- 対応形式: WAV / MP3 / FLAC / OGG / M4A / AAC（WAV 以外は FFmpeg が必要）。
-- WAV はモノラルに平均化して 24bit PCM WAV として保存、非 WAV は FFmpeg で 48kHz モノラル WAV に変換して保存します。
+- 対応形式: **音声**（WAV / MP3 / FLAC / OGG / M4A / AAC / Opus / WMA 等）と **動画**（MP4 / MKV / MOV / AVI / WebM / M4V / WMV / FLV / TS / MPG / MPEG 等、FFmpeg が読めるコンテナ全般）。WAV 以外には FFmpeg が必要です。
+- WAV ファイルはモノラルに平均化して 24bit PCM WAV として保存し、非 WAV の音声・動画ファイルは FFmpeg で**先頭の音声トラックのみを抽出**（`-map 0:a:0 -vn -sn -dn`）して 48kHz・モノラル・24bit WAV に変換して保存します。
 - 長さは **1〜120 秒** に制限されます（範囲外はエラー）。
+- **音声トラックがない動画**を選ぶと明示エラー（`No audio track found in ...`）で拒否され、声の登録・中途ファイル・空の声フォルダは残りません。また直接参照音声として指定するクローン合成（CLI `--ref-wav`・HTTP/MCP の `reference_audio`）でも、非 WAV の音声・動画ファイルは合成前に自動で WAV へ変換されます。
 - 保存先: `voices/<id>/<uid>.wav`（`voices/index.json` に登録）。
 
 ### 5.4 言葉から声を作る（ボイスデザイン）
@@ -616,7 +617,7 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 | `text` / `input` | 必須 | 読み上げ文章（1〜4096 文字） |
 | `model` | `irodori-tts-v5:q5_k` | モデル ID（大小無視・MCP と共通の別名解決）。別名: `irodori-tts-v5-small` / `irodori-tts-v5` / `v5` / `default` / `irodori` / `q5_k` / `q5` → Q5_K、`v5-mf` / `mf` / `irodori-tts-v5-small-mf` → MF、`pdd-4` / `pdd4` / `irodori-tts-v5-small-pdd-4step` → PDD-4、`pdd-2` / `pdd2` / `irodori-tts-v5-small-pdd-2step` → PDD-2 |
 | `voice` / `voice_id` / `speaker` | なし | 登録話者の ID または名前（完全一致）。一致すると参照音声を使い、モデル未指定ならその話者のモデル、Style Caption 未指定ならその話者の話し方を使用。`none` / `default` と OpenAI の標準名（`alloy` 等）は参照なし扱い。未知の名前は 400 エラー |
-| `reference_audio` / `ref_wav` | なし | 参照 WAV のパス（文字列、または長さ 0/1 の配列）。プロジェクトルート相対または絶対。存在しないと 400 |
+| `reference_audio` / `ref_wav` | なし | 参照用の音声・動画ファイルのパス（文字列、または長さ 0/1 の配列）。プロジェクトルート相対または絶対。動画は音声トラックを自動抽出・非 WAV は合成時に自動で WAV 化します。存在しないと 400 |
 | `voice_caption` | なし | 言葉からの声作成。参照音声とは併用不可（400）。v5-MF では不可（400） |
 | `style_caption` / `instructions` | なし | 話し方（Style Caption） |
 | `continuation_wav` + `original_text` | なし | 続き生成。両方必要で、`original_text` が空だと 400 |
@@ -726,7 +727,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 | `--duration-scale <f>` | 1.0 | 長さスケール |
 | `--style-caption <text>` | なし | 話し方（Style Caption） |
 | `--voice-caption <text>` | なし | 言葉からの声作成（参照音声とは併用不可・v5-MF 不可） |
-| `--ref-wav <path>` | なし | 参照音声 WAV（ボイスクローン） |
+| `--ref-wav <path>` | なし | 参照用の音声**または動画**ファイル（ボイスクローン。動画の音声トラックは FFmpeg で自動抽出） |
 | `--voice-id <id>` | なし | 登録話者 ID。モデル・参照音声・話し方（`--style-caption` 未指定時）を流用 |
 | `--continuation-wav <path>` | なし | 続き生成の先行音声 |
 | `--original-text <text>` | なし | 続き生成の先行文章（`--continuation-wav` と併用） |
@@ -1169,13 +1170,13 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 - **`register_voice`**
   - **引数**:
     - `name`（**必須**・string・trim 後 1〜80 文字）
-    - `audio_path`（**必須**・string・参照元の音声ファイルパス）
+    - `audio_path`（**必須**・string・参照元の**音声または動画ファイル**のパス。動画の場合は先頭の音声トラックを抽出します）
     - `model`（任意・string・モデル ID または別名。既定 `irodori-tts-v5:q5_k`）
     - `style_caption`（任意・string・最大 2000 文字。既定 `""`）
   - **戻り値**: `ok` (`true`)、`voice`（新規登録された `voice` オブジェクト。`audio` は `voices/<新id>/<ランダム>.wav` の相対パス）。
   - **補足・制約**:
-    - 音声ファイルが存在しない場合は `isError: true`（`Audio file not found: ...`）。
-    - 入力音声を**モノラル 48 kHz・24bit WAV に正規化**して `voices/<id>/` にコピーします。**長さは 1〜120 秒の範囲である必要があります**（範囲外の場合はコピー先のファイルを削除してエラーを返します）。WAV 以外（MP3・FLAC・OGG・M4A・AAC 等、FFmpeg が読める形式）を読み込むには **FFmpeg が必要**です（FFmpeg がなければエラー）。
+    - 指定した音声・動画ファイルが存在しない場合は `isError: true`（`Audio file not found: ...`）。
+    - 入力を**モノラル 48 kHz・24bit WAV に正規化**して `voices/<id>/` に保存します。**長さは 1〜120 秒の範囲である必要があります**（範囲外は対象ファイルを削除してエラーを返します）。**対応形式**は音声（WAV・MP3・FLAC・OGG・M4A・AAC・Opus・WMA 等）と動画（MP4・MKV・MOV・AVI・WebM・M4V・WMV・FLV・TS・MPG・MPEG 等、FFmpeg が読めるコンテナ）で、WAV 以外（動画の音声トラックを含む）は FFmpeg の `-map 0:a:0 -vn -sn -dn` で先頭の音声トラックを抽出して変換します（**FFmpeg が必要**。FFmpeg が無い・動画に**音声トラックがない**場合は `No audio track found in ...` 等の明示エラーを返し、声の登録・中途ファイル・空フォルダを残しません）。
     - 登録後、`voices/index.json` に保存されます。MCP ツールの戻り値にはモデルのダウンロードや合成は含まれません（この操作は音声ファイルの加工と登録だけです）。
 
 - **`update_voice`**
@@ -1190,7 +1191,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
     - 成功すると `revision` が +1 されます。`model` または `style`（実効 Style Caption）が実際に変わった場合は `sound_revision` も同じ新しい `revision` の値になり、変わらなければ `sound_revision` は維持されます（GUI の「変更を保存」と同じロジックです）。
 
 - **`replace_voice_audio`**
-  - **引数**: `voice`（**必須**・string）、`audio_path`（**必須**・string・差し替える音声ファイルパス）。
+  - **引数**: `voice`（**必須**・string）、`audio_path`（**必須**・string・差し替える音声または動画ファイルのパス。動画は音声トラックを抽出）。
   - **戻り値**: `ok` (`true`)、`voice`（更新後の `voice` オブジェクト）、`duration_seconds` (float, 正規化後の音声の長さ秒数)。
   - **補足・制約**: 入力は 1〜120 秒・正規化は `register_voice` と同じです。**新しいファイル名（`voices/<id>/<別のuid>.wav`）で作成するため、元の古い参照音声ファイルは `voices/<id>/` に残ります**。`revision` と `sound_revision` が +1 されます（`sound_revision` は新しい `revision` と同じ値に更新されます）。
 
@@ -1225,7 +1226,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
     - `text`（**必須**・string・スキーマ上 1〜100,000 文字。実行時に前後をトリムして空になると `text must not be empty.` で `isError`）
     - `model`（任意・string・優先順位: ①この `model` 引数 → ②`voice` 引数で指定した声の `model` → ③既定 `irodori-tts-v5:q5_k`）
     - `voice`（任意・string・登録済みの声の ID または完全一致の名前）
-    - `reference_audio`（任意・string・参照音声ファイルのパス）
+    - `reference_audio`（任意・string・参照用の音声または動画ファイルのパス。非 WAV や動画の音声トラックは合成時に自動で WAV へ変換されます）
     - `voice_caption`（任意・string・言葉から声を作る場合の Voice Caption。既定 `""`）
     - `style_caption`（任意・string・Style Caption。優先順位: ①この引数（空でない文字列）→ ②`voice` 指定時はその声の `style` → ③`""`）
     - `continuation_wav`（任意・string・続き生成の元となる音声ファイルパス）
@@ -1419,7 +1420,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
    - `get_status`（`{}`）を呼び、サーバーが応答し、`workspace_root` が期待する場所であること・`engine` に `error` が出ていないことを確認します。
    - `list_models` を呼び、使いたいモデルの `fetched` を確認します。`false` なら `download_model` を `{"model": "pdd-4"}` などで呼んで先にダウンロードしておくのが確実です（合成時に自動ダウンロードもされますが、事前ダウンロードの方が進捗とエラーを切り分けやすくなります）。
 2. **声の準備（3 通り）**:
-   - **手持ちの音声で声を登録**: `register_voice` を `{"name": "話者A", "audio_path": "<音声ファイルのパス>", "model": "pdd-4", "style_caption": "落ち着いた口調"}` で呼びます（音声は 1〜120 秒）。戻り値の `voice.id`（32 文字）を控えます。
+   - **手持ちの音声・動画で声を登録**: `register_voice` を `{"name": "話者A", "audio_path": "<音声または動画ファイルのパス>", "model": "pdd-4", "style_caption": "落ち着いた口調"}` で呼びます（1〜120 秒。MP4・MKV・MOV・WebM 等は先頭の音声トラックを抽出します）。戻り値の `voice.id`（32 文字）を控えます。
    - **言葉で声をデザイン**: `design_voice` を `{"voice_caption": "明るく元気な女性の声", "model": "pdd-4", "candidates": 1, "generation": {"steps": 4}}` で呼び、戻り値の `candidates[0].relative_path` を `audio_path` に渡して `register_voice` を呼びます。
    - **既に登録済みの声を使う**: `list_voices` から使いたい `name` または `id` を選びます。
 3. **音声の合成**:
@@ -1604,7 +1605,7 @@ Irodori-Rust-GUI/
 | 続き生成でエラー | 前のセリフが生成済みか、その音声ファイルが残っているか確認。「すべて生成」で先頭から再生成する |
 | 話速を変えたいがエラー | FFmpeg が必要です。`PATH` に `ffmpeg.exe` を置くか `runtime/ffmpeg/bin/ffmpeg.exe`、または `IRODORI_FFMPEG` を設定 |
 | ボイスデザインで候補生成できない | モデルがダウンロード済みか、v5-MF 以外か、Voice Caption と名前が入力されているか確認 |
-| 参照音声の登録でエラー | 1〜120 秒の音声か確認。非 WAV は FFmpeg が必要。2MB を超えるアバターはエラー |
+| 参照音声の登録・クローンでエラー | 1〜120 秒の範囲か確認。WAV 以外（動画含む）の変換には FFmpeg が必要。動画に音声トラックがない場合は `No audio track found` で拒否されます。2MB を超えるアバターはエラー |
 | アバターが表示されない | PNG / JPEG か確認（WebP は非対応）。2MB 以内か確認 |
 | まとめ音声で「対応する音声がありません」 | 表示された番号のセリフを再生成（入力変更・未生成・失敗・シグネチャなしのため） |
 | 入力データ読み込みで「未登録の話者」 | その話者を登録し直すか、話者欄で別の話者を選択 |

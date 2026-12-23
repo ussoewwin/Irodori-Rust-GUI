@@ -1085,8 +1085,10 @@ impl App {
                         }
                     }
                     if ui.button(t("別の音声で置き換え")).clicked() {
+                        let mut exts: Vec<&str> = audio::REFERENCE_AUDIO_EXTS.to_vec();
+                        exts.extend_from_slice(audio::REFERENCE_VIDEO_EXTS);
                         if let Some(path) = rfd::FileDialog::new()
-                            .add_filter(t("音声"), &["wav", "mp3", "flac", "ogg", "m4a", "aac"])
+                            .add_filter(t("音声・動画"), &exts)
                             .pick_file()
                         {
                             match self.replace_voice_audio(&path) {
@@ -1112,19 +1114,22 @@ impl App {
                 ui.end_row();
             });
             ui.add_space(4.0);
-            ui.collapsing(t("手元の音声からクローン登録（1〜120秒）"), |ui| {
+            ui.collapsing(t("手元の音声・動画からクローン登録（1〜120秒）"), |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(t("音声ファイル:"));
+                    ui.label(t("音声・動画ファイル:"));
                     ui.add(egui::TextEdit::singleline(&mut self.new_voice_audio).desired_width(340.0));
                     if ui.button(t("選ぶ…")).clicked() {
+                        let mut exts: Vec<&str> = audio::REFERENCE_AUDIO_EXTS.to_vec();
+                        exts.extend_from_slice(audio::REFERENCE_VIDEO_EXTS);
                         if let Some(path) = rfd::FileDialog::new()
-                            .add_filter(t("音声"), &["wav", "mp3", "flac", "ogg", "m4a", "aac"])
+                            .add_filter(t("音声・動画"), &exts)
                             .pick_file()
                         {
                             self.new_voice_audio = path.to_string_lossy().into_owned();
                         }
                     }
                 });
+                ui.small(t("動画ファイルを選ぶと音声トラックを自動抽出します（WAV・MP3 等の音声ファイルもそのまま指定可）。"));
                 if ui
                     .add_enabled(self.busy.is_none(), egui::Button::new(t("この音声で登録")))
                     .clicked()
@@ -1255,7 +1260,7 @@ impl App {
     fn register_new_voice_from_path(&mut self) -> Result<(), String> {
         let path = PathBuf::from(self.new_voice_audio.trim());
         if self.new_voice_audio.trim().is_empty() {
-            return Err(t("音声ファイルを選んでください。").to_string());
+            return Err(t("音声または動画ファイルを選んでください。").to_string());
         }
         self.register_new_voice_from_path_str(&path)
     }

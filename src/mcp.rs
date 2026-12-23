@@ -252,7 +252,7 @@ fn initialize_result(params: &Value) -> Value {
             "title": "Irodori-Rust-GUI",
             "version": env!("CARGO_PKG_VERSION")
         },
-        "instructions": "Irodori-Rust-GUI MCP server for local Irodori-TTS v5 speech synthesis. Inspect the workspace with get_status, list_devices, list_models, list_voices, list_scripts, list_dictionary and get_settings. Manage models with download_model and delete_model; voices with register_voice (clone from a local audio file), update_voice, replace_voice_audio, delete_voice and design_voice (generate voice-design candidates from a caption); scripts with create_script, update_script, get_script, list_scripts, delete_script and synthesize_script; the reading dictionary with list_dictionary, set_dictionary_entry and delete_dictionary_entry. Use synthesize for one line of speech (WAV output, optional effects, speed, trailing silence and continuation) and export_bundle for a combined WAV or ZIP of a rendered script. Paths may be relative to the workspace root or absolute."
+        "instructions": "Irodori-Rust-GUI MCP server for local Irodori-TTS v5 speech synthesis. Inspect the workspace with get_status, list_devices, list_models, list_voices, list_scripts, list_dictionary and get_settings. Manage models with download_model and delete_model; voices with register_voice (clone from a local audio or video file), update_voice, replace_voice_audio, delete_voice and design_voice (generate voice-design candidates from a caption); scripts with create_script, update_script, get_script, list_scripts, delete_script and synthesize_script; the reading dictionary with list_dictionary, set_dictionary_entry and delete_dictionary_entry. Use synthesize for one line of speech (WAV output, optional effects, speed, trailing silence and continuation) and export_bundle for a combined WAV or ZIP of a rendered script. Paths may be relative to the workspace root or absolute."
     })
 }
 
@@ -415,11 +415,11 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "register_voice",
-            "Register a new voice by cloning a local audio file (WAV or any FFmpeg-readable format, 1-120 seconds). Normalizes the audio into voices/<id>/ and updates voices/index.json. Use the audio_path of a design_voice candidate to register a designed voice.",
+            "Register a new voice by cloning a local audio or video file (video audio track is extracted; WAV or any FFmpeg-readable format, 1-120 seconds). Normalizes the audio into voices/<id>/ as WAV and updates voices/index.json. Use the audio_path of a design_voice candidate to register a designed voice.",
             schema(
                 json!({
                     "name": {"type": "string", "description": "Voice name (1-80 characters)."},
-                    "audio_path": {"type": "string", "description": "Reference audio file path (relative to the workspace root or absolute)."},
+                    "audio_path": {"type": "string", "description": "Reference audio or video file path (video audio track is extracted; relative to the workspace root or absolute)."},
                     "model": {"type": "string", "description": "Model id or alias (default irodori-tts-v5:q5_k)."},
                     "style_caption": {"type": "string", "description": "Optional Style Caption (up to 2000 characters)."}
                 }),
@@ -445,11 +445,11 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "replace_voice_audio",
-            "Replace a registered voice's reference audio with another local audio file (1-120 seconds), normalized into voices/<id>/. Bumps the revision and sample revision.",
+            "Replace a registered voice's reference audio with another local audio or video file (video audio track is extracted, 1-120 seconds), normalized into voices/<id>/. Bumps the revision and sample revision.",
             schema(
                 json!({
                     "voice": {"type": "string", "description": "Voice id or exact voice name."},
-                    "audio_path": {"type": "string", "description": "Replacement audio file path (relative to the workspace root or absolute)."}
+                    "audio_path": {"type": "string", "description": "Replacement audio or video file path (video audio track is extracted; relative to the workspace root or absolute)."}
                 }),
                 &["voice", "audio_path"],
             ),
@@ -490,7 +490,7 @@ fn tool_definitions() -> Vec<Value> {
                     "text": {"type": "string", "minLength": 1, "maxLength": 100000, "description": "Text to speak (tags such as [calm] are allowed)."},
                     "model": {"type": "string", "description": "Model id or alias. Default: the voice's model when voice is given, otherwise irodori-tts-v5:q5_k."},
                     "voice": {"type": "string", "description": "Registered voice id or exact name. Uses its reference audio, model (unless model is given) and Style Caption (unless style_caption is given)."},
-                    "reference_audio": {"type": "string", "description": "Reference audio file path (relative to workspace root or absolute). Cannot be combined with voice_caption."},
+                    "reference_audio": {"type": "string", "description": "Reference audio or video file path (non-WAV is converted to WAV automatically; relative to workspace root or absolute). Cannot be combined with voice_caption."},
                     "voice_caption": {"type": "string", "description": "Voice design from a caption (no reference audio; unsupported by v5-MF)."},
                     "style_caption": {"type": "string", "description": "Style Caption / instructions."},
                     "continuation_wav": {"type": "string", "description": "Previous audio WAV for continuation synthesis (requires original_text)."},

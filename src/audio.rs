@@ -156,6 +156,16 @@ pub fn wav_duration_seconds(path: &Path) -> Result<f64, String> {
 }
 
 /// Decode any FFmpeg-readable audio file to mono 48 kHz WAV (used for uploads / references).
+/// Extensions offered in clone / reference file dialogs (audio + video containers).
+pub const REFERENCE_AUDIO_EXTS: &[&str] = &[
+    "wav", "mp3", "flac", "ogg", "m4a", "aac", "opus", "wma",
+];
+pub const REFERENCE_VIDEO_EXTS: &[&str] = &[
+    "mp4", "mkv", "mov", "avi", "webm", "m4v", "wmv", "flv", "ts", "mpg", "mpeg",
+];
+
+/// Decode a WAV file as mono f32, or extract the first audio track from an audio/video
+/// file via FFmpeg into mono 48 kHz 24-bit WAV.
 pub fn normalize_to_wav(root: &Path, source: &Path, dest: &Path) -> Result<(), String> {
     if !source.is_file() {
         return Err(trf!("音声ファイルが見つかりません: {}", source.display()));
@@ -178,18 +188,41 @@ pub fn normalize_to_wav(root: &Path, source: &Path, dest: &Path) -> Result<(), S
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
+    let tmp_wav = dest.with_file_name(format!(".norm_{}.partial.wav", crate::store::uid()));
     let mut cmd = Command::new(ffmpeg);
     cmd.args(["-v", "error", "-nostdin", "-y", "-i"])
         .arg(source)
-        .args(["-t", "121", "-vn", "-ac", "1", "-ar", "48000", "-c:a", "pcm_s24le"])
-        .arg(dest);
+        .args(["-map", "0:a:0", "-t", "121", "-vn", "-sn", "-dn", "-ac", "1", "-ar", "48000", "-c:a", "pcm_s24le"])
+        .arg(&tmp_wav);
     hidden(&mut cmd);
-    let output = cmd.output().map_err(|e| trf!("ffmpeg を起動できません: {}", e))?;
+    let output = cmd.output().map_err(|e| {
+        let _ = fs::remove_file(&tmp_wav);
+        trf!("ffmpeg を起動できません: {}", e)
+    })?;
     if !output.status.success() {
+        let _ = fs::remove_file(&tmp_wav);
         let err = String::from_utf8_lossy(&output.stderr);
-        return Err(trf!("音声を変換できません: {}", err.trim()));
+        let low = err.to_ascii_lowercase();
+        if low.contains("matches no streams") || low.contains("does not contain any stream") {
+            return Err(trf!("{}に音声トラックがありません（動画の場合は音声が含まれるものを選んでください）。 {}", source.display(), err.trim()));
+        }
+        return Err(trf!("音声を変換できません: {}", format!("{} ({})", err.trim(), source.display())));
     }
-    Ok(())
+    match read_wav_mono(&tmp_wav) {
+        Ok((samples, sr)) if !samples.is_empty() => {
+            let r = write_wav_pcm24(dest, &samples, sr);
+            let _ = fs::remove_file(&tmp_wav);
+            r
+        }
+        Ok(_) => {
+            let _ = fs::remove_file(&tmp_wav);
+            Err(trf!("{}から音声を抽出できませんでした（音声データが空です）。", source.display()))
+        }
+        Err(e) => {
+            let _ = fs::remove_file(&tmp_wav);
+            Err(trf!("音声を変換できません: {}", e))
+        }
+    }
 }
 
 /// Pitch-preserving tempo change through FFmpeg `atempo`.
@@ -784,6 +817,31 @@ mod effect_tests {
         assert_eq!(s[0], 1.0);
         assert_eq!(s[1], -0.5);
         assert_eq!(s[2], 1.0);
+    }
+
+    #[test]
+    fn reference_extensions_include_video_and_audio() {
+        for ext in ["wav", "mp3", "flac", "ogg", "m4a", "aac"] {
+            assert!(REFERENCE_AUDIO_EXTS.contains(&ext), "missing audio ext {ext}");
+        }
+        for ext in ["mp4", "mkv", "mov", "avi", "webm"] {
+            assert!(REFERENCE_VIDEO_EXTS.contains(&ext), "missing video ext {ext}");
+        }
+        assert!(REFERENCE_VIDEO_EXTS.iter().all(|e| !REFERENCE_AUDIO_EXTS.contains(e)));
+
+        // WAV input copies directly without FFmpeg; nonexistent input fails cleanly.
+        let dir = std::env::temp_dir().join(format!("irodori_ref_norm_{}", crate::store::uid()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("in.wav");
+        let dst = dir.join("out.wav");
+        write_wav_pcm24(&src, &[0.25f32, -0.25f32, 0.5f32], 48_000).unwrap();
+        normalize_to_wav(&dir, &src, &dst).unwrap();
+        let (back, sr) = read_wav_mono(&dst).unwrap();
+        assert_eq!(sr, 48_000);
+        assert_eq!(back.len(), 3);
+        assert!(normalize_to_wav(&dir, &dir.join("missing.mp4"), &dir.join("m.wav")).is_err());
+        assert!(!dir.join("m.wav").exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
