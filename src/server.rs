@@ -78,6 +78,7 @@ struct ParsedRequest {
     voice_caption: String,
     style_caption: String,
     reference_audio: Option<PathBuf>,
+    extract_ref_voice: bool,
     continuation_wav: Option<PathBuf>,
     original_text: Option<String>,
     generation: Generation,
@@ -250,6 +251,7 @@ fn parse_request(root: &Path, body: &Value) -> Result<ParsedRequest, String> {
     if reference_audio.is_none() {
         reference_audio = path_field(root, field(body, extra, "ref_wav"), "ref_wav")?;
     }
+    let explicit_reference_audio = reference_audio.clone();
 
     let voice_key = as_string(field(body, extra, "voice_id"), "voice_id")?
         .or(as_string(field(body, extra, "voice"), "voice")?)
@@ -381,6 +383,18 @@ fn parse_request(root: &Path, body: &Value) -> Result<ParsedRequest, String> {
         device,
         voice_caption: voice_caption.trim().to_string(),
         style_caption: style_caption.trim().to_string(),
+        extract_ref_voice: {
+            let has_voice_override = reference_audio.is_some() && explicit_reference_audio.is_none()
+                || field(body, extra, "voice_id").is_some() || field(body, extra, "voice").is_some();
+            if reference_audio.is_some() && !has_voice_override || (reference_audio.is_some() && field(body, extra, "extract_voice").is_some()) {
+                match field(body, extra, "extract_voice") {
+                    Some(v) => as_flag(Some(v), "extract_voice")?,
+                    None => explicit_reference_audio.as_deref().map(crate::vocal_extract::default_extract_for_source).unwrap_or(false),
+                }
+            } else {
+                false
+            }
+        },
         reference_audio,
         continuation_wav,
         original_text,
@@ -475,6 +489,7 @@ fn make_job(parsed: &ParsedRequest, text: &str) -> SynthJob {
         voice_caption: parsed.voice_caption.clone(),
         style_caption: parsed.style_caption.clone(),
         reference_wav: parsed.reference_audio.clone(),
+        extract_ref_voice: parsed.extract_ref_voice,
         continuation_wav: parsed.continuation_wav.clone(),
         original_text: parsed.original_text.clone(),
         generation: parsed.generation.clone(),

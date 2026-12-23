@@ -84,6 +84,8 @@ pub struct App {
     new_voice_model: String,
     new_voice_style: String,
     new_voice_audio: String,
+    voice_extract_clean: bool,
+    voice_replace_extract_clean: bool,
     design_caption: String,
     design_style: String,
     design_candidates: i64,
@@ -159,6 +161,8 @@ impl App {
             new_voice_model: default_model.clone(),
             new_voice_style: String::new(),
             new_voice_audio: String::new(),
+            voice_extract_clean: true,
+            voice_replace_extract_clean: true,
             design_caption: String::new(),
             design_style: String::new(),
             design_candidates: 1,
@@ -245,6 +249,17 @@ impl App {
                 }
                 JobMsg::DesignDone { paths } => {
                     self.design_paths = paths;
+                }
+                JobMsg::VoicesChanged { select_voice_id, clear_clone_input } => {
+                    self.voices = store::load_voices(&self.root);
+                    if let Some(id) = select_voice_id {
+                        self.selected_voice_id = id;
+                    }
+                    if clear_clone_input {
+                        self.new_voice_audio.clear();
+                        self.new_voice_name.clear();
+                        self.new_voice_style.clear();
+                    }
                 }
                 JobMsg::ModelProgress {
                     model_id: _,
@@ -1091,13 +1106,18 @@ impl App {
                             .add_filter(t("音声・動画"), &exts)
                             .pick_file()
                         {
-                            match self.replace_voice_audio(&path) {
-                                Ok(()) => self.set_status(t("参照音声を置き換えました。")),
-                                Err(e) => self.set_error(e),
+                            if self.voice_replace_extract_clean {
+                                self.start_voice_replace_job(&path);
+                            } else {
+                                match self.replace_voice_audio(&path) {
+                                    Ok(()) => self.set_status(t("参照音声を置き換えました。")),
+                                    Err(e) => self.set_error(e),
+                                }
                             }
                         }
                     }
                 });
+                ui.checkbox(&mut self.voice_replace_extract_clean, t("人声のみ抽出で置き換え"));
                 ui.separator();
             }
 
@@ -1129,17 +1149,26 @@ impl App {
                         }
                     }
                 });
-                ui.small(t("動画ファイルを選ぶと音声トラックを自動抽出します（WAV・MP3 等の音声ファイルもそのまま指定可）。"));
+                ui.checkbox(&mut self.voice_extract_clean, t("人声のみ抽出（BGM・音楽を除去）"));
+                if self.voice_extract_clean {
+                    ui.small(t("人声のみ抽出（BGM・音楽を除去）して登録します。初回は人声分離モデル（約316MB）とランタイムを自動取得し、処理に数十秒かかります。"));
+                } else {
+                    ui.small(t("動画ファイルを選ぶと音声トラックを自動抽出します（WAV・MP3 等の音声ファイルもそのまま指定可）。"));
+                }
                 if ui
                     .add_enabled(self.busy.is_none(), egui::Button::new(t("この音声で登録")))
                     .clicked()
                 {
-                    match self.register_new_voice_from_path() {
-                        Ok(()) => {
-                            self.new_voice_audio.clear();
-                            self.set_status(t("話者を登録しました。"));
+                    if self.voice_extract_clean {
+                        self.start_clone_register_job();
+                    } else {
+                        match self.register_new_voice_from_path() {
+                            Ok(()) => {
+                                self.new_voice_audio.clear();
+                                self.set_status(t("話者を登録しました。"));
+                            }
+                            Err(e) => self.set_error(e),
                         }
-                        Err(e) => self.set_error(e),
                     }
                 }
             });
@@ -1255,6 +1284,59 @@ impl App {
             v.sound_revision = v.revision;
         }
         store::save_voices(&self.root, &self.voices)
+    }
+
+    fn start_clone_register_job(&mut self) {
+        if self.busy.is_some() {
+            return;
+        }
+        let raw = self.new_voice_audio.trim().to_string();
+        if raw.is_empty() {
+            self.set_error(t("音声または動画ファイルを選んでください。"));
+            return;
+        }
+        let name = self.new_voice_name.trim().to_string();
+        if name.is_empty() {
+            self.set_error(t("先に登録する話者名を入力してください。"));
+            return;
+        }
+        self.error_message.clear();
+        self.busy = Some(t("人声抽出中…").to_string());
+        self.progress = 0.0;
+        self.progress_label = t("人声分離の準備中…").to_string();
+        self.cancel.store(false, Ordering::Relaxed);
+        spawn_voice_register_job(
+            self.root.clone(),
+            name,
+            self.new_voice_model.clone(),
+            self.new_voice_style.trim().to_string(),
+            PathBuf::from(raw),
+            self.tx.clone(),
+            self.cancel.clone(),
+        );
+    }
+
+    fn start_voice_replace_job(&mut self, path: &Path) {
+        if self.busy.is_some() {
+            return;
+        }
+        let id = self.selected_voice_id.clone();
+        if !self.voices.iter().any(|v| v.id == id) {
+            self.set_error(t("編集対象の話者が見つかりません。"));
+            return;
+        }
+        self.error_message.clear();
+        self.busy = Some(t("人声抽出中…").to_string());
+        self.progress = 0.0;
+        self.progress_label = t("人声分離の準備中…").to_string();
+        self.cancel.store(false, Ordering::Relaxed);
+        spawn_voice_replace_job(
+            self.root.clone(),
+            id,
+            path.to_path_buf(),
+            self.tx.clone(),
+            self.cancel.clone(),
+        );
     }
 
     fn register_new_voice_from_path(&mut self) -> Result<(), String> {
@@ -2569,4 +2651,98 @@ pub fn run_gui(root: PathBuf) -> Result<(), String> {
         }),
     )
     .map_err(|e| trf!("GUI を起動できません: {}", e))
+}
+fn spawn_voice_register_job(
+    root: PathBuf,
+    name: String,
+    model_id: String,
+    style: String,
+    source: PathBuf,
+    tx: Sender<JobMsg>,
+    cancel: Arc<AtomicBool>,
+) {
+    std::thread::spawn(move || {
+        let mut progress_cb = |label: &str, f: f32| {
+            let _ = tx.send(JobMsg::Progress {
+                label: label.to_string(),
+                fraction: Some(f.clamp(0.0, 1.0)),
+            });
+        };
+        let mut voices = store::load_voices(&root);
+        let res = engine::register_voice_from_audio_with(
+            &root,
+            &mut voices,
+            &name,
+            &model_id,
+            &style,
+            &source,
+            true,
+            Some(&mut progress_cb),
+            Some(&cancel),
+        );
+        match res {
+            Ok(voice) => {
+                let vid = voice.id.clone();
+                let _ = tx.send(JobMsg::VoicesChanged {
+                    select_voice_id: Some(vid),
+                    clear_clone_input: true,
+                });
+                let _ = tx.send(JobMsg::JobDone {
+                    message: t("話者を登録しました。").to_string(),
+                    error: None,
+                });
+            }
+            Err(e) => {
+                let _ = tx.send(JobMsg::JobDone {
+                    message: String::new(),
+                    error: Some(e),
+                });
+            }
+        }
+    });
+}
+
+fn spawn_voice_replace_job(
+    root: PathBuf,
+    voice_id: String,
+    source: PathBuf,
+    tx: Sender<JobMsg>,
+    cancel: Arc<AtomicBool>,
+) {
+    std::thread::spawn(move || {
+        let mut progress_cb = |label: &str, f: f32| {
+            let _ = tx.send(JobMsg::Progress {
+                label: label.to_string(),
+                fraction: Some(f.clamp(0.0, 1.0)),
+            });
+        };
+        let range_err = t("参照音声は 1～120 秒にしてください。");
+        let res = engine::replace_voice_audio_with(
+            &root,
+            &voice_id,
+            &source,
+            true,
+            Some(&mut progress_cb),
+            Some(&cancel),
+            range_err,
+        );
+        match res {
+            Ok(_) => {
+                let _ = tx.send(JobMsg::VoicesChanged {
+                    select_voice_id: None,
+                    clear_clone_input: false,
+                });
+                let _ = tx.send(JobMsg::JobDone {
+                    message: t("参照音声を置き換えました。").to_string(),
+                    error: None,
+                });
+            }
+            Err(e) => {
+                let _ = tx.send(JobMsg::JobDone {
+                    message: String::new(),
+                    error: Some(e),
+                });
+            }
+        }
+    });
 }

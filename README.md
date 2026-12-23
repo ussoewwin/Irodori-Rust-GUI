@@ -24,7 +24,7 @@ A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engi
 - Features
   - **UI**: 6 languages (Japanese / English / Simplified Chinese / Traditional Chinese / French / Spanish) switchable in Settings with immediate effect and saved to `config/settings.json`; UI scale 100 / 110 / 125 / 150% (applied immediately); bundled Zen Maru Gothic font plus Windows CJK fonts for Chinese
   - **Audio creation**: multi-line script cards, speaker selection, style captions, continuation from the previous line, speed (FFmpeg atempo), trailing silence, generation settings (CFG, steps, seed, seconds, duration_scale, etc.), automatic long-text splitting, auto-save, auto-export (scrollable from the voice-effects panel downward)
-  - **Voice registration & management**: clone from local audio **or video** (1–120 s; video audio track extracted automatically), voice design from captions (generate candidates → pick one to register), edit name/model/style/**avatar image**, replace reference audio, delete
+  - **Voice registration & management**: clone from local audio **or video** (1–120 s), with an optional (default-on in GUI) **dedicated vocal-extraction circuit** that removes music/BGM in a separate process before handing clean vocals to the TTS engine, voice design from captions (generate candidates → pick one to register), edit name/model/style/**avatar image**, replace reference audio, delete
   - **Models**: list/status/download/delete for the 9 models (including full-size F16; Range resume, progress, SHA-256 verification)
   - **Reading dictionary**: add/update/delete entries in `config/reading_dictionary.json` (tag markup `[...]` / `<soft>` is preserved; spoken text inside a scoped tag `<soft>…</soft>` is still replaced)
   - **Undo / Redo**: up to 100 input snapshots (cards, generation settings, dictionary ON/OFF); each card's rendered result/status is restored by card ID. Toolbar buttons and `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`)
@@ -178,6 +178,7 @@ Start/stop from **Settings → Local HTTP API** in the GUI (optional auto-start 
 | `model` | `irodori-tts-v5:q5_k` | One of the 9 model IDs including F16 such as `irodori-tts-v5:f16` (case-insensitive; aliases: `f16` / `fp16` → standard F16, `pdd-4`, `pdd_4`, `v5-mf`, `Q5_K`, `q8`, ...) |
 | `voice` / `voice_id` | none | Registered voice name or ID (uses its reference audio and style) |
 | `reference_audio` / `ref_wav` | none | Path to a reference audio or video file (video audio track is extracted; relative to project root or absolute, max 1) |
+| `extract_voice` | none (auto by file type) | `true` runs vocal separation to remove music/BGM from `reference_audio` before cloning (default `true` for video files, `false` for audio files) |
 | `voice_caption` | none | Voice design from a caption (cannot be combined with reference audio; not supported by v5-MF) |
 | `style_caption` / `instructions` | none | Style caption |
 | `continuation_wav` + `original_text` | none | Continuation synthesis |
@@ -634,7 +635,8 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
 - **`register_voice`**
   - **Arguments**:
     - `name` (**required**, string, 1–80 chars after trimming)
-    - `audio_path` (**required**, string — path to a source audio **or video** file; for video the first audio track is extracted)
+    - `audio_path` (**required**, string — path to a source audio **or video** file)
+    - `extract_voice` (optional, boolean — run the dedicated vocal-separation circuit to remove music/BGM before saving the reference WAV. Default when omitted: `true` for video files, `false` for audio files)
     - `model` (optional, string — model ID or alias; default `irodori-tts-v5:q5_k`)
     - `style_caption` (optional, string, up to 2,000 chars; default `""`)
   - **Returns**: `ok` (`true`), `voice` (the newly registered `voice` object; `audio` is `voices/<new-id>/<uid>.wav`).
@@ -655,7 +657,8 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
     - Increments `revision` by 1. Updates `sound_revision` to the new `revision` **only if `model` or effective `style` actually changed** (same logic as the GUI's save button).
 
 - **`replace_voice_audio`**
-  - **Arguments**: `voice` (**required**, string), `audio_path` (**required**, string — new audio or video file; video audio track is extracted).
+  - **Arguments**: `voice` (**required**, string), `audio_path` (**required**, string — new audio or video file).
+  - **Optional**: `extract_voice` (boolean — extract vocals only via vocal separation, removing BGM/music. Default when omitted: `true` for video files, `false` for audio files).
   - **Returns**: `ok` (`true`), `voice` (updated `voice` object), `duration_seconds` (float — normalized clip length in seconds).
   - **Notes and constraints**: Same 1–120 s and normalization rules as `register_voice`. Writes to a **new** filename (`voices/<id>/<different-uid>.wav`), so **the previous reference audio file remains in `voices/<id>/`**. Increments `revision` by 1 and sets `sound_revision` equal to the new `revision`.
 
@@ -691,6 +694,7 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
     - `model` (optional, string — priority: ① this `model` → ② the `model` of `voice` if `voice` is given → ③ default `irodori-tts-v5:q5_k`)
     - `voice` (optional, string — registered voice ID or exact name)
     - `reference_audio` (optional, string — reference audio or video file path; non-WAV inputs and video audio tracks are converted to WAV automatically at synthesis time)
+    - `extract_voice` (optional, boolean — applies when `reference_audio` is given directly (and `voice` is not): run vocal separation to remove music/BGM before cloning. Default when omitted: `true` if `reference_audio` is a video file, otherwise `false`)
     - `voice_caption` (optional, string — voice design from text; default `""`)
     - `style_caption` (optional, string — Style Caption; priority: ① non-empty `style_caption` argument → ② `voice`'s `style` when `voice` is given → ③ `""`)
     - `continuation_wav` (optional, string — preceding audio file for continuation)
@@ -1036,7 +1040,7 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 
 ## Verified (Windows 11 / RTX 5060 Ti 16GB / driver 621.47)
 
-- `cargo test` / `cargo test --release`: **31 passed / 0 failed** — reference clone extension coverage (audio + video formats), MP3 options validation and CBR/ABR bitrate rules, MP3 FFmpeg argument construction by mode/channels, MP3 tool-schema and settings validation, HTTP `parse_request` MP3 accept/reject rules, plus dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation, voice effects DSP (volume, intonation envelope, pause adjustment), six-language tables (placeholder parity) and language switching, MCP protocol/tool-schema validation, workspace tools and voice lifecycle, model alias case handling, `.wav` extension auto-append and `gap_seconds` silence insertion in bundles, shared model alias mapping, `bundle_gap_seconds` settings validation, and F16 full-size model availability / non-remapping to Q8_0 (incl. HTTP API `parse_request` F16 aliases)
+- `cargo test` / `cargo test --release`: **34 passed / 0 failed** — vocal-extraction plan/window/pinned asset hash tests, reference clone extension coverage (audio + video formats), MP3 options validation and CBR/ABR bitrate rules, MP3 FFmpeg argument construction by mode/channels, MP3 tool-schema and settings validation, HTTP `parse_request` MP3 accept/reject rules, plus dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation, voice effects DSP (volume, intonation envelope, pause adjustment), six-language tables (placeholder parity) and language switching, MCP protocol/tool-schema validation, workspace tools and voice lifecycle, model alias case handling, `.wav` extension auto-append and `gap_seconds` silence insertion in bundles, shared model alias mapping, `bundle_gap_seconds` settings validation, and F16 full-size model availability / non-remapping to Q8_0 (incl. HTTP API `parse_request` F16 aliases)
 - Real synthesis (Vulkan1 / RTX 5060 Ti): standard v5 Q5_K (40 steps), reference-audio clone, continuation, PDD-4 Q8_0 (4 steps, Voice caption + Style caption)
 - **F16 full-size models verified (all 4 families, Vulkan1 / RTX 5060 Ti)**:
   - All 4 F16 GGUFs downloaded via the app's `pull` with SHA-256 verification and stored under `models/` (`irodori-tts-v5:f16` 2,747,820,800 B, `v5-mf:f16` 2,727,357,792 B, `pdd4:f16` 2,849,323,584 B, `pdd2:f16` 2,849,159,488 B).
@@ -1058,6 +1062,12 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
   - Audio-less `silent.mp4` registration failed with `isError: true` (`No audio track found in ... Choose an audio file or a video with an audio track.`), leaving `voices/index.json` unchanged and no partial or empty leftover folder.
   - `replace_voice_audio` with `sample.mkv` succeeded (6.144 s WAV). Direct clone synthesis with `reference_audio` = `sample.mp4` on MCP succeeded (3.12 s, peak 0.922), CLI `--ref-wav sample.mp4` exited `0` (WAV 3.28 s, peak 0.87), and HTTP `POST /v1/irodori/synthesize` with `reference_audio` = `sample.mkv` returned HTTP 200 `audio/wav` (4.04 s, peak 0.816).
   - Real GUI test (isolated temporary `IRODORI_ROOT` so user data is untouched): pasting an `.mp4` path and name into **Clone from local audio or video** and clicking **Register with this audio** added `GUI動画クローン` to `voices/index.json` (3 → 4 voices) with a 48 kHz mono 24-bit 6.123 s reference WAV. All test processes, junctions and temporary files were cleaned up and original `settings.json` / `voices/index.json` byte-identically restored.
+
+- Vocal-only extraction circuit (dedicated subprocess, removes music/BGM before cloning) — measured with a 64.0 s video with loud background music (AAC 44.1 kHz stereo), model `irodori-tts-v5:q5_k`, seed 12345, `reazonspeech-v2` for ASR check:
+  - Background noise during non-speech gaps in the synthesized line (measured with `silero-vad` non-speech regions): without vocal extraction the gaps measured **-22.4 dBFS RMS** (music/noise playing through the pauses), while with the vocal-extraction circuit they dropped to **-53.8 dBFS RMS** (**-31.4 dB** reduction; a clean BGM-free reference gave -62.6 dBFS). ASR of the synthesized lines matched the target sentences (`t1` and `t2` both recognized cleanly).
+  - Output vocal reference WAV format: **48,000 Hz, mono, 24-bit PCM (`pcm_s24le`), 63.994 s** (9,215,268 B); its ASR transcription retained the full spoken self-introduction content. No gate/expander was applied.
+  - Timing and paths: vocal-extraction subprocess alone took **31.55 s** for the 64 s clip (assets already downloaded); an uncached 10 s video MP4 through `CLI synth --ref-wav` (vocal extraction + TTS synthesis) finished in **18.2 s** (exit 0). The first-ever `CLI synth --ref-wav <video>` (including automatic NuGet runtime + ~316 MB model download with SHA-256 verification) succeeded in **76.8 s**, and subsequent cached-reference synthesis took **11.1 s**.
+  - MCP verification (`tools/list` still **25 tools**, `extract_voice` added as optional property on `register_voice`, `replace_voice_audio`, `synthesize`): `register_voice` with the video and `extract_voice` omitted defaulted to vocal separation (`isError: false`, **26.8 s**, stored WAV 48 kHz / mono / 24-bit / 63.994 s; synthesis with that voice succeeded, non-speech RMS -46.0 dBFS). `replace_voice_audio` with the video and `extract_voice` omitted also succeeded (**26.7 s**, `duration_seconds` 63.994). Direct `synthesize` with `reference_audio` = video on `pdd-4` and `extract_voice` omitted succeeded (cached path, **2.7 s**, non-speech RMS -49.9 dBFS). Passing a WAV without `extract_voice` kept the simple non-separation path (0.06 s, non-regression confirmed). All temporary test voices, folders and junctions were removed and original `voices/index.json` / `settings.json` / `projects` restored byte-identically.
 
 ## Limitations
 

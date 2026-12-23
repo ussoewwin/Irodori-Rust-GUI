@@ -8,6 +8,7 @@ mod models;
 mod server;
 mod speech;
 mod store;
+mod vocal_extract;
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -29,6 +30,7 @@ fn usage() {
            irodori-rust pull <model_id>        モデルをダウンロード\n\
            irodori-rust synth --model <id> --text <text> [--out out.wav]\n\
                [--voice-id <id>] [--ref-wav <path>] [--voice-caption <text>]\n\
+               [--extract-voice / --no-extract-voice]  参照音声の人声抽出（BGM除去）を強制/無効化（省略時は動画なら有効）\n\
                [--style-caption <text>] [--continuation-wav <path>] [--original-text <text>]\n\
                [--steps N] [--seed N] [--seconds F] [--duration-scale F] [--device auto|gpu|cpu|<name>] [--volume F] [--pitch F] [--intonation F] [--short-pause MS] [--long-pause MS] [--joy F] [--anger F] [--sadness F]\n\
                [--format wav|mp3] [--mp3-mode vbr|cbr|abr] [--mp3-bitrate KBPS] [--mp3-vbr-quality 0-9]\n\
@@ -46,6 +48,19 @@ fn fail(message: impl std::fmt::Display) -> ! {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(|s| s.as_str()) == Some("vocal-extract") {
+        let mut root = None;
+        let mut i = 1;
+        while i + 1 < args.len() {
+            if args[i] == "--root" {
+                root = Some(PathBuf::from(&args[i + 1]));
+                break;
+            }
+            i += 1;
+        }
+        let root = root.unwrap_or_else(store::workspace_root);
+        std::process::exit(vocal_extract::main_entry(&args[1..], &root));
+    }
     let root = store::workspace_root();
     let startup_settings = store::Settings::load(&root);
     i18n::set_lang(i18n::lang_index(&startup_settings.language));
@@ -242,6 +257,8 @@ fn run_synth_cli(root: &std::path::Path, speech_dir: &std::path::Path, args: &[S
         device,
         voice_caption,
         style_caption,
+        extract_ref_voice: crate::vocal_extract::extract_voice_arg_present(args, "--extract-voice")
+            .unwrap_or_else(|| ref_wav.as_deref().map(crate::vocal_extract::default_extract_for_source).unwrap_or(false)),
         reference_wav: ref_wav,
         continuation_wav: arg_value(args, "--continuation-wav").map(PathBuf::from),
         original_text: arg_value(args, "--original-text"),

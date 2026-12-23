@@ -415,13 +415,14 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "register_voice",
-            "Register a new voice by cloning a local audio or video file (video audio track is extracted; WAV or any FFmpeg-readable format, 1-120 seconds). Normalizes the audio into voices/<id>/ as WAV and updates voices/index.json. Use the audio_path of a design_voice candidate to register a designed voice.",
+            "Register a new voice by cloning a local audio or video file (WAV or any FFmpeg-readable format, 1-120 seconds). With extract_voice=true it runs a dedicated vocal-separation circuit (separate process from the TTS engine; downloads a ~316 MB ONNX model + ONNX Runtime on first use) that removes music/BGM and registers the isolated vocals WAV. When extract_voice is omitted, video files default to true and audio files to false. Use the audio_path of a design_voice candidate to register a designed voice.",
             schema(
                 json!({
                     "name": {"type": "string", "description": "Voice name (1-80 characters)."},
-                    "audio_path": {"type": "string", "description": "Reference audio or video file path (video audio track is extracted; relative to the workspace root or absolute)."},
+                    "audio_path": {"type": "string", "description": "Reference audio or video file path (relative to the workspace root or absolute)."},
                     "model": {"type": "string", "description": "Model id or alias (default irodori-tts-v5:q5_k)."},
-                    "style_caption": {"type": "string", "description": "Optional Style Caption (up to 2000 characters)."}
+                    "style_caption": {"type": "string", "description": "Optional Style Caption (up to 2000 characters)."},
+                    "extract_voice": {"type": "boolean", "description": "Run vocal separation to remove music/BGM before saving the reference WAV. Default: true for video files, false for audio files."}
                 }),
                 &["name", "audio_path"],
             ),
@@ -445,11 +446,12 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "replace_voice_audio",
-            "Replace a registered voice's reference audio with another local audio or video file (video audio track is extracted, 1-120 seconds), normalized into voices/<id>/. Bumps the revision and sample revision.",
+            "Replace a registered voice's reference audio with another local audio or video file (1-120 seconds). With extract_voice=true (default for video files; false for audio files) it runs vocal separation to remove music/BGM in a dedicated process and saves the isolated vocals WAV. Bumps the revision and sample revision.",
             schema(
                 json!({
                     "voice": {"type": "string", "description": "Voice id or exact voice name."},
-                    "audio_path": {"type": "string", "description": "Replacement audio or video file path (video audio track is extracted; relative to the workspace root or absolute)."}
+                    "audio_path": {"type": "string", "description": "Replacement audio or video file path (relative to the workspace root or absolute)."},
+                    "extract_voice": {"type": "boolean", "description": "Run vocal separation to remove music/BGM before saving the reference WAV. Default: true for video files, false for audio files."}
                 }),
                 &["voice", "audio_path"],
             ),
@@ -490,7 +492,8 @@ fn tool_definitions() -> Vec<Value> {
                     "text": {"type": "string", "minLength": 1, "maxLength": 100000, "description": "Text to speak (tags such as [calm] are allowed)."},
                     "model": {"type": "string", "description": "Model id or alias. Default: the voice's model when voice is given, otherwise irodori-tts-v5:q5_k."},
                     "voice": {"type": "string", "description": "Registered voice id or exact name. Uses its reference audio, model (unless model is given) and Style Caption (unless style_caption is given)."},
-                    "reference_audio": {"type": "string", "description": "Reference audio or video file path (non-WAV is converted to WAV automatically; relative to workspace root or absolute). Cannot be combined with voice_caption."},
+                    "reference_audio": {"type": "string", "description": "Reference audio or video file path (non-WAV is converted to WAV automatically; relative to workspace root or absolute). Cannot be combined with voice_caption. With extract_voice=true (default for video reference_audio) vocals are separated from music/BGM before cloning."},
+                    "extract_voice": {"type": "boolean", "description": "When reference_audio is used (and voice is not given), run the dedicated vocal-separation circuit to remove music/BGM before cloning. Default: true if reference_audio is a video file, otherwise false."},
                     "voice_caption": {"type": "string", "description": "Voice design from a caption (no reference audio; unsupported by v5-MF)."},
                     "style_caption": {"type": "string", "description": "Style Caption / instructions."},
                     "continuation_wav": {"type": "string", "description": "Previous audio WAV for continuation synthesis (requires original_text)."},
@@ -1400,14 +1403,21 @@ impl McpServer {
         if style.chars().count() > 2000 {
             return Err("style_caption must be at most 2000 characters.".to_string());
         }
+        let extract_voice = args
+            .get("extract_voice")
+            .and_then(|v| v.as_bool())
+            .unwrap_or_else(|| crate::vocal_extract::default_extract_for_source(&audio_path));
         let mut voices = store::load_voices(&root);
-        let voice = engine::register_voice_from_audio(
+        let voice = engine::register_voice_from_audio_with(
             &root,
             &mut voices,
             &name,
             spec.id,
             style,
             &audio_path,
+            extract_voice,
+            None,
+            None,
         )?;
         Ok(json!({"ok": true, "voice": voice_json(&root, &voice)}))
     }
@@ -1470,30 +1480,25 @@ impl McpServer {
         if !audio_path.is_file() {
             return Err(format!("Audio file not found: {}", audio_path.display()));
         }
-        let mut voices = store::load_voices(&root);
+        let voices = store::load_voices(&root);
         let idx = find_voice_index(&voices, key)?;
         let id = voices[idx].id.clone();
-        let target = root
-            .join("voices")
-            .join(&id)
-            .join(format!("{}.wav", &store::uid()[..12]));
-        audio::normalize_to_wav(&root, &audio_path, &target)?;
-        let duration = audio::wav_duration_seconds(&target)?;
-        if !(1.0..=120.0).contains(&duration) {
-            let _ = fs::remove_file(&target);
-            return Err("Reference audio must be 1-120 seconds.".to_string());
-        }
-        let rel = target
-            .strip_prefix(&root)
-            .map(|p| p.to_string_lossy().replace('\\', "/"))
-            .unwrap_or_else(|_| target.to_string_lossy().into_owned());
-        voices[idx].audio = rel;
-        voices[idx].revision = voices[idx].revision.wrapping_add(1);
-        voices[idx].sound_revision = voices[idx].revision;
-        store::save_voices(&root, &voices)?;
+        let extract_voice = args
+            .get("extract_voice")
+            .and_then(|v| v.as_bool())
+            .unwrap_or_else(|| crate::vocal_extract::default_extract_for_source(&audio_path));
+        let (voice, duration) = engine::replace_voice_audio_with(
+            &root,
+            &id,
+            &audio_path,
+            extract_voice,
+            None,
+            None,
+            "Reference audio must be 1-120 seconds.",
+        )?;
         Ok(json!({
             "ok": true,
-            "voice": voice_json(&root, &voices[idx]),
+            "voice": voice_json(&root, &voice),
             "duration_seconds": duration
         }))
     }
@@ -1553,6 +1558,7 @@ impl McpServer {
                 voice_caption: voice_caption.clone(),
                 style_caption: style_caption.clone(),
                 reference_wav: None,
+                extract_ref_voice: false,
                 continuation_wav: None,
                 original_text: None,
                 generation: generation.clone(),
@@ -1619,8 +1625,10 @@ impl McpServer {
             .unwrap_or("")
             .trim()
             .to_string();
-        let mut reference_audio: Option<PathBuf> = opt_str(args, "reference_audio")
+        let explicit_ref_audio: Option<PathBuf> = opt_str(args, "reference_audio")
             .map(|raw| resolve_path(&root, raw));
+        let mut reference_audio: Option<PathBuf> = explicit_ref_audio.clone();
+        let voice_arg_used = args.get("voice").and_then(|v| v.as_str()).map(|s| !s.trim().is_empty()).unwrap_or(false);
         let mut voice_model: Option<String> = None;
         if let Some(key) = opt_str(args, "voice") {
             let voice = find_voice(&voices, key)?;
@@ -1754,6 +1762,14 @@ impl McpServer {
             voice_caption,
             style_caption,
             reference_wav: reference_audio,
+            extract_ref_voice: if !voice_arg_used {
+                args.get("extract_voice")
+                    .and_then(|v| v.as_bool())
+                    .or_else(|| explicit_ref_audio.as_deref().map(crate::vocal_extract::default_extract_for_source))
+                    .unwrap_or(false)
+            } else {
+                false
+            },
             continuation_wav,
             original_text,
             generation: generation.clone(),
@@ -2238,6 +2254,7 @@ impl McpServer {
                 voice_caption: String::new(),
                 style_caption,
                 reference_wav: Some(root.join(&voice.audio)),
+                extract_ref_voice: false,
                 continuation_wav: prev_raw,
                 original_text: prev_text,
                 generation: run_generation.clone(),

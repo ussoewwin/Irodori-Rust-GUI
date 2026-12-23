@@ -2190,5 +2190,37 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "請選擇音訊或影片檔案。",
         "Sélectionnez un fichier audio ou vidéo.",
         "Selecciona un archivo de audio o vídeo."
+    ),
+    e!(
+        "人声のみ抽出（BGM・音楽を除去）",
+        "Extract vocals only (remove music/BGM)",
+        "仅提取人声（去除 BGM·音乐）",
+        "僅提取人聲（去除 BGM·音樂）",
+        "Extraire la voix uniquement (supprimer musique/BGM)",
+        "Extraer solo la voz (eliminar música/BGM)"
+    ),
+    e!(
+        "人声のみ抽出で置き換え",
+        "Replace after vocal extraction",
+        "提取人声后替换",
+        "提取人聲後替換",
+        "Remplacer après extraction vocale",
+        "Reemplazar tras extraer la voz"
+    ),
+    e!(
+        "人声抽出中…",
+        "Extracting vocals…",
+        "正在提取人声…",
+        "正在提取人聲…",
+        "Extraction de la voix…",
+        "Extrayendo la voz…"
+    ),
+    e!(
+        "人声のみ抽出（BGM・音楽を除去）して登録します。初回は人声分離モデル（約316MB）とランタイムを自動取得し、処理に数十秒かかります。",
+        "Registers after extracting vocals only (removing BGM/music) in a dedicated circuit. On first use, the separation model (~316 MB) and runtime are downloaded automatically; processing takes tens of seconds.",
+        "将在独立回路中仅提取人声（去除 BGM·音乐）后注册。首次使用会自动下载人声分离模型（约 316MB）与运行时，处理需要数十秒。",
+        "將在獨立迴路中僅提取人聲（去除 BGM·音樂）後註冊。首次使用會自動下載人聲分離模型（約 316MB）與執行環境，處理需要數十秒。",
+        "Enregistre après extraction de la voix seule (suppression BGM/musique) dans un circuit dédié. Au premier usage, le modèle (~316 Mo) et le moteur sont téléchargés automatiquement ; traitement en plusieurs dizaines de secondes.",
+        "Registra tras extraer solo la voz (eliminando BGM/música) en un circuito dedicado. En el primer uso se descargan automáticamente el modelo (~316 MB) y el entorno; el proceso tarda decenas de segundos."
     )
 ];

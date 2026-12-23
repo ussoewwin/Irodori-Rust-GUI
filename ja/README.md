@@ -24,7 +24,7 @@
 - 機能
   - **UI**: 6 言語（日本語 / English / 简体中文 / 繁體中文 / Français / Español）をオプション設定から即時切替・自動保存。UI の表示倍率（100 / 110 / 125 / 150%・即時反映）、Zen Maru Gothic 同梱＋中国語用に Windows の CJK フォントを利用
   - **音声作成**: 複数セリフの台本（カード）、話者選択、話し方（Style Caption）、続き生成、話速（FFmpeg atempo）、終了無音、生成設定（CFG、steps、seed、seconds、duration_scale など）、長文の自動分割、台本の自動保存、自動書き出し（音声効果から下はスクロール）
-  - **声の登録・管理**: 手元の音声・動画（1〜120 秒・動画は音声トラックを抽出）からのクローン登録、言葉からのボイスデザイン（候補生成 → 選択して登録）、名前・モデル・話し方・**アバター画像**の編集、音声差し替え、削除
+  - **声の登録・管理**: 手元の音声・動画（1〜120 秒）からのクローン登録（**人声のみ抽出（BGM・音楽除去）の独立回路を既定 ON で搭載**・TTS エンジンとは別プロセスで実行）、言葉からのボイスデザイン（候補生成 → 選択して登録）、名前・モデル・話し方・**アバター画像**の編集、音声差し替え、削除
   - **モデル**: 9 モデル（フルサイズ F16 を含む）の一覧・取得状況・ダウンロード（Range 再開・進捗・SHA-256 検証）・削除
   - **読み辞書**: `config/reading_dictionary.json` の登録・更新・削除（タグ表記 `[...]` / `<soft>` は壊さず本文に適用。`<soft>…</soft>` 内の本文も置換対象）
   - **元に戻す／やり直し**: 入力スナップショット（カード・生成設定・辞書 ON/OFF）を最大 100 段。カードの生成結果・状態はカード ID ごとに復元。ツールバーのボタンと `Ctrl+Z` / `Ctrl+Y`（`Ctrl+Shift+Z`）
@@ -178,6 +178,7 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 | `model` | `irodori-tts-v5:q5_k` | 9 モデル ID（`irodori-tts-v5:f16` など F16 を含む）のいずれか（大小無視・別名: `f16`/`fp16`→標準 F16、`pdd-4`, `pdd_4`, `v5-mf`, `Q5_K`, `q8` など） |
 | `voice` / `voice_id` | なし | 登録話者の名前または ID（参照音声と話し方を流用） |
 | `reference_audio` / `ref_wav` | なし | 参照音声・動画ファイルのパス（動画は音声トラックを抽出・プロジェクトルート相対または絶対・最大 1 件） |
+| `extract_voice` | なし（種類で自動） | `reference_audio` のクローン前に人声抽出で BGM・音楽を除去するか（省略時は動画ファイルなら `true`、音声ファイルなら `false`） |
 | `voice_caption` | なし | 言葉からの声作成（参照音声とは併用不可・v5-MF では不可） |
 | `style_caption` / `instructions` | なし | 話し方（Style Caption） |
 | `continuation_wav` + `original_text` | なし | 続き生成 |
@@ -636,7 +637,8 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 - **`register_voice`**
   - **引数**:
     - `name`（**必須**・string・trim 後 1〜80 文字）
-    - `audio_path`（**必須**・string・参照元の**音声または動画ファイル**のパス。動画の場合は先頭の音声トラックを抽出します）
+    - `audio_path`（**必須**・string・参照元の音声または動画ファイルのパス）
+    - `extract_voice`（任意・boolean・参照音声を保存する前に独立した人声抽出回路を実行して音楽・BGM を除去するか。省略時の既定値は **動画ファイルなら `true`、音声ファイルなら `false`**）
     - `model`（任意・string・モデル ID または別名。既定 `irodori-tts-v5:q5_k`）
     - `style_caption`（任意・string・最大 2000 文字。既定 `""`）
   - **戻り値**: `ok` (`true`)、`voice`（新規登録された `voice` オブジェクト。`audio` は `voices/<新id>/<ランダム>.wav` の相対パス）。
@@ -657,7 +659,8 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
     - 成功すると `revision` が +1 されます。`model` または `style`（実効 Style Caption）が実際に変わった場合は `sound_revision` も同じ新しい `revision` の値になり、変わらなければ `sound_revision` は維持されます（GUI の「変更を保存」と同じロジックです）。
 
 - **`replace_voice_audio`**
-  - **引数**: `voice`（**必須**・string）、`audio_path`（**必須**・string・差し替える音声または動画ファイルのパス。動画は音声トラックを抽出）。
+  - **引数**: `voice`（**必須**・string）、`audio_path`（**必須**・string・差し替える音声または動画ファイルのパス）。
+  - **任意引数**: `extract_voice`（boolean・人声抽出で BGM・音楽を除去してから置き換えるか。省略時の既定値は動画ファイルなら `true`、音声ファイルなら `false`）。
   - **戻り値**: `ok` (`true`)、`voice`（更新後の `voice` オブジェクト）、`duration_seconds` (float, 正規化後の音声の長さ秒数)。
   - **補足・制約**: 入力は 1〜120 秒・正規化は `register_voice` と同じです。**新しいファイル名（`voices/<id>/<別のuid>.wav`）で作成するため、元の古い参照音声ファイルは `voices/<id>/` に残ります**。`revision` と `sound_revision` が +1 されます（`sound_revision` は新しい `revision` と同じ値に更新されます）。
 
@@ -693,6 +696,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
     - `model`（任意・string・優先順位: ①この `model` 引数 → ②`voice` 引数で指定した声の `model` → ③既定 `irodori-tts-v5:q5_k`）
     - `voice`（任意・string・登録済みの声の ID または完全一致の名前）
     - `reference_audio`（任意・string・参照用の音声または動画ファイルのパス。非 WAV や動画の音声トラックは合成時に自動で WAV へ変換されます）
+    - `extract_voice`（任意・boolean・`reference_audio` を直接指定（`voice` 未指定）したときに、クローン前に人声抽出で BGM・音楽を除去するか。省略時の既定値は `reference_audio` が動画なら `true`、音声なら `false`）
     - `voice_caption`（任意・string・言葉から声を作る場合の Voice Caption。既定 `""`）
     - `style_caption`（任意・string・Style Caption。優先順位: ①この引数（空でない文字列）→ ②`voice` 指定時はその声の `style` → ③`""`）
     - `continuation_wav`（任意・string・続き生成の元となる音声ファイルパス）
@@ -1046,7 +1050,7 @@ Irodori-Rust-GUI/
 
 ## 検証済み（Windows 11 / RTX 5060 Ti 16GB / driver 621.47）
 
-- `cargo test` / `cargo test --release`: **31 passed / 0 failed** — クローン対応拡張子（音声＋動画）のテストと、MP3 設定検証と CBR/ABR ビットレート制約・モード別 FFmpeg 引数生成・MP3 スキーマ／設定検証・HTTP `parse_request` の MP3 受理／拒否のテストに加え、辞書のタグ保護、長文分割の可逆性・タグ均衡、ファイル名サニタイズ、入力データの往復・未登録話者処理、Undo スナップショットの入力・アウトカム復元、まとめ WAV の結合値・ZIP エントリ名（WAV + TXT）、生成シグネチャ不一致の拒否、句分割、API リクエスト検証、音声効果 DSP（音量・抑揚エンベロープ・ポーズ調整）、6 言語テーブル検証（プレースホルダ数一致）・言語切替、MCP プロトコル/ツールスキーマ検証、ワークスペース系ツール、声のライフサイクル、モデル別名の大小無視・拡張子自動付与・`gap_seconds` によるセリフ間無音の挿入、モデル別名の共通変換・`bundle_gap_seconds` の範囲チェック・F16 フルサイズモデルの選択と非 Q8 化検証（HTTP API の F16 別名含む）
+- `cargo test` / `cargo test --release`: **34 passed / 0 failed** — 人声抽出のチャンク計画・窓関数・固定アセットハッシュのテスト、クローン対応拡張子（音声＋動画）のテストと、MP3 設定検証と CBR/ABR ビットレート制約・モード別 FFmpeg 引数生成・MP3 スキーマ／設定検証・HTTP `parse_request` の MP3 受理／拒否のテストに加え、辞書のタグ保護、長文分割の可逆性・タグ均衡、ファイル名サニタイズ、入力データの往復・未登録話者処理、Undo スナップショットの入力・アウトカム復元、まとめ WAV の結合値・ZIP エントリ名（WAV + TXT）、生成シグネチャ不一致の拒否、句分割、API リクエスト検証、音声効果 DSP（音量・抑揚エンベロープ・ポーズ調整）、6 言語テーブル検証（プレースホルダ数一致）・言語切替、MCP プロトコル/ツールスキーマ検証、ワークスペース系ツール、声のライフサイクル、モデル別名の大小無視・拡張子自動付与・`gap_seconds` によるセリフ間無音の挿入、モデル別名の共通変換・`bundle_gap_seconds` の範囲チェック・F16 フルサイズモデルの選択と非 Q8 化検証（HTTP API の F16 別名含む）
 - 実生成（Vulkan1 / RTX 5060 Ti）: 標準 v5 Q5_K（40 steps）・参照音声クローン・続き生成・PDD-4 Q8_0（4 steps・Voice caption + Style caption）
 - **F16 フルサイズモデルの実測（4 系統すべて・Vulkan1 / RTX 5060 Ti）**:
   - 4 つの F16 GGUF すべてをアプリの `pull`（SHA-256 検証つき）でダウンロードし `models/` 配下に保存済み（`irodori-tts-v5:f16` 2,747,820,800 B・`v5-mf:f16` 2,727,357,792 B・`pdd4:f16` 2,849,323,584 B・`pdd2:f16` 2,849,159,488 B）。
@@ -1068,6 +1072,12 @@ Irodori-Rust-GUI/
   - 音声トラックなしの `silent.mp4` の登録は `isError: true`（`No audio track found in ... Choose an audio file or a video with an audio track.`）で拒否され、`voices/index.json` の件数は不変・中途ファイルや空フォルダも残りません。
   - `replace_voice_audio` に `sample.mkv` を指定した差し替えも成功（6.144 秒の WAV）。MCP `synthesize` で `reference_audio` に直接 `sample.mp4` を渡すクローン合成も成功（3.12 秒・peak 0.922）、CLI `--ref-wav sample.mp4` も終了コード `0`（WAV 3.28 秒・peak 0.87）、HTTP `POST /v1/irodori/synthesize` に `reference_audio` = `sample.mkv` を渡すと HTTP 200・`audio/wav`（4.04 秒・peak 0.816）を返しました。
   - 実 GUI 検証（ユーザー設定を共有しない一時 `IRODORI_ROOT` で実行）：**手元の音声・動画からクローン登録** の欄に `.mp4` パスと名前を貼り付けて「この音声で登録」を押すと、`voices/index.json` に `GUI動画クローン` が追加され（3 → 4 件）、48 kHz・モノラル・24-bit・6.123 秒の参照音声 WAV が保存されました。検証プロセス・ジャンクション・一時ファイルはすべて削除し、元の `settings.json`・`voices/index.json` はバイト一致で復元済みです。
+
+- 人声のみ抽出回路（BGM・音楽除去・エンジンとは別プロセスで実行）の実機検証 — BGM が大きい 64.0 秒の動画（AAC 44.1 kHz ステレオ）を素材に、モデル `irodori-tts-v5:q5_k`・seed 12345・ASR は `reazonspeech-v2` で測定:
+  - クローン生成音声の「話していない合間」の音量（`silero-vad` の非発話区間 RMS）: 人声抽出なしの従来クローンでは **-22.4 dBFS**（合間にも音が鳴り続ける状態）だったものが、人声抽出回路を通したクローンでは **-53.8 dBFS（約 31.4 dB 低減）** まで低下しました（参考: BGM なしのクリーンな参照音声では -62.6 dBFS）。生成音声の ASR 文字起こしも指定した文章どおり（t1・t2 ともに）に聞き取れています。
+  - 保存される人声のみの参照 WAV は **48,000 Hz・モノラル・24-bit PCM（`pcm_s24le`）・長さ 63.994 秒**（9,215,268 B）で、ASR でも元の自己紹介の本文が保たれていることを確認（語尾を傷めないようゲート／エキスパンダーは掛けていません）。
+  - 時間の実測: 人声抽出の子プロセス単体（モデル・ランタイム取得済み・64 秒動画）は **31.55 秒**。キャッシュのない 10 秒 MP4 を `CLI synth --ref-wav` に渡した場合（人声抽出＋クローン合成の合計）は **18.2 秒**（終了コード 0）。最初の 1 回（ランタイムと約 316 MB のモデルを自動 DL・SHA-256 検証込み）は **76.8 秒**で完了し、2 回目以降のキャッシュ再利用時の合成は **11.1 秒**でした。
+  - MCP 実測（`tools/list` は **25 ツール**のまま・`register_voice`／`replace_voice_audio`／`synthesize` に任意引数 `extract_voice` が追加されていることを確認）: `register_voice` に動画を渡して `extract_voice` を省略すると既定で人声抽出が走り（`isError: false`・**26.8 秒**・保存 WAV は 48 kHz・モノラル・24-bit・63.994 秒）、その声での `synthesize` も成功（非発話部 RMS -46.0 dBFS）。`replace_voice_audio` に動画を渡した場合も省略時に人声抽出が走り成功（**26.7 秒**・`duration_seconds` 63.994）。`synthesize` に `reference_audio` で動画を直接渡す場合（`pdd-4`・`extract_voice` 省略）も成功（キャッシュ使用で **2.7 秒**・非発話部 RMS -49.9 dBFS）。WAV を `extract_voice` 省略で登録した場合は従来の簡易変換経路（0.06 秒）のままであること（非回帰）も確認済みです。検証で作った一時の声・フォルダ・ジャンクションはすべて削除し、元の `voices/index.json`・`settings.json`・`projects` はバイト一致で復元済みです。
 
 ## 制限
 

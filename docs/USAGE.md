@@ -164,17 +164,18 @@ Selecting a voice shows the edit panel:
 - **Style Caption**: up to 2000 characters. Used when a card's own Style Caption is empty.
 - **Icon**: **Choose icon…** accepts PNG / JPEG up to 2 MB, saves it as `voices/<id>/<uid>.png`, and shows it next to the voice in the list. **Remove icon** clears it.
 - **Save changes**: saves name/model/Style Caption (changing model or style updates `sound_revision` so cached results are marked stale).
-- **Replace audio**: normalizes a new 1–120 s audio or video file (video audio track extracted) and writes a new reference WAV under `voices/<id>/` (old reference files are kept on disk). File dialog accepts audio and video formats.
+- **Replace audio**: replaces the reference audio using a new 1–120 s audio or video file and writes a new reference WAV under `voices/<id>/` (old reference files are kept on disk). File dialog accepts audio and video formats. When the **Replace after vocal extraction** checkbox below the button is checked (default ON), the dedicated vocal-separation circuit removes BGM/music first (as an asynchronous background job with progress and Cancel support); when unchecked, it uses the simple track extraction.
 
 ### 5.3 Cloning from local audio or video
 
-In **`+ Register a new voice`**, fill in **Name** (1–80 characters, required), **Models** and optional **Style Caption (optional)**. Expand **`Clone from local audio or video (1–120 s)`** (the section shown collapsed in `03-voices.png`), press **Choose…** next to `Audio / video file:` to pick a file (or type/paste a file path directly), and press **Register with this audio**.
+In **`+ Register a new voice`**, fill in **Name** (1–80 characters, required), **Models** and optional **Style Caption (optional)**. Expand **`Clone from local audio or video (1–120 s)`** (the section shown collapsed in `03-voices.png`) and press **Choose…** next to `Audio / video file:` to pick an audio or video file (or type/paste a file path directly). Check **Extract vocals only (remove music/BGM)** (on by default) if you want music/BGM removed; leave it unchecked for a plain track extraction. Then press **Register with this audio**.
 
 - Formats: **audio** (WAV / MP3 / FLAC / OGG / M4A / AAC / Opus / WMA, etc.) and **video** (MP4 / MKV / MOV / AVI / WebM / M4V / WMV / FLV / TS / MPG / MPEG, etc. — any container FFmpeg can read). Non-WAV inputs require FFmpeg with audio decoding.
 - WAV inputs are averaged to mono and stored as 24-bit PCM WAV; non-WAV audio and video inputs are decoded by FFmpeg from their **first audio track** (`-map 0:a:0 -vn -sn -dn`) to 48 kHz mono 24-bit WAV.
 - Duration must be **1–120 seconds** (otherwise an error).
 - **Videos without an audio track** are rejected with an explicit error (`No audio track found in ...` / `音声トラックがありません`), and no voice entry, partial file, or empty voice folder is left. On direct reference synthesis (CLI `--ref-wav`, HTTP/MCP `reference_audio`) non-WAV / video files are likewise converted to WAV automatically before cloning.
 - Stored at `voices/<id>/<uid>.wav` and registered in `voices/index.json`.
+- **Vocal-only extraction (`extract_voice` / Extract vocals only checkbox)** runs a dedicated circuit **separate from the TTS engine**: audio or video is decoded by FFmpeg to stereo 44.1 kHz PCM, separated with the HT-Demucs FT vocals-specialist ONNX model on ONNX Runtime (`models/vocal-extract/`), mono-mixed to **48 kHz mono 24-bit WAV** (no gate/expander, so word endings are kept intact), and saved under `voices/<id>/` (or cached under `temp/ref_vocal_<hash>.wav` for direct-reference synthesis) before being handed to the engine. The separation itself runs in its own child process (`irodori-rust.exe vocal-extract`) and its memory is released on exit; up to 120 seconds of input are processed. On first use it downloads and SHA-256-verifies `models/vocal-extract/htdemucs_ft_vocals.onnx` (~316 MB, MIT) and official `onnxruntime.dll` (NuGet `Microsoft.ML.OnnxRuntime` 1.23.2, MIT). Extraction itself requires FFmpeg and takes tens of seconds (measured: 31.55 s for a 64 s clip).
 
 ### 5.4 Voice design from a caption
 
@@ -606,6 +607,7 @@ Start/stop from **Settings → Local HTTP API** in the GUI, or run:
 | `model` | `irodori-tts-v5:q5_k` | Model ID (case-insensitive; shared alias resolver with MCP). Aliases: `irodori-tts-v5-small` / `irodori-tts-v5` / `v5` / `default` / `irodori` / `q5_k` / `q5` → Q5_K; `v5-mf` / `mf` / `irodori-tts-v5-small-mf` → MF; `pdd-4` / `pdd4` / `irodori-tts-v5-small-pdd-4step` → PDD-4; `pdd-2` / `pdd2` / `irodori-tts-v5-small-pdd-2step` → PDD-2 |
 | `voice` / `voice_id` / `speaker` | none | Registered voice ID or name (exact match). Uses its reference audio; if `model` is omitted uses the voice's model; if Style Caption is omitted uses the voice's style. `none` / `default` and OpenAI standard names (`alloy`, etc.) mean no reference. Unknown names → 400 |
 | `reference_audio` / `ref_wav` | none | Reference audio or video file path (string or array of length 0/1), relative to project root or absolute. Non-WAV audio and video tracks are converted to WAV automatically at synthesis time. Missing file → 400 |
+| `extract_voice` | none (auto by file type) | `true` runs vocal separation to remove music/BGM from `reference_audio` before cloning (default `true` for video files, `false` for audio files) |
 | `voice_caption` | none | Voice design from a caption. Cannot combine with reference audio (400). Not supported by v5-MF (400) |
 | `style_caption` / `instructions` | none | Style Caption |
 | `continuation_wav` + `original_text` | none | Continuation. Both required; empty `original_text` → 400 |
@@ -716,6 +718,7 @@ irodori-rust play <wav>            Preview via WASAPI/MCI (waits up to 10 s, the
 | `--style-caption <text>` | none | Style Caption |
 | `--voice-caption <text>` | none | Voice design from caption (cannot combine with reference audio; not for v5-MF) |
 | `--ref-wav <path>` | none | Reference audio **or video** file (voice cloning; video audio track is extracted automatically via FFmpeg) |
+| `--extract-voice` / `--no-extract-voice` | auto | Force enable / disable vocal separation (BGM/music removal) on `--ref-wav` reference cloning. Default when omitted: `true` for video files, `false` for audio files |
 | `--voice-id <id>` | none | Registered voice ID; inherits model, reference audio, and style (unless `--style-caption` is given) |
 | `--continuation-wav <path>` | none | Preceding audio for continuation |
 | `--original-text <text>` | none | Preceding text for continuation (used with `--continuation-wav`) |
@@ -1156,7 +1159,8 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
 - **`register_voice`**
   - **Arguments**:
     - `name` (**required**, string, 1–80 chars after trimming)
-    - `audio_path` (**required**, string — path to a source audio **or video** file; for video the first audio track is extracted)
+    - `audio_path` (**required**, string — path to a source audio **or video** file)
+    - `extract_voice` (optional, boolean — run the dedicated vocal-separation circuit to remove music/BGM before saving the reference WAV. Default when omitted: `true` for video files, `false` for audio files)
     - `model` (optional, string — model ID or alias; default `irodori-tts-v5:q5_k`)
     - `style_caption` (optional, string, up to 2,000 chars; default `""`)
   - **Returns**: `ok` (`true`), `voice` (the newly registered `voice` object; `audio` is `voices/<new-id>/<uid>.wav`).
@@ -1177,7 +1181,8 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
     - Increments `revision` by 1. Updates `sound_revision` to the new `revision` **only if `model` or effective `style` actually changed** (same logic as the GUI's save button).
 
 - **`replace_voice_audio`**
-  - **Arguments**: `voice` (**required**, string), `audio_path` (**required**, string — new audio or video file; video audio track is extracted).
+  - **Arguments**: `voice` (**required**, string), `audio_path` (**required**, string — new audio or video file).
+  - **Optional**: `extract_voice` (boolean — extract vocals only via vocal separation, removing BGM/music. Default when omitted: `true` for video files, `false` for audio files).
   - **Returns**: `ok` (`true`), `voice` (updated `voice` object), `duration_seconds` (float — normalized clip length in seconds).
   - **Notes and constraints**: Same 1–120 s and normalization rules as `register_voice`. Writes to a **new** filename (`voices/<id>/<different-uid>.wav`), so **the previous reference audio file remains in `voices/<id>/`**. Increments `revision` by 1 and sets `sound_revision` equal to the new `revision`.
 
@@ -1213,6 +1218,7 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
     - `model` (optional, string — priority: ① this `model` → ② the `model` of `voice` if `voice` is given → ③ default `irodori-tts-v5:q5_k`)
     - `voice` (optional, string — registered voice ID or exact name)
     - `reference_audio` (optional, string — reference audio or video file path; non-WAV inputs and video audio tracks are converted to WAV automatically at synthesis time)
+    - `extract_voice` (optional, boolean — applies when `reference_audio` is given directly (and `voice` is not): run vocal separation to remove music/BGM before cloning. Default when omitted: `true` if `reference_audio` is a video file, otherwise `false`)
     - `voice_caption` (optional, string — voice design from text; default `""`)
     - `style_caption` (optional, string — Style Caption; priority: ① non-empty `style_caption` argument → ② `voice`'s `style` when `voice` is given → ③ `""`)
     - `continuation_wav` (optional, string — preceding audio file for continuation)

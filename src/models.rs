@@ -423,7 +423,7 @@ pub fn partial_path(target: &Path) -> PathBuf {
     target.with_file_name(name)
 }
 
-pub fn sha256_file(path: &Path, cancel: &AtomicBool) -> Result<String, String> {
+pub(crate) fn sha256_file(path: &Path, cancel: &AtomicBool) -> Result<String, String> {
     let mut file = std::fs::File::open(path).map_err(|e| trf!("ファイルを開けません: {}", e))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1024 * 1024];
@@ -453,7 +453,7 @@ fn find_curl() -> PathBuf {
     PathBuf::from("curl.exe")
 }
 
-fn run_curl_once(
+pub(crate) fn run_curl_once(
     partial: &Path,
     url: &str,
     total: u64,

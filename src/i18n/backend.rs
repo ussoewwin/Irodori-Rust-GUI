@@ -975,5 +975,181 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "讀取參考音訊失敗 ({})：{}",
         "Échec du chargement de l'audio de référence ({}) : {}",
         "Error al cargar el audio de referencia ({}) : {}"
+    ),
+    e!(
+        "人声分離ランタイムをダウンロード中…",
+        "Downloading vocal-separation runtime…",
+        "正在下载人声分离运行时…",
+        "正在下載人聲分離執行環境…",
+        "Téléchargement du moteur de séparation vocale…",
+        "Descargando el entorno de separación vocal…"
+    ),
+    e!(
+        "人声分離モデルをダウンロード中…",
+        "Downloading vocal-separation model…",
+        "正在下载人声分离模型…",
+        "正在下載人聲分離模型…",
+        "Téléchargement du modèle de séparation vocale…",
+        "Descargando el modelo de separación vocal…"
+    ),
+    e!(
+        "人声分離の準備中…",
+        "Preparing vocal separation…",
+        "正在准备人声分离…",
+        "正在準備人聲分離…",
+        "Préparation de la séparation vocale…",
+        "Preparando la separación vocal…"
+    ),
+    e!(
+        "人声のみ抽出中（BGM・音楽を除去）…",
+        "Extracting vocals only (removing music/BGM)…",
+        "正在仅提取人声（去除 BGM·音乐）…",
+        "正在僅擷取人聲（去除 BGM·音樂）…",
+        "Extraction de la voix uniquement (suppression musique/BGM)…",
+        "Extrayendo solo la voz (eliminando música/BGM)…"
+    ),
+    e!(
+        "人声のみの音声を検証中…",
+        "Verifying extracted vocal audio…",
+        "正在验证人声文件…",
+        "正在驗證人聲檔案…",
+        "Vérification de l'audio vocal extrait…",
+        "Verificando el audio vocal extraído…"
+    ),
+    e!(
+        "人声のみ抽出が完了しました",
+        "Vocal-only extraction complete",
+        "人声提取完成",
+        "人聲提取完成",
+        "Extraction de la voix terminée",
+        "Extracción de voz completada"
+    ),
+    e!(
+        "人声分離がタイムアウトしました（{}秒）。",
+        "Vocal separation timed out ({} s).",
+        "人声分离超时（{} 秒）。",
+        "人聲分離逾時（{} 秒）。",
+        "La séparation vocale a expiré ({} s).",
+        "Tiempo de espera de separación vocal agotado ({} s)."
+    ),
+    e!(
+        "人声分離プロセスを起動できません: {}",
+        "Could not start vocal separation process: {}",
+        "无法启动人声分离进程：{}",
+        "無法啟動人聲分離程序：{}",
+        "Impossible de lancer le processus de séparation vocale : {}",
+        "No se puede iniciar el proceso de separación vocal: {}"
+    ),
+    e!(
+        "人声分離プロセスの監視に失敗しました: {}",
+        "Failed to monitor vocal separation process: {}",
+        "人声分离进程监控失败：{}",
+        "人聲分離程序監控失敗：{}",
+        "Échec de la surveillance du processus de séparation vocale : {}",
+        "Error al supervisar el proceso de separación vocal: {}"
+    ),
+    e!(
+        "人声分離の推論に失敗しました: {}",
+        "Vocal separation inference failed: {}",
+        "人声分离推理失败：{}",
+        "人聲分離推理失敗：{}",
+        "Échec de l'inférence de séparation vocale : {}",
+        "Falló la inferencia de separación vocal: {}"
+    ),
+    e!(
+        "抽出された人声音声ファイルを確認できません: {}",
+        "Could not verify the extracted vocal WAV file: {}",
+        "无法验证提取的人声音频文件：{}",
+        "無法驗證擷取的人聲音訊檔案：{}",
+        "Impossible de vérifier le fichier WAV vocal extrait : {}",
+        "No se puede verificar el archivo WAV vocal extraído: {}"
+    ),
+    e!(
+        "onnxruntime.dll を読み込めません ({}): {}",
+        "Could not load onnxruntime.dll ({}): {}",
+        "无法加载 onnxruntime.dll（{}）：{}",
+        "無法載入 onnxruntime.dll（{}）：{}",
+        "Impossible de charger onnxruntime.dll ({}) : {}",
+        "No se puede cargar onnxruntime.dll ({}): {}"
+    ),
+    e!(
+        "ダウンロードしたファイルの検証（サイズ・SHA-256）に失敗しました: {}",
+        "Downloaded file verification (size / SHA-256) failed: {}",
+        "下载文件校验（大小 / SHA-256）失败：{}",
+        "下載檔案校驗（大小 / SHA-256）失敗：{}",
+        "La vérification du fichier téléchargé (taille / SHA-256) a échoué : {}",
+        "La verificación del archivo descargado (tamaño / SHA-256) falló: {}"
+    ),
+    e!(
+        "ランタイムの展開に失敗しました: {}",
+        "Failed to extract the runtime: {}",
+        "运行时解压失败：{}",
+        "執行環境解壓失敗：{}",
+        "Échec de l'extraction du moteur : {}",
+        "Error al extraer el entorno: {}"
+    ),
+    e!(
+        "展開した {} の整合性（SHA-256）検証に失敗しました。",
+        "Integrity check (SHA-256) failed for extracted {}.",
+        "解压出的 {} 完整性（SHA-256）校验失败。",
+        "解壓出的 {} 完整性（SHA-256）校驗失敗。",
+        "Échec de la vérification d'intégrité (SHA-256) de {} extrait.",
+        "La verificación de integridad (SHA-256) falló para {} extraído."
+    ),
+    e!(
+        "ランタイム内に {} が見つかりません: {}",
+        "{} not found in the runtime package: {}",
+        "运行时包中找不到 {}：{}",
+        "執行環境套件中找不到 {}：{}",
+        "{} introuvable dans le paquet du moteur : {}",
+        "{} no se encontró en el paquete del entorno: {}"
+    ),
+    e!(
+        "実行ファイルパスを取得できません: {}",
+        "Could not get the executable path: {}",
+        "无法获取可执行文件路径：{}",
+        "無法取得執行檔路徑：{}",
+        "Impossible d'obtenir le chemin de l'exécutable : {}",
+        "No se puede obtener la ruta del ejecutable: {}"
+    ),
+    e!(
+        "ファイルを置き換えできません: {}",
+        "Could not replace file: {}",
+        "无法替换文件：{}",
+        "無法取代檔案：{}",
+        "Impossible de remplacer le fichier : {}",
+        "No se puede reemplazar el archivo: {}"
+    ),
+    e!(
+        "ffmpeg の完了待機に失敗しました: {}",
+        "Failed while waiting for ffmpeg to finish: {}",
+        "等待 ffmpeg 完成失败：{}",
+        "等待 ffmpeg 完成失敗：{}",
+        "Échec de l'attente de la fin de ffmpeg : {}",
+        "Error al esperar la finalización de ffmpeg: {}"
+    ),
+    e!(
+        "中止しました。",
+        "Cancelled.",
+        "已取消。",
+        "已取消。",
+        "Annulé.",
+        "Cancelado."
+    ),
+    e!(
+        "ファイルを保存できません: {}",
+        "Could not save file: {}",
+        "无法保存文件：{}",
+        "無法儲存檔案：{}",
+        "Impossible d'enregistrer le fichier : {}",
+        "No se puede guardar el archivo: {}"
+    ),
+    e!(
+        "OrtGetApiBase が見つかりません: {}",
+        "OrtGetApiBase not found: {}",
+        "找不到 OrtGetApiBase：{}",
+        "找不到 OrtGetApiBase：{}",
+        "OrtGetApiBase introuvable : {}",
+        "OrtGetApiBase no encontrado: {}"
     )
 ];

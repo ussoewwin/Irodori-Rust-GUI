@@ -168,17 +168,18 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 - **話し方（Style Caption）**: 最大 2000 文字。セリフ側の Style Caption が空のときに使われます。
 - **アイコン画像**: 「アイコンを選ぶ…」で PNG / JPEG（2MB 以内）を選択すると `voices/<id>/<uid>.png` として保存され、一覧と編集画面に表示されます。「アイコンを削除」で解除します。
 - **変更を保存**: 名前・モデル・話し方を保存します（モデルまたは話し方が変わると参照音声のサンプル revision が更新されます）。
-- **別の音声で置き換え**: 新しい音声または動画（1〜120 秒・動画は音声トラックを抽出）を正規化して参照音声（48kHz モノラル 24-bit WAV）を差し替えます。「選ぶ…」ダイアログのフィルタも音声と動画の両方の拡張子に対応しています。
+- **別の音声で置き換え**: 新しい音声または動画（1〜120 秒）で参照音声を差し替えます。ボタン下の **「人声のみ抽出で置き換え」** チェック（既定 ON）が入っているときは、BGM・音楽を除去する人声抽出回路を非同期ジョブとして実行してから人声のみの WAV（48kHz・モノラル・24-bit）で差し替えます（進捗表示と中止に対応）。チェックを外すと従来のトラック抽出のみで置き換えます。
 
 ### 5.3 手元の音声・動画からクローン登録
 
-「＋ 新しい声を登録する」の上部で **名前**（1〜80 文字・必須）・**モデル**・**話し方（Style Caption・任意）** を入力し、「**手元の音声・動画からクローン登録（1〜120秒）**」（図にも写っている見出し）をクリックして開き、出てくる **「音声・動画ファイル:」の右の「選ぶ…」** ボタンでファイルを選ぶ（フィルタ名は「音声・動画」・パス欄に直接入力／ペーストも可能）から、**「この音声で登録」** を押します（動画を選んだ場合は説明文「動画ファイルを選ぶと音声トラックを自動抽出します…」のとおり自動抽出されます）。
+「＋ 新しい声を登録する」の上部で **名前**（1〜80 文字・必須）・**モデル**・**話し方（Style Caption・任意）** を入力し、「**手元の音声・動画からクローン登録（1〜120秒）**」をクリックして開き、**「音声・動画ファイル:」の右の「選ぶ…」** でファイルを選びます（パス欄への直接入力・ペーストも可能）。**「人声のみ抽出（BGM・音楽を除去）」** チェックが ON（既定）なら BGM・音楽を除去した人声のみの音声を作って登録し、OFF なら単純な音声トラック抽出で登録します。最後に **「この音声で登録」** を押します（人声抽出 ON のときは進捗を表示する非同期ジョブとして動き、画面上部の中止ボタンで中断できます）。
 
 - 対応形式: **音声**（WAV / MP3 / FLAC / OGG / M4A / AAC / Opus / WMA 等）と **動画**（MP4 / MKV / MOV / AVI / WebM / M4V / WMV / FLV / TS / MPG / MPEG 等、FFmpeg が読めるコンテナ全般）。WAV 以外には FFmpeg が必要です。
 - WAV ファイルはモノラルに平均化して 24bit PCM WAV として保存し、非 WAV の音声・動画ファイルは FFmpeg で**先頭の音声トラックのみを抽出**（`-map 0:a:0 -vn -sn -dn`）して 48kHz・モノラル・24bit WAV に変換して保存します。
 - 長さは **1〜120 秒** に制限されます（範囲外はエラー）。
 - **音声トラックがない動画**を選ぶと明示エラー（`No audio track found in ...`）で拒否され、声の登録・中途ファイル・空の声フォルダは残りません。また直接参照音声として指定するクローン合成（CLI `--ref-wav`・HTTP/MCP の `reference_audio`）でも、非 WAV の音声・動画ファイルは合成前に自動で WAV へ変換されます。
 - 保存先: `voices/<id>/<uid>.wav`（`voices/index.json` に登録）。
+- **人声のみ抽出（独立回路）の仕組み**: 入力（動画・音声問わず）から FFmpeg で先頭の音声トラックをステレオ 44.1 kHz に読み込み、HT-Demucs FT のボーカル専門 ONNX モデルを ONNX Runtime で推論して人声成分のみをオーバーラップ加算で分離します。出力はモノラル・**48 kHz・24-bit PCM WAV**（ノイズゲートやエキスパンダーは掛けず語尾を保護）で、`voices/<id>/`（直接参照クローンの場合は `temp/ref_vocal_<hash>.wav` キャッシュ）に保存してからエンジンに渡します。**TTS エンジン（`speech.dll`）とは完全に分離した専用の子プロセス（`vocal-extract`）で実行**され、終了時にメモリが解放されます。処理対象は最大 120 秒（超える場合は先頭 120 秒）です。初回実行時のみ、人声分離モデル（`models/vocal-extract/htdemucs_ft_vocals.onnx`・約 316 MB・MIT）と公式 ONNX Runtime（NuGet `Microsoft.ML.OnnxRuntime` 1.23.2・MIT・`models/vocal-extract/ort/`）を SHA-256 検証つきで自動ダウンロードします（実行には FFmpeg が必要です）。ゲートを掛けないのは実測で語尾が削られて逆にノイズが増えるケースがあったためです。
 
 ### 5.4 言葉から声を作る（ボイスデザイン）
 
@@ -618,6 +619,7 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 | `model` | `irodori-tts-v5:q5_k` | モデル ID（大小無視・MCP と共通の別名解決）。別名: `irodori-tts-v5-small` / `irodori-tts-v5` / `v5` / `default` / `irodori` / `q5_k` / `q5` → Q5_K、`v5-mf` / `mf` / `irodori-tts-v5-small-mf` → MF、`pdd-4` / `pdd4` / `irodori-tts-v5-small-pdd-4step` → PDD-4、`pdd-2` / `pdd2` / `irodori-tts-v5-small-pdd-2step` → PDD-2 |
 | `voice` / `voice_id` / `speaker` | なし | 登録話者の ID または名前（完全一致）。一致すると参照音声を使い、モデル未指定ならその話者のモデル、Style Caption 未指定ならその話者の話し方を使用。`none` / `default` と OpenAI の標準名（`alloy` 等）は参照なし扱い。未知の名前は 400 エラー |
 | `reference_audio` / `ref_wav` | なし | 参照用の音声・動画ファイルのパス（文字列、または長さ 0/1 の配列）。プロジェクトルート相対または絶対。動画は音声トラックを自動抽出・非 WAV は合成時に自動で WAV 化します。存在しないと 400 |
+| `extract_voice` | なし（種類で自動） | `reference_audio` のクローン前に人声抽出で BGM・音楽を除去するか（省略時は動画ファイルなら `true`、音声ファイルなら `false`） |
 | `voice_caption` | なし | 言葉からの声作成。参照音声とは併用不可（400）。v5-MF では不可（400） |
 | `style_caption` / `instructions` | なし | 話し方（Style Caption） |
 | `continuation_wav` + `original_text` | なし | 続き生成。両方必要で、`original_text` が空だと 400 |
@@ -728,6 +730,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 | `--style-caption <text>` | なし | 話し方（Style Caption） |
 | `--voice-caption <text>` | なし | 言葉からの声作成（参照音声とは併用不可・v5-MF 不可） |
 | `--ref-wav <path>` | なし | 参照用の音声**または動画**ファイル（ボイスクローン。動画の音声トラックは FFmpeg で自動抽出） |
+| `--extract-voice` / `--no-extract-voice` | 自動 | `--ref-wav` のクローンで人声抽出（BGM・音楽除去）を強制有効化／無効化します。省略時は動画ファイルなら有効・音声ファイルなら無効です |
 | `--voice-id <id>` | なし | 登録話者 ID。モデル・参照音声・話し方（`--style-caption` 未指定時）を流用 |
 | `--continuation-wav <path>` | なし | 続き生成の先行音声 |
 | `--original-text <text>` | なし | 続き生成の先行文章（`--continuation-wav` と併用） |
@@ -1170,7 +1173,8 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 - **`register_voice`**
   - **引数**:
     - `name`（**必須**・string・trim 後 1〜80 文字）
-    - `audio_path`（**必須**・string・参照元の**音声または動画ファイル**のパス。動画の場合は先頭の音声トラックを抽出します）
+    - `audio_path`（**必須**・string・参照元の音声または動画ファイルのパス）
+    - `extract_voice`（任意・boolean・参照音声を保存する前に独立した人声抽出回路を実行して音楽・BGM を除去するか。省略時の既定値は **動画ファイルなら `true`、音声ファイルなら `false`**）
     - `model`（任意・string・モデル ID または別名。既定 `irodori-tts-v5:q5_k`）
     - `style_caption`（任意・string・最大 2000 文字。既定 `""`）
   - **戻り値**: `ok` (`true`)、`voice`（新規登録された `voice` オブジェクト。`audio` は `voices/<新id>/<ランダム>.wav` の相対パス）。
@@ -1191,7 +1195,8 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
     - 成功すると `revision` が +1 されます。`model` または `style`（実効 Style Caption）が実際に変わった場合は `sound_revision` も同じ新しい `revision` の値になり、変わらなければ `sound_revision` は維持されます（GUI の「変更を保存」と同じロジックです）。
 
 - **`replace_voice_audio`**
-  - **引数**: `voice`（**必須**・string）、`audio_path`（**必須**・string・差し替える音声または動画ファイルのパス。動画は音声トラックを抽出）。
+  - **引数**: `voice`（**必須**・string）、`audio_path`（**必須**・string・差し替える音声または動画ファイルのパス）。
+  - **任意引数**: `extract_voice`（boolean・人声抽出で BGM・音楽を除去してから置き換えるか。省略時の既定値は動画ファイルなら `true`、音声ファイルなら `false`）。
   - **戻り値**: `ok` (`true`)、`voice`（更新後の `voice` オブジェクト）、`duration_seconds` (float, 正規化後の音声の長さ秒数)。
   - **補足・制約**: 入力は 1〜120 秒・正規化は `register_voice` と同じです。**新しいファイル名（`voices/<id>/<別のuid>.wav`）で作成するため、元の古い参照音声ファイルは `voices/<id>/` に残ります**。`revision` と `sound_revision` が +1 されます（`sound_revision` は新しい `revision` と同じ値に更新されます）。
 
@@ -1227,6 +1232,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
     - `model`（任意・string・優先順位: ①この `model` 引数 → ②`voice` 引数で指定した声の `model` → ③既定 `irodori-tts-v5:q5_k`）
     - `voice`（任意・string・登録済みの声の ID または完全一致の名前）
     - `reference_audio`（任意・string・参照用の音声または動画ファイルのパス。非 WAV や動画の音声トラックは合成時に自動で WAV へ変換されます）
+    - `extract_voice`（任意・boolean・`reference_audio` を直接指定（`voice` 未指定）したときに、クローン前に人声抽出で BGM・音楽を除去するか。省略時の既定値は `reference_audio` が動画なら `true`、音声なら `false`）
     - `voice_caption`（任意・string・言葉から声を作る場合の Voice Caption。既定 `""`）
     - `style_caption`（任意・string・Style Caption。優先順位: ①この引数（空でない文字列）→ ②`voice` 指定時はその声の `style` → ③`""`）
     - `continuation_wav`（任意・string・続き生成の元となる音声ファイルパス）

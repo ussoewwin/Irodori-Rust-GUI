@@ -21,6 +21,7 @@ use crate::store::{
 
 #[derive(Debug, Clone)]
 pub enum JobMsg {
+    VoicesChanged { select_voice_id: Option<String>, clear_clone_input: bool },
     Progress { label: String, fraction: Option<f32> },
     CardDone { card_id: String, result: CardResult, status: String, error: String },
     CardError { card_id: String, error: String },
@@ -235,7 +236,26 @@ impl Engine {
                 .and_then(|e| e.to_str())
                 .map(|e| e.eq_ignore_ascii_case("wav"))
                 .unwrap_or(false);
-            let ffi_ref: PathBuf = if is_wav_ext {
+            let ffi_ref: PathBuf = if job.extract_ref_voice {
+                let cache_dir = root.join("temp");
+                std::fs::create_dir_all(&cache_dir)
+                    .map_err(|e| trf!("お手本音声を読めません: {}", e))?;
+                let cached = cache_dir.join(format!("ref_vocal_{}.wav", &sig[..16]));
+                let reuse = cached.is_file()
+                    && audio::wav_duration_seconds(&cached).map(|d| d > 0.0).unwrap_or(false);
+                if !reuse {
+                    let cancel_ref: &AtomicBool = &cancel;
+                    crate::vocal_extract::extract_clean_voice(
+                        root,
+                        ref_wav,
+                        &cached,
+                        &mut |_label: &str, _f: f32| {},
+                        cancel_ref,
+                    )
+                    .map_err(|e| trf!("お手本音声の読み込みに失敗しました ({}): {}", ref_wav.display(), e))?;
+                }
+                cached
+            } else if is_wav_ext {
                 ref_wav.clone()
             } else {
                 let cache_dir = root.join("temp");
@@ -341,6 +361,7 @@ pub struct SynthJob {
     pub voice_caption: String,
     pub style_caption: String,
     pub reference_wav: Option<PathBuf>,
+    pub extract_ref_voice: bool,
     pub continuation_wav: Option<PathBuf>,
     pub original_text: Option<String>,
     pub generation: Generation,
@@ -525,6 +546,7 @@ pub fn spawn_generate(
                 voice_caption: String::new(),
                 style_caption: req.style_caption.clone(),
                 reference_wav: Some(req.voice_audio.clone()),
+                extract_ref_voice: false,
                 continuation_wav: cont_wav,
                 original_text: orig_text,
                 generation: req.generation.clone(),
@@ -765,6 +787,7 @@ pub fn spawn_design(
                 voice_caption: voice_caption.clone(),
                 style_caption: style_caption.clone(),
                 reference_wav: None,
+                extract_ref_voice: false,
                 continuation_wav: None,
                 original_text: None,
                 generation: generation.clone(),
@@ -876,6 +899,22 @@ pub fn register_voice_from_audio(
     style_caption: &str,
     audio_source: &Path,
 ) -> Result<Voice, String> {
+    register_voice_from_audio_with(root, voices, name, model_id, style_caption, audio_source, false, None, None)
+}
+
+/// Register a voice from an audio/video source. When `extract_voice` is true, the dedicated
+/// vocal-separation circuit (music/BGM removal, separate process from TTS) produces the reference WAV.
+pub fn register_voice_from_audio_with(
+    root: &Path,
+    voices: &mut Vec<Voice>,
+    name: &str,
+    model_id: &str,
+    style_caption: &str,
+    audio_source: &Path,
+    extract_voice: bool,
+    mut on_progress: Option<&mut dyn FnMut(&str, f32)>,
+    cancel: Option<&AtomicBool>,
+) -> Result<Voice, String> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 80 {
         return Err(t("話者名を1～80文字で入力してください。").to_string());
@@ -886,7 +925,18 @@ pub fn register_voice_from_audio(
     }
     let vid = store::uid();
     let target = root.join("voices").join(&vid).join(format!("{}.wav", &store::uid()[..12]));
-    let norm_res = audio::normalize_to_wav(root, audio_source, &target);
+    let norm_res = if extract_voice {
+        let dummy_cancel = AtomicBool::new(false);
+        let cancel_ref: &AtomicBool = cancel.unwrap_or(&dummy_cancel);
+        let mut forward = |label: &str, f: f32| {
+            if let Some(cb) = on_progress.as_deref_mut() {
+                cb(label, f);
+            }
+        };
+        crate::vocal_extract::extract_clean_voice(root, audio_source, &target, &mut forward, cancel_ref)
+    } else {
+        audio::normalize_to_wav(root, audio_source, &target)
+    };
     let duration = match norm_res {
         Ok(()) => audio::wav_duration_seconds(&target).unwrap_or(0.0),
         Err(e) => {
@@ -922,4 +972,61 @@ pub fn register_voice_from_audio(
     voices.push(voice.clone());
     store::save_voices(root, voices)?;
     Ok(voice)
+}
+
+/// Replace a registered voice's reference audio (by voice id) and return the updated voice and duration.
+/// When `extract_voice` is true, runs the dedicated vocal-extraction circuit first.
+pub fn replace_voice_audio_with(
+    root: &Path,
+    voice_id: &str,
+    audio_source: &Path,
+    extract_voice: bool,
+    mut on_progress: Option<&mut dyn FnMut(&str, f32)>,
+    cancel: Option<&AtomicBool>,
+    range_err: &str,
+) -> Result<(Voice, f64), String> {
+    if !audio_source.is_file() {
+        return Err(t("参照音声ファイルが見つかりません。").to_string());
+    }
+    let mut voices = store::load_voices(root);
+    let idx = voices
+        .iter()
+        .position(|v| v.id == voice_id)
+        .ok_or_else(|| t("編集対象の話者が見つかりません。").to_string())?;
+    let target = root
+        .join("voices")
+        .join(&voices[idx].id)
+        .join(format!("{}.wav", &store::uid()[..12]));
+    let norm_res = if extract_voice {
+        let dummy_cancel = AtomicBool::new(false);
+        let cancel_ref: &AtomicBool = cancel.unwrap_or(&dummy_cancel);
+        let mut forward = |label: &str, f: f32| {
+            if let Some(cb) = on_progress.as_deref_mut() {
+                cb(label, f);
+            }
+        };
+        crate::vocal_extract::extract_clean_voice(root, audio_source, &target, &mut forward, cancel_ref)
+    } else {
+        audio::normalize_to_wav(root, audio_source, &target)
+    };
+    let duration = match norm_res {
+        Ok(()) => audio::wav_duration_seconds(&target).unwrap_or(0.0),
+        Err(e) => {
+            let _ = std::fs::remove_file(&target);
+            return Err(e);
+        }
+    };
+    if !(1.0..=120.0).contains(&duration) {
+        let _ = std::fs::remove_file(&target);
+        return Err(range_err.to_string());
+    }
+    let rel = target
+        .strip_prefix(root)
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| target.to_string_lossy().into_owned());
+    voices[idx].audio = rel;
+    voices[idx].revision = voices[idx].revision.wrapping_add(1);
+    voices[idx].sound_revision = voices[idx].revision;
+    store::save_voices(root, &voices)?;
+    Ok((voices[idx].clone(), duration))
 }
