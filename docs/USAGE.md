@@ -315,7 +315,7 @@ Expand **`Generation settings (all lines)`** (`▸ Generation settings (all line
 
 ### 6.7 Voice Effects (Volume, Pitch, Intonation, Pauses, Emotions)
 
-An A.I.VOICE Editor-style parameter panel is available per card at the top of the Editor's scrollable area as **Voice effects (volume, pitch, intonation, pauses, emotion)** (a collapsible section, open by default; scrolling moves it together with the rest of the card settings). Controls are laid out as **vertical sliders side by side** — label above, vertical slider in the middle, numeric value box below — grouped into volume/pitch/intonation, short/long pauses and joy/anger/sadness. **Reset defaults** (button below the sliders) restores all values. You can also type exact values directly into the numeric boxes below each slider.
+A per-card voice effects panel is available at the top of the Editor's scrollable area as **Voice effects (volume, pitch, intonation, pauses, emotion)** (a collapsible section, open by default; scrolling moves it together with the rest of the card settings). Controls are laid out as **vertical sliders side by side** — label above, vertical slider in the middle, numeric value box below — grouped into volume/pitch/intonation, short/long pauses and joy/anger/sadness. **Reset defaults** (button below the sliders) restores all values. You can also type exact values directly into the numeric boxes below each slider.
 
 | Control | Default | Range | Implementation |
 |---|---:|---|---|
