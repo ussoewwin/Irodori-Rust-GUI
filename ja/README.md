@@ -14,7 +14,7 @@
 
 **Rust** で書かれた Windows 向けネイティブデスクトップ音声スタジオです。推論エンジンは **speech.cpp v0.19.0**（GGML / Vulkan / CPU、MIT License）を `speech.dll` の C ABI 経由で呼び出します。
 
-**ドキュメント:** [使用解説書（日本語）](../docs/USAGE.ja.md) ｜ [User Guide (English)](../docs/USAGE.md)
+**ドキュメント:** [使用解説書（日本語）](../docs/USAGE.ja.md) ｜ [User Guide (English)](../docs/USAGE.md) ｜ [Changelog](../md/changelog.md)
 
 - 対応モデル（すべて MIT・厳選 9 種 — 各系統とも Q8_0 ではなく最大精度の非量子化フルサイズ F16 を選択可能）
   - 標準 v5（40 ステップ・**F16** / Q8_0 / Q5_K）— 言葉からの声作成・CFG 対応（F16 は非量子化フルサイズの最高精度版・約 2.75 GB）

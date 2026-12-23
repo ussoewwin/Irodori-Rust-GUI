@@ -14,7 +14,7 @@
 
 A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engine is **speech.cpp v0.19.0** (GGML / Vulkan / CPU, MIT License), called through the C ABI of `speech.dll`.
 
-**Documentation:** [User Guide (English)](docs/USAGE.md) ｜ [使用解説書（日本語）](docs/USAGE.ja.md)
+**Documentation:** [User Guide (English)](docs/USAGE.md) ｜ [使用解説書（日本語）](docs/USAGE.ja.md) ｜ [Changelog](md/changelog.md)
 
 - Supported models (9 curated MIT GGUF models — every family offers full-size non-quantized F16 alongside Q8_0, plus Q5_K for standard v5)
   - Standard v5 (40 steps, F16 / Q8_0 / Q5_K) — voice design from captions, CFG; **F16** is the maximum-quality non-quantized full-size model (~2.75 GB)
