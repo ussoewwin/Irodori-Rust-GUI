@@ -671,14 +671,28 @@ impl App {
                         }
                     }
                 }
-                let selection = egui::text_edit::TextEditState::load(ui.ctx(), text_edit_id)
+                // Remember the selection while the text box owns focus (or the pointer is over it).
+                // Moving the pointer to a tag button or clicking that button otherwise collapses
+                // TextEditState's selection before `clicked()` runs, which would insert an empty tag
+                // instead of wrapping the words the user selected.
+                let live_selection = egui::text_edit::TextEditState::load(ui.ctx(), text_edit_id)
                     .and_then(|st| st.cursor.char_range())
                     .map(|range| {
                         let [a, b] = range.sorted_cursors();
-                        let a = a.index.0;
-                        let b = b.index.0;
-                        (a.min(b), a.max(b))
+                        (a.index.0.min(b.index.0), a.index.0.max(b.index.0))
                     });
+                let sel_memory_id = ui.make_persistent_id("card_text_tag_selection");
+                let pointer_over_text = ui.ctx().pointer_latest_pos().map(|p| completion.text_edit.response.rect.contains(p)).unwrap_or(false);
+                if ui.ctx().memory(|m| m.has_focus(text_edit_id)) || pointer_over_text {
+                    if let Some(sel) = live_selection {
+                        ui.data_mut(|d| d.insert_temp(sel_memory_id, (card.id.clone(), sel)));
+                    }
+                }
+                let selection = ui
+                    .data_mut(|d| d.get_temp::<(String, (usize, usize))>(sel_memory_id))
+                    .filter(|(cid, _)| cid == &card.id)
+                    .map(|(_, sel)| sel)
+                    .or(live_selection);
                 let mut new_cursor: Option<usize> = None;
                 ui.horizontal_wrapped(|ui| {
                     for (tag, hint_key) in [

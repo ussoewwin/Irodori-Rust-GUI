@@ -294,7 +294,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 | `cfg_scale_text` | 3.0 | 0〜10 | テキスト guidance 強度（標準 v5 のみ有効） |
 | `cfg_scale_speaker` | 5.0 | 0〜10 | 話者 guidance 強度（標準 v5 のみ） |
 | `cfg_scale_voice` | 3.0 | 0〜10 | Voice caption guidance 強度（標準 v5 のみ） |
-| `cfg_scale_style` | 5.0 | 0〜10 | Style caption guidance 強度（標準 v5 のみ） |
+| `cfg_scale_style` | 5.0 | 0〜10 | Style caption guidance 強度（標準 v5 のみ）。0 より大きい非既定値を使う場合は Style Caption が必要（空のまま変えると speech.cpp が拒否します） |
 | `cfg_scale_tag` | 5.0 | 0〜10 | タグ guidance 強度（標準 v5 のみ） |
 | `cfg_guidance_mode` | `independent` | `independent` / `alternating` | CFG の実行方式 |
 | `cfg_min_t` / `cfg_max_t` | 0.5 / 1.0 | 0〜1 | text/speaker の guidance 区間（`min_t <= max_t`） |
@@ -633,6 +633,8 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 | `seconds` | なし | 0.5〜60 |
 | `duration_scale` | 1.0 | 0.5〜1.5 |
 | `cfg_scale_text` / `cfg_scale_speaker` / `cfg_scale_voice` / `cfg_scale_style` / `cfg_scale_tag` | 3 / 5 / 3 / 5 / 5 | 0〜10（標準 v5 のみ有効） |
+
+ ⚠️ speech.cpp は各 CFG の対象条件が存在する場合にのみその値を受け付けます（`cfg_scale_speaker` は参照音声、`cfg_scale_voice` は `voice_caption`、`cfg_scale_style` は空でない Style Caption が必要）。対象条件が空のときに既定値と異なる値（0 より大きい値）を指定すると、合成が `a request without ... has nothing for ... to guide by`（または `no speaker condition`）で失敗します。
 | `cfg_guidance_mode` | `independent` | `independent` / `alternating` |
 | `cfg_min_t` / `cfg_max_t` | 0.5 / 1.0 | 0〜1（`min_t <= max_t`） |
 | `cfg_min_t_voice` / `cfg_min_t_style` / `cfg_min_t_tag` | 0.7 | 0〜1 |
@@ -1010,7 +1012,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 | `cfg_scale_text` | number | 0〜10 | `3.0`（標準 v5 のみ有効） |
 | `cfg_scale_speaker` | number | 0〜10 | `5.0`（標準 v5 のみ） |
 | `cfg_scale_voice` | number | 0〜10 | `3.0`（標準 v5 のみ。内部では `cfg_scale_voice_caption` として渡されます） |
-| `cfg_scale_style` | number | 0〜10 | `5.0`（標準 v5 のみ。内部では `cfg_scale_instructions` として渡されます） |
+| `cfg_scale_style` | number | 0〜10 | `5.0`（標準 v5 のみ。内部では `cfg_scale_instructions` として渡されます）。0 より大きい非既定値にする場合は空でない Style Caption が必要 |
 | `cfg_scale_tag` | number | 0〜10 | `5.0`（標準 v5 のみ） |
 | `cfg_guidance_mode` | string | `"independent"` / `"alternating"` | `"independent"` |
 | `cfg_min_t` | number | 0〜1 | `0.5` |

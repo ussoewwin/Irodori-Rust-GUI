@@ -469,7 +469,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 | `cfg_scale_text` | number | 0〜10 | `3.0`（標準 v5 のみ有効） |
 | `cfg_scale_speaker` | number | 0〜10 | `5.0`（標準 v5 のみ） |
 | `cfg_scale_voice` | number | 0〜10 | `3.0`（標準 v5 のみ。内部では `cfg_scale_voice_caption` として渡されます） |
-| `cfg_scale_style` | number | 0〜10 | `5.0`（標準 v5 のみ。内部では `cfg_scale_instructions` として渡されます） |
+| `cfg_scale_style` | number | 0〜10 | `5.0`（標準 v5 のみ。内部では `cfg_scale_instructions` として渡されます）。0 より大きい非既定値にする場合は空でない Style Caption が必要（下記注記） |
 | `cfg_scale_tag` | number | 0〜10 | `5.0`（標準 v5 のみ） |
 | `cfg_guidance_mode` | string | `"independent"` / `"alternating"` | `"independent"` |
 | `cfg_min_t` | number | 0〜1 | `0.5` |
@@ -477,6 +477,8 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 | `cfg_min_t_voice` | number | 0〜1 | `0.7` |
 | `cfg_min_t_style` | number | 0〜1 | `0.7` |
 | `cfg_min_t_tag` | number | 0〜1 | `0.7` |
+
+ ⚠️ speech.cpp は各 CFG の対象条件が存在する場合にのみその値を受け付けます（`cfg_scale_speaker` は参照音声、`cfg_scale_voice` は `voice_caption`、`cfg_scale_style` は空でない Style Caption が必要）。対象条件が空のときに既定値と異なる値（0 より大きい値）を指定すると、合成が `a request without ... has nothing for ... to guide by`（または `no speaker condition`）で失敗します。
 | `sway_coeff` | number | -1〜1.5 | `-1.0` |
 | `seconds` | number | 0.5〜60 | キー省略で自動長さ |
 | `speaker_kv_scale` | number | 0.01〜10 | キー省略で未指定（モデル既定） |

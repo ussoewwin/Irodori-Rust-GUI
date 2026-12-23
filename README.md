@@ -469,7 +469,7 @@ The `generation` argument is a JSON object in which you pass **only the fields y
 | `cfg_scale_text` | number | 0–10 | `3.0` (standard v5 only) |
 | `cfg_scale_speaker` | number | 0–10 | `5.0` (standard v5 only) |
 | `cfg_scale_voice` | number | 0–10 | `3.0` (passed to speech.cpp as `cfg_scale_voice_caption`; standard v5 only) |
-| `cfg_scale_style` | number | 0–10 | `5.0` (passed to speech.cpp as `cfg_scale_instructions`; standard v5 only) |
+| `cfg_scale_style` | number | 0–10 | `5.0` (passed to speech.cpp as `cfg_scale_instructions`; standard v5 only). Requires a non-empty Style Caption when set to a non-default value > 0 (see note below) |
 | `cfg_scale_tag` | number | 0–10 | `5.0` (standard v5 only) |
 | `cfg_guidance_mode` | string | `"independent"` / `"alternating"` | `"independent"` |
 | `cfg_min_t` | number | 0–1 | `0.5` |
@@ -477,6 +477,8 @@ The `generation` argument is a JSON object in which you pass **only the fields y
 | `cfg_min_t_voice` | number | 0–1 | `0.7` |
 | `cfg_min_t_style` | number | 0–1 | `0.7` |
 | `cfg_min_t_tag` | number | 0–1 | `0.7` |
+
+ ⚠️ speech.cpp requires the matching condition to be non-empty: `cfg_scale_speaker` needs reference audio, `cfg_scale_voice` needs `voice_caption`, and `cfg_scale_style` needs a non-empty Style Caption (e.g. `style_caption`). Setting one of them to a non-default value (`> 0`) while its condition is empty fails synthesis with `a request without ... has nothing for ... to guide by` (or `no speaker condition`).
 | `sway_coeff` | number | -1 to 1.5 | `-1.0` |
 | `seconds` | number | 0.5–60 | omitted (`null` internally) → automatic length |
 | `speaker_kv_scale` | number | 0.01–10 | omitted → model default |
