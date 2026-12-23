@@ -851,6 +851,195 @@ pub fn apply_dictionary_preserving_tags(text: &str, dict: &Dictionary) -> String
     out
 }
 
+// ------------------------------------------------------------------ tags & style helpers
+
+/// The seven scoped (range) tags of the control-token markup.
+pub const SCOPED_TAGS: [&str; 7] = ["soft", "whisper", "emphasis", "stress", "slow", "fast", "forceful"];
+
+/// One-click free-form tag presets shown in the editor.
+pub const FREEFORM_TAG_PRESETS: [&str; 4] = [
+    "[calm, measured narration]",
+    "[pause]",
+    "[soft breathy giggle]",
+    "[stern, commanding]",
+];
+
+/// Style Caption presets (Japanese prompt sentences accepted by the model).
+pub const STYLE_CAPTION_PRESETS: [&str; 6] = [
+    "落ち着いたナレーション。一定のペースで、明瞭に語る。",
+    "明るく元気に、親しみやすく話す。",
+    "ささやくように、静かに丁寧に話す。",
+    "ゆっくり落ち着いて、聞き取りやすく話す。",
+    "早口で活発に、生き生きと話す。",
+    "厳しく、はっきりと。",
+];
+
+/// A problem found in the inline tag markup of a line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TagIssue {
+    /// `<foo>` / `</foo>` that is not one of [`SCOPED_TAGS`].
+    UnknownScoped(String),
+    /// `<soft>` that is never closed.
+    Unclosed(String),
+    /// `</soft>` without an opening tag.
+    UnexpectedClose(String),
+    /// A closing tag that does not match the innermost open scoped tag.
+    MismatchedClose { open: String, found: String },
+}
+
+fn char_to_byte(text: &str, char_index: usize) -> usize {
+    text.char_indices()
+        .nth(char_index)
+        .map(|(b, _)| b)
+        .unwrap_or(text.len())
+}
+
+fn is_word_tag_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// Check the `<...>` tokens of a line and report problems with scoped tags, in input order.
+/// Free-form `[...]` tags are never reported and never cause problems.
+pub fn tag_issues(text: &str) -> Vec<TagIssue> {
+    let mut issues = Vec::new();
+    let mut stack: Vec<String> = Vec::new();
+    let mut i = 0usize;
+    while i < text.len() {
+        if let Some(end) = tag_end_at(text, i) {
+            let tok = &text[i..end];
+            if tok.starts_with('<') {
+                let inner = &tok[1..tok.len() - 1];
+                if let Some(raw_name) = inner.strip_prefix('/') {
+                    let name = raw_name.trim();
+                    if is_word_tag_name(name) {
+                        if !SCOPED_TAGS.contains(&name) {
+                            issues.push(TagIssue::UnknownScoped(format!("</{name}>")));
+                        } else if let Some(pos) = stack.iter().rposition(|n| n == name) {
+                            if pos + 1 != stack.len() {
+                                let open = stack.remove(pos + 1);
+                                issues.push(TagIssue::MismatchedClose {
+                                    open,
+                                    found: name.to_string(),
+                                });
+                                stack.truncate(pos + 1);
+                            }
+                            stack.pop();
+                        } else {
+                            issues.push(TagIssue::UnexpectedClose(name.to_string()));
+                        }
+                    }
+                } else {
+                    let name = inner.trim();
+                    if is_word_tag_name(name) {
+                        if SCOPED_TAGS.contains(&name) {
+                            stack.push(name.to_string());
+                        } else {
+                            issues.push(TagIssue::UnknownScoped(format!("<{name}>")));
+                        }
+                    }
+                }
+            }
+            i = end;
+        } else {
+            i += text[i..].chars().next().unwrap().len_utf8();
+        }
+    }
+    for name in stack {
+        issues.push(TagIssue::Unclosed(name));
+    }
+    issues
+}
+
+/// True when `text` contains at least one `[...]` or `<...>` tag token.
+pub fn has_any_tag(text: &str) -> bool {
+    let mut i = 0usize;
+    while i < text.len() {
+        if tag_end_at(text, i).is_some() {
+            return true;
+        }
+        i += text[i..].chars().next().unwrap().len_utf8();
+    }
+    false
+}
+
+/// Insert `insert` at character index `char_pos` (clamped) and return the new text plus the
+/// character cursor position right after the inserted text.
+pub fn insert_at_char(text: &str, char_pos: usize, insert: &str) -> (String, usize) {
+    let char_count = text.chars().count();
+    let pos = char_pos.min(char_count);
+    let byte = char_to_byte(text, pos);
+    let mut out = String::with_capacity(text.len() + insert.len());
+    out.push_str(&text[..byte]);
+    out.push_str(insert);
+    out.push_str(&text[byte..]);
+    (out, pos + insert.chars().count())
+}
+
+/// Wrap the selected character range with `<tag>...</tag>`. With a collapsed selection, insert
+/// `<tag></tag>` and return the cursor between the tags so typing fills the span.
+/// Returns the new text and the resulting character cursor position.
+pub fn wrap_selection_with_tag(text: &str, sel: Option<(usize, usize)>, tag: &str) -> (String, usize) {
+    let char_count = text.chars().count();
+    let (a, b) = match sel {
+        Some((a, b)) => {
+            let (a, b) = if a <= b { (a, b) } else { (b, a) };
+            (a.min(char_count), b.min(char_count))
+        }
+        None => (char_count, char_count),
+    };
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let open_len = open.chars().count();
+    let close_len = close.chars().count();
+    let mut out = String::with_capacity(text.len() + open.len() + close.len());
+    if a == b {
+        let byte = char_to_byte(text, a);
+        out.push_str(&text[..byte]);
+        out.push_str(&open);
+        out.push_str(&close);
+        out.push_str(&text[byte..]);
+        (out, a + open_len)
+    } else {
+        let start = char_to_byte(text, a);
+        let end = char_to_byte(text, b);
+        out.push_str(&text[..start]);
+        out.push_str(&open);
+        out.push_str(&text[start..end]);
+        out.push_str(&close);
+        out.push_str(&text[end..]);
+        (out, b + open_len + close_len)
+    }
+}
+
+/// Append a style sentence, separating with `。` only when the existing text does not already end
+/// with sentence punctuation.
+pub fn append_style_sentence(current: &mut String, extra: &str) {
+    let extra = extra.trim();
+    if extra.is_empty() {
+        return;
+    }
+    let trimmed = current.trim_end();
+    if trimmed.is_empty() {
+        *current = extra.to_string();
+        return;
+    }
+    let needs_sep = !matches!(
+        trimmed.chars().last(),
+        Some('。') | Some('.') | Some('！') | Some('!') | Some('？') | Some('?')
+    );
+    let mut out = trimmed.to_string();
+    if needs_sep {
+        out.push('。');
+    }
+    out.push_str(extra);
+    *current = out;
+}
+
 fn char_seconds(ch: char) -> f64 {
     match ch {
         '。' | '！' | '？' | '!' | '?' => 0.38,
@@ -1013,7 +1202,6 @@ pub fn split_text(text: &str, dict: &Dictionary, scale: f64, target: f64) -> Res
         start = end;
     }
 
-    const SCOPED: [&str; 7] = ["soft", "whisper", "emphasis", "stress", "slow", "fast", "forceful"];
     let mut stack: Vec<String> = Vec::new();
     let mut out: Vec<String> = Vec::new();
     for chunk in chunks {
@@ -1033,7 +1221,7 @@ pub fn split_text(text: &str, dict: &Dictionary, scale: f64, target: f64) -> Res
                         if stack.last().map(|s| s.as_str()) == Some(close) {
                             stack.pop();
                         }
-                    } else if SCOPED.contains(&name) {
+                    } else if SCOPED_TAGS.contains(&name) {
                         stack.push(name.to_string());
                     }
                 }
@@ -1377,5 +1565,44 @@ mod tests {
         assert_eq!(legacy.output_format, "wav");
         assert_eq!(legacy.mp3_mode, "vbr");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn tag_issues_reports_scoped_problems() {
+        assert!(tag_issues("[calm, measured narration]こんにちは。<soft>やさしく</soft>").is_empty());
+        assert!(tag_issues("a < b と 1 > 0 はタグではない").is_empty());
+        assert_eq!(tag_issues("<Whisper>x</Whisper>"), vec![
+            TagIssue::UnknownScoped("<Whisper>".to_string()),
+            TagIssue::UnknownScoped("</Whisper>".to_string()),
+        ]);
+        assert_eq!(tag_issues("a<soft>b"), vec![TagIssue::Unclosed("soft".to_string())]);
+        assert_eq!(tag_issues("a</soft>b"), vec![TagIssue::UnexpectedClose("soft".to_string())]);
+        assert_eq!(tag_issues("<soft><fast>x</soft></fast>"), vec![
+            TagIssue::MismatchedClose { open: "fast".to_string(), found: "soft".to_string() },
+            TagIssue::UnexpectedClose("fast".to_string()),
+        ]);
+        assert!(has_any_tag("[pause]はい"));
+        assert!(!has_any_tag("タグなしの文です"));
+    }
+
+    #[test]
+    fn tag_wrap_and_style_helpers_use_char_indices() {
+        let (text, cursor) = wrap_selection_with_tag("あいうえお", Some((1, 3)), "whisper");
+        assert_eq!(text, "あ<whisper>いう</whisper>えお");
+        assert_eq!(cursor, "あ<whisper>いう</whisper>".chars().count());
+        let (text2, cursor2) = wrap_selection_with_tag("あいう", Some((2, 2)), "soft");
+        assert_eq!(text2, "あい<soft></soft>う");
+        assert_eq!(cursor2, 2 + "<soft>".chars().count());
+        let (text3, cursor3) = insert_at_char("あいう", 1, "[pause]");
+        assert_eq!(text3, "あ[pause]いう");
+        assert_eq!(cursor3, 1 + "[pause]".chars().count());
+        let mut style = String::new();
+        append_style_sentence(&mut style, "落ち着いたナレーション。");
+        assert_eq!(style, "落ち着いたナレーション。");
+        append_style_sentence(&mut style, "明るく。");
+        assert_eq!(style, "落ち着いたナレーション。明るく。");
+        let mut style2 = "落ち着いた".to_string();
+        append_style_sentence(&mut style2, "明るく");
+        assert_eq!(style2, "落ち着いた。明るく");
     }
 }

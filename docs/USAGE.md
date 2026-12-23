@@ -77,7 +77,7 @@ The window consists of **six regions** from top to bottom and left to right:
 | 3 | **Script toolbar (row 1 & 2)** | `Script name:`, `New script`, `Save`, `↶ Undo`, `↷ Redo` / `Save input data…`, `Load input data…`, `Save combined WAV…`, `Save combined MP3…`, `Save combined ZIP…`, `■ Stop playback` | Script-level operations (see 6.1 for each button). Only shown on the **Audio** tab. |
 | 4 | **Line selector & edit buttons** | `Lines: 1. ...`, `2. ...`, `3. ...` / `+ Add`, `↑ Up`, `↓ Down`, `Duplicate`, `Delete`, `Auto-split long text` | Switch the active card or add/reorder/duplicate/delete/split cards. Only shown on the **Audio** tab. |
 | 5 | **Voice effects panel** | `Voice effects (volume, pitch, intonation, pauses, emotion)` with 8 vertical sliders | Top of the card's scrollable area (open by default). Moves up when you scroll down. Detailed in **6.7**. |
-| 6 | **Text & voice settings (scrollable)** | `Text to read (tags allowed):` and the text box below it (scroll further down for the rest) | The rest of the selected card's inputs: voice, Style Caption, continuation, speed, trailing silence, status, generation settings and the generate buttons. Detailed in **6.2** and **6.5**. |
+| 6 | **Text & voice settings (scrollable)** | `Text to read (tags allowed):` and the text box below it, plus the tag insert buttons and tag hint beneath (scroll further down for the rest) | The rest of the selected card's inputs: voice, Style Caption, continuation, speed, trailing silence, status, generation settings and the generate buttons. Detailed in **6.2** and **6.5**. |
 
 **Left menu labels in each UI language**
 
@@ -238,7 +238,7 @@ Each candidate reads a **fixed Japanese sample sentence** (`REGISTRATION_SAMPLE_
 
 | Field | Description |
 |---|---|
-| Text to read (tags allowed) | Line to speak. Supports tags like `[calm, measured narration]` and scoped tags like `<soft>…</soft>` |
+| Text to read (tags allowed) | Line to speak. Supports free-form tags like `[calm, measured narration]` and the 7 scoped tags like `<soft>…</soft>`. Buttons below the box insert tags; tag mistakes show warnings and untagged text shows a hint |
 | Voice | Registered speaker. Missing/unregistered voices show a warning and block generation |
 | Style Caption (empty = voice style) | Per-card style; falls back to the voice's Style Caption when empty |
 | Continue from previous line | Enabled on card 2 and later. Conditions on the previous card's rendered audio and text (the previous card must be generated first) |
@@ -249,8 +249,13 @@ Each candidate reads a **fixed Japanese sample sentence** (`REGISTRATION_SAMPLE_
 
 **What you see in the screenshot above** (the scroll area scrolled down below the voice effects panel, with **line 1** selected):
 - **Text to read (tags allowed):** — multi-line text box (below the `Lines:` selector).
+- **Range tags (wrap the selection):** — seven buttons `<soft>` `<whisper>` `<emphasis>` `<stress>` `<slow>` `<fast>` `<forceful>`. With text selected in the box, clicking wraps the selection in `<tag>…</tag>`; with no selection, it inserts `<tag></tag>` at the cursor and places the caret between the tags (hover shows each tag's meaning).
+- **Free-form tags [..] (insert at cursor):** — preset buttons `[calm, measured narration]`, `[pause]`, `[soft breathy giggle]`, `[stern, commanding]`; inserted at the cursor (end of the selection when text is selected).
+- **Tag check and hint:** — unclosed scoped tags, closing tags without an opener, unknown tags and mismatched nesting are reported in orange (warnings only; generation is still allowed). Text with no tags at all shows `No tags. Untagged lines tend to read flat; placing [calm, measured narration] at the start helps add expression.` (shown in the screenshot too).
 - **Voice:** — dropdown showing the selected voice and its model in parentheses (`Bright assistant (v5 Q5_K)`).
 - **Style Caption (empty = voice style):** — box showing placeholder hint text (`Calm narration. Steady pace, clear delivery.`) in gray when left empty.
+- **Presets:** — six buttons (`落ち着いたナレーション。一定のペースで、明瞭に語る。`, `明るく元気に、親しみやすく話す。`, `ささやくように、静かに丁寧に話す。`, `ゆっくり落ち着いて、聞き取りやすく話す。`, `早口で活発に、生き生きと話す。`, `厳しく、はっきりと。`); clicking appends the sentence to Style Caption (separated by `。` when the existing text does not end with sentence punctuation).
+- **Using style and tags (3 control layers)** — collapsible (closed by default): the Voice / Style / Tags layers, the 7 scoped tags, free-form tags being most stable in English, and putting `[calm, measured narration]` at the start of untagged lines.
 - **Continue from previous line** — **grayed out here because this is line 1** (continuation is only possible from line 2 onward).
 - **Speed:** (`1.00 × (0.75–1.50)`) and **Trailing silence:** (`0.2 s (0–10)` in the screenshot because this card was created with 0.2 s of trailing silence).
 - **Status: Not generated** — shown before any synthesis has been run on this card (internal status strings are stored in Japanese in the script file, and translated on screen via `status_label` — e.g. `未生成` → `Not generated`, `完了` → `Done`, `失敗` → `Failed`). Once a result exists, the status area also shows **seed**, a shortened WAV path (full path on hover), **▶ Play**, and the **exported path**.
