@@ -62,25 +62,37 @@ Models are not downloaded initially. On first launch the app creates default set
 
 ## 3. Screen Layout
 
-```text
-┌──────────────────────────────────────────────────────────────────────┐
-│ Top bar: Irodori-Rust v0.1.0 | Device [Auto (GPU first) ▼] | Idle/progress │
-├──────────────┬───────────────────────────────────────────────────────┤
-│ Left menu    │ Main panel (active tab)                               │
-│  Editor      │                                                       │
-│  Voices      │                                                       │
-│  Models      │                                                       │
-│  Dictionary  │                                                       │
-│  Settings    │                                                       │
-│  Credits     │                                                       │
-│  Open output folder                                                  │
-└──────────────┴───────────────────────────────────────────────────────┘
-```
+Below is the main window in the **English UI** (`Settings` → `Language` → `English`).
 
-- **Top bar**: device selector (`Auto (GPU first)` / `GPU` / `CPU` / detected device names). While busy it shows a spinner, progress bar, and a **Stop** button. Errors are shown in red; completion messages in gray.
-- **Left menu**: switches tabs, opens the export folder in Explorer, and shows voice/model counts. A rounded rabbit logo is shown at the bottom of the left menu when there is enough room.
-- **Language**: the UI language selector is at the top of Settings (6 languages). Switching applies immediately and is saved to `config/settings.json`.
-- **Device changes** are saved and take effect the next time a model is loaded (next generation or voice design). To switch immediately, press **Unload model from memory** in Settings.
+![Main window in English UI](images/en/01-editor-effects.png)
+
+*(Note: the screenshots in this guide were taken on a workspace with registered sample voices and a 3-line demo script. Fresh installs start with 0 voices and 1 empty line.)*
+
+The window consists of **six regions** from top to bottom and left to right:
+
+| # | Region | What is shown in the screenshot above | Role |
+|---|---|---|---|
+| 1 | **Top bar** | Rabbit icon, `Irodori-Rust v0.1.0`, `Device: [Auto (GPU first) ▼]`, `Idle` | Always visible on every tab. While a job (generation, download, voice design) is running it shows a spinner, the task label, a **Stop** button and a progress bar with %. Errors and completion messages appear directly under this bar (red for errors, gray otherwise). |
+| 2 | **Left navigation menu** | Six tab buttons, `Open output folder`, `Voices: 3`, `Models: 5`, and the rabbit logo at the bottom | Switches the main panel. Shows the registered voice count and the number of curated models (always 5). Opens the export folder (`outputs/exports` by default) in Windows Explorer. The rabbit logo appears when enough vertical space remains. |
+| 3 | **Script toolbar (row 1 & 2)** | `Script name:`, `New script`, `Save`, `↶ Undo`, `↷ Redo` / `Save input data…`, `Load input data…`, `Save combined WAV…`, `Save combined ZIP…`, `■ Stop playback` | Script-level operations (see 6.1 for each button). Only shown on the **Audio** tab. |
+| 4 | **Line selector & edit buttons** | `Lines: 1. ...`, `2. ...`, `3. ...` / `+ Add`, `↑ Up`, `↓ Down`, `Duplicate`, `Delete`, `Auto-split long text` | Switch the active card or add/reorder/duplicate/delete/split cards. Only shown on the **Audio** tab. |
+| 5 | **Voice effects panel** | `Voice effects (volume, pitch, intonation, pauses, emotion)` with 8 vertical sliders | Top of the card's scrollable area (open by default). Moves up when you scroll down. Detailed in **6.7**. |
+| 6 | **Text & voice settings (scrollable)** | `Text to read (tags allowed):` and the text box below it (scroll further down for the rest) | The rest of the selected card's inputs: voice, Style Caption, continuation, speed, trailing silence, status, generation settings and the generate buttons. Detailed in **6.2** and **6.5**. |
+
+**Left menu labels in each UI language**
+
+| Feature | Japanese UI | English UI |
+|---|---|---|
+| Editor (Audio creation) | `音声作成` | `Audio` |
+| Voices | `声の登録・管理` | `Voices` |
+| Models | `モデル` | `Models` |
+| Reading dictionary | `読み辞書` | `Dictionary` |
+| Settings | `オプション設定` | `Settings` |
+| Credits | `クレジット` | `Credits` |
+| Open export folder | `出力フォルダを開く` | `Open output folder` |
+
+- **Language**: the UI language selector is at the top of **Settings** (`Language`). Switching applies immediately to every label, menu and message (excluding stored voice names and script text, which stay as entered) and is saved to `config/settings.json`.
+- **Device changes** in the top bar (or in Settings) are saved to `config/settings.json` and take effect the next time a model is loaded (next generation or voice design). To switch an already loaded model immediately, press **Unload model from memory** in Settings (or close and reopen the app).
 
 ---
 
@@ -90,17 +102,24 @@ Models are not downloaded initially. On first launch the app creates default set
 
 | Model ID | Display name | Steps | Size (approx.) | Voice design from caption | CFG | Fast decoder | Notes |
 |---|---|---:|---:|---|---|---|---|
-| `irodori-tts-v5:q5_k` | Standard v5 (Q5_K, recommended) | 40 | ~1.25 GB | Yes | Yes | No | Default; good balance of size and accuracy |
+| `irodori-tts-v5:q5_k` | Standard v5 (standard, Q5_K, recommended) | 40 | ~1.25 GB | Yes | Yes | No | Default; good balance of size and accuracy |
 | `irodori-tts-v5:q8_0` | Standard v5 (high quality, Q8_0) | 40 | ~1.66 GB | Yes | Yes | No | Higher-fidelity standard model |
-| `irodori-tts-v5-mf:q8_0` | Fast v5-MF (4 steps, Q8_0) | 4 | ~1.65 GB | **No** | Ignored | No | Reference audio only; official fast model |
-| `irodori-tts-v5-pdd4:q8_0` | PDD-4 (4 steps, Q8_0, DeNA distilled) | 4 | ~1.76 GB | Yes | Ignored | Yes | Fast and accurate |
-| `irodori-tts-v5-pdd2:q8_0` | PDD-2 (2 steps, Q8_0, DeNA distilled) | 2 | ~1.76 GB | Yes | Ignored | Yes | Fastest; good for CPU and short lines |
+| `irodori-tts-v5-mf:q8_0` | Official fast v5-MF (4 steps, Q8_0) | 4 | ~1.65 GB | **No** | Ignored | No | Reference audio only; official fast model |
+| `irodori-tts-v5-pdd4:q8_0` | Fast PDD-4 (4 steps, Q8_0, DeNA distilled) | 4 | ~1.76 GB | Yes | Ignored | Yes | Fast and accurate |
+| `irodori-tts-v5-pdd2:q8_0` | Ultra-fast PDD-2 (2 steps, Q8_0, DeNA distilled) | 2 | ~1.76 GB | Yes | Ignored | Yes | Fastest; good for CPU and short lines |
 
 - All models are MIT licensed (see `licenses/THIRD-PARTY-NOTICES.md`).
 - v5-MF / PDD-4 / PDD-2 have guidance distilled into the weights; CFG settings are ignored.
 - v5-MF only works from reference audio (no caption-based voice design).
 
 ### 4.2 Download and delete (Models tab)
+
+![Models tab in English UI](images/en/04-models.png)
+
+**What you see in the screenshot:**
+- Heading `Models (5 Irodori-TTS v5 models, all MIT)` with **Refresh** on its right.
+- Each model is a bordered card: bold display name, `[quant / approx. size]` and `Default N steps`, two description lines, `CFG supported` or `Guidance-distilled (CFG settings ignored)`.
+- In this screenshot, only Q5_K is fetched: it shows green **Downloaded**, a **Delete** button and the shortened path (`models\...`, full path on hover). Unfetched cards show **Not downloaded (size MB)** and a **Download** button.
 
 - **Refresh** reloads the catalog and download status.
 - Press **Download** on an unfetched model.
@@ -115,11 +134,21 @@ Models are not downloaded initially. On first launch the app creates default set
 
 ## 5. Voices
 
-The **Voices** tab registers, edits, and previews speakers that have reference audio. Registered voices appear in the script card voice selector.
+The **Voices** tab registers, edits, and previews speakers that have reference audio. Registered voices appear in the script card voice selector (`Voice`) on the **Audio** tab.
+
+![Voices tab in English UI](images/en/03-voices.png)
+
+The tab scrolls vertically and is organized in this order from top to bottom (matching the screenshot):
+
+1. **`Registered voices`** — one row per voice. Clicking a voice's name row selects it (highlighted in blue in the screenshot: `Calm narrator`).
+2. **`Edit selected voice`** — appears once you click a voice in the list. Lets you edit its name, model, Style Caption and icon, save changes, or replace its reference audio.
+3. **`+ Register a new voice`** — fields for the new voice's **Name**, **Models** (yes, plural label on screen) and **Style Caption (optional)**, followed by two collapsible sections that are **closed by default** (expand them with a click):
+   - **`Clone from local audio (1–120 s)`** (5.3)
+   - **`Design a voice from words (voice design)`** (5.4)
 
 ### 5.1 Voice list
 
-- Each voice row shows **avatar (36×36) · name [model] · style · ▶ Preview · Delete**.
+- Each voice row shows **avatar (36×36, if set) · name 【model short label】 (e.g. `Calm narrator [PDD-4 Q8_0]`) · shortened Style Caption · ▶ Preview · Delete**.
 - **▶ Preview** plays the reference audio through Windows WASAPI (converted to 16-bit stereo; MCI fallback; one playback at a time).
 - **Delete** removes the voice from `voices/index.json`. Reference audio and avatar files remain under `voices/<id>/` (no confirmation dialog).
 
@@ -128,15 +157,15 @@ The **Voices** tab registers, edits, and previews speakers that have reference a
 Selecting a voice shows the edit panel:
 
 - **Name**: 1–80 characters.
-- **Model**: one of the 5 models. The voice's model is used by default when generating its cards.
+- **Models** (label shown in plural on screen): one of the 5 models. The voice's model is used when rendering cards assigned to this voice.
 - **Style Caption**: up to 2000 characters. Used when a card's own Style Caption is empty.
-- **Avatar image**: **Choose icon…** accepts PNG / JPEG up to 2 MB, saves it as `voices/<id>/<uid>.png`, and displays it in the list and edit panel. **Delete icon** removes it.
-- **Save changes**: saves name/model/style (changing model or style bumps the voice's sample revision).
-- **Replace with another audio file**: normalizes a new 1–120 s audio file and replaces the reference audio.
+- **Icon**: **Choose icon…** accepts PNG / JPEG up to 2 MB, saves it as `voices/<id>/<uid>.png`, and shows it next to the voice in the list. **Remove icon** clears it.
+- **Save changes**: saves name/model/Style Caption (changing model or style updates `sound_revision` so cached results are marked stale).
+- **Replace audio**: normalizes a new 1–120 s audio file and writes a new reference WAV under `voices/<id>/` (old reference files are kept on disk).
 
 ### 5.3 Cloning from a local audio file
 
-Fill in **Name**, **Model**, and optional **Style Caption**, open **Clone from local audio (1–120 s)**, choose an audio file, and press **Register with this audio**.
+In **`+ Register a new voice`**, fill in **Name** (1–80 characters, required), **Models** and optional **Style Caption (optional)**. Then expand **`Clone from local audio (1–120 s)`**, press **Choose…** next to `Audio file:` to pick a file, and press **Register with this audio**.
 
 - Formats: WAV / MP3 / FLAC / OGG / M4A / AAC (non-WAV requires FFmpeg).
 - WAV files are averaged to mono and stored as 24-bit PCM WAV; non-WAV files are converted by FFmpeg to 48 kHz mono WAV.
@@ -145,15 +174,15 @@ Fill in **Name**, **Model**, and optional **Style Caption**, open **Clone from l
 
 ### 5.4 Voice design from a caption
 
-Open **Design a voice from words (voice design)** and fill in:
+Open **`Design a voice from words (voice design)`** (below Clone) and fill in:
 
-1. **Name** (the speaker name to register; required) and **Model** (v5-MF not supported).
-2. **Voice Caption**, e.g. "落ち着いた低めの声の男性" (a calm, low male voice).
-3. **Style Caption** (optional) for the design sample.
-4. **Candidates**: 1–8.
+1. Make sure the top **Name** (the speaker name to register; required) and **Models** (v5-MF not supported) are filled in.
+2. **`Voice Caption:`** — a description of the voice to create, e.g. `Calm, low male voice` (hint text in the box).
+3. **`Style Caption (optional):`** — delivery style for the sample generation.
+4. **`Candidates:`** — number of candidates to generate (1–8).
 5. Press **Generate candidates**.
 
-The design uses a fixed sample sentence (about 50 s or less); candidate seeds advance by `100000` each. Each candidate has **▶ Play** and **Register this candidate as a voice**.
+Each candidate reads a **fixed Japanese sample sentence** (`REGISTRATION_SAMPLE_TEXT` in `src/store.rs`, 74 Japanese characters — not customizable); candidate `i` (0-based) uses `seed + i × 100000` when a fixed seed is used internally, or varied random seeds. Candidates appear under `Generated candidates (pick one to register):` and each has **▶ Play** and **Register this candidate as a voice**.
 
 - The registered voice's Style Caption is taken from the top **Style Caption (optional)** field (the Style Caption inside the design panel is used for generating the sample).
 - v5-MF does not support voice design (shows an error).
@@ -182,6 +211,14 @@ The design uses a fixed sample sentence (about 50 s or less); candidate seeds ad
 
 ### 6.1 Scripts and cards
 
+![Audio editor top area in English UI](images/en/01-editor-effects.png)
+
+**Reading the screenshot's top rows (they never scroll with the card body):**
+- **Row 1 (Script toolbar)**: `Script name: [ Multi-speaker demo ]`, **New script**, **Save**, separator, **↶ Undo**, **↷ Redo** (grayed out when the undo/redo stack is empty).
+- **Row 2 (I/O and bundle buttons)**: **Save input data…**, **Load input data…**, separator, **Save combined WAV…**, **Save combined ZIP…**, separator, **■ Stop playback** (stops preview audio playback; model cancellation during generation is done via **Stop** in the top bar).
+- **Row 3 (`Lines:` selector)**: one clickable label per card showing its number and the first 18 characters of its text (e.g. `1. Good morning! It i…`). The currently selected card's label is highlighted in blue. Clicking one switches which card is shown below without generating anything.
+- **Row 4 (Card edit buttons)**: **+ Add**, **↑ Up**, **↓ Down**, **Duplicate**, **Delete**, **Auto-split long text** (**↑ Up** is disabled on the first card, **Delete** is disabled when there is only one card).
+
 - **Script name**: name of the script (saved with it).
 - **Save**: writes `projects/<script ID>.json` (changes are also auto-saved).
 - **New script**: saves the current script, then creates a new one with one empty card. The old script remains in `projects/`.
@@ -195,15 +232,26 @@ The design uses a fixed sample sentence (about 50 s or less); candidate seeds ad
 
 | Field | Description |
 |---|---|
-| Text (tags allowed) | Line to speak. Supports tags like `[calm, measured narration]` and scoped tags like `<soft>…</soft>` |
+| Text to read (tags allowed) | Line to speak. Supports tags like `[calm, measured narration]` and scoped tags like `<soft>…</soft>` |
 | Voice | Registered speaker. Missing/unregistered voices show a warning and block generation |
-| Style Caption | Per-card style; falls back to the voice's Style Caption when empty |
+| Style Caption (empty = voice style) | Per-card style; falls back to the voice's Style Caption when empty |
 | Continue from previous line | Enabled on card 2 and later. Conditions on the previous card's rendered audio and text (the previous card must be generated first) |
 | Speed | 0.75–1.50×; pitch-preserving `atempo` via FFmpeg (no FFmpeg needed at 1.0) |
 | Trailing silence | 0–10 seconds appended after the audio |
 
-- If the reading dictionary changed the text, the card shows "Text after dictionary: …", the estimated duration, and the plain character count.
-- When a result exists the card shows **status**, seed, output path, **▶ Play**, and the exported path.
+![Card text, voice, speed, status and generation buttons in English UI](images/en/02-editor-text.png)
+
+**What you see in the screenshot above** (the scroll area scrolled down below the voice effects panel, with **line 1** selected):
+- **Text to read (tags allowed):** — multi-line text box (below the `Lines:` selector).
+- **Voice:** — dropdown showing the selected voice and its model in parentheses (`Bright assistant (v5 Q5_K)`).
+- **Style Caption (empty = voice style):** — box showing placeholder hint text (`Calm narration. Steady pace, clear delivery.`) in gray when left empty.
+- **Continue from previous line** — **grayed out here because this is line 1** (continuation is only possible from line 2 onward).
+- **Speed:** (`1.00 × (0.75–1.50)`) and **Trailing silence:** (`0.2 s (0–10)` in the screenshot because this card was created with 0.2 s of trailing silence).
+- **Status: Not generated** — shown before any synthesis has been run on this card (internal status strings are stored in Japanese in the script file, and translated on screen via `status_label` — e.g. `未生成` → `Not generated`, `完了` → `Done`, `失敗` → `Failed`). Once a result exists, the status area also shows **seed**, a shortened WAV path (full path on hover), **▶ Play**, and the **exported path**.
+- **Generation settings (all lines)** — collapsed by default (6.4).
+- **Generate this line** and **Generate all** — action buttons at the bottom of the card area (6.5). While a job runs they become disabled and the top bar shows a **Stop** button.
+
+- If the reading dictionary is enabled and changes the text, the card shows `Text after dictionary: …` (Japanese UI: `読み辞書適用後: …`) plus estimated duration and tag-stripped character count.
 
 ### 6.3 Auto-splitting long text
 
@@ -216,7 +264,7 @@ Pressing **Auto-split long text** splits the selected card into multiple cards b
 
 ### 6.4 Generation settings (shared by all cards)
 
-Expand **Generation settings** in the Editor. Values are stored in the script JSON under `generation` (not in `config/settings.json`).
+Expand **`Generation settings (all lines)`** (`▸ Generation settings (all lines)`) in the Editor. Values are stored in the script JSON under `generation` (not in `config/settings.json`).
 
 | Setting | Default | Range | Description |
 |---|---:|---|---|
@@ -264,7 +312,7 @@ Expand **Generation settings** in the Editor. Values are stored in the script JS
 
 ### 6.7 Voice Effects (Volume, Pitch, Intonation, Pauses, Emotions)
 
-An A.I.VOICE Editor-style parameter panel is available per card at the top of the Editor's scrollable area as **Voice effects (volume, pitch, intonation, pauses, emotion)** (a collapsible section, open by default; scrolling moves it together with the rest of the card settings). Controls are laid out as **vertical sliders side by side** — label above, vertical slider in the middle, numeric value box below — grouped into volume/pitch/intonation, short/long pauses and joy/anger/sadness. **Reset to defaults** (button below the sliders) restores all values.
+An A.I.VOICE Editor-style parameter panel is available per card at the top of the Editor's scrollable area as **Voice effects (volume, pitch, intonation, pauses, emotion)** (a collapsible section, open by default; scrolling moves it together with the rest of the card settings). Controls are laid out as **vertical sliders side by side** — label above, vertical slider in the middle, numeric value box below — grouped into volume/pitch/intonation, short/long pauses and joy/anger/sadness. **Reset defaults** (button below the sliders) restores all values. You can also type exact values directly into the numeric boxes below each slider.
 
 | Control | Default | Range | Implementation |
 |---|---:|---|---|
@@ -288,6 +336,11 @@ An A.I.VOICE Editor-style parameter panel is available per card at the top of th
 
 The **Dictionary** tab manages local text → reading replacements.
 
+![Reading dictionary tab in English UI](images/en/05-dictionary.png)
+
+**What you see in the screenshot:** a two-line explanation of tag handling at the top, then `Word:` and `Reading:` input boxes side by side with the **Add / Update** button on their right. In this screenshot no entries are registered yet, so the list area says `No entries.` Once entries exist they are listed below with a **Delete** button on each row. To use this tab in the left menu click **`Dictionary`** (`読み辞書` in Japanese UI).
+
+
 - **Add / Update**: enter **Word** (≤100 chars) and **Reading** (≤200 chars) on one line. An existing word is overwritten.
 - **Delete**: press the **Delete** button in the table.
 - Stored in `config/reading_dictionary.json` as a JSON object: `{"word": "reading", ...}`.
@@ -298,7 +351,7 @@ The **Dictionary** tab manages local text → reading replacements.
 - Longer entries match first (longest match).
 - The card text itself is not modified; the dictionary is applied only during generation.
 - Generate, Generate all, Auto-split, and signature checks all use the same applied text.
-- Whether the dictionary is enabled is stored in the script JSON as `dictionary_enabled` (default `true`); loading an input document adopts its value.
+- Whether the dictionary is enabled is stored in the script JSON as `dictionary_enabled` (default `true`). The GUI has **no direct ON/OFF checkbox** for it on screen — it defaults to `true` (enabled), and loading an input document adopts that document's `dictionary_enabled` value (it can also be set via MCP `create_script` / `update_script` arguments).
 
 ---
 
@@ -374,7 +427,7 @@ Press **Load input data…** and choose a JSON file (not allowed while a job is 
 
 ## 9. Bundles (WAV / ZIP)
 
-The **Save bundle WAV…** / **Save bundle ZIP…** buttons in the Editor export all rendered lines together.
+The **Save combined WAV…** (`まとめWAV保存…`) / **Save combined ZIP…** (`まとめZIP保存…`) buttons on row 2 of the Editor toolbar export all rendered lines together.
 
 ### 9.1 Requirements
 
@@ -420,19 +473,25 @@ If any card fails, the app reports "Line N has no audio for the current inputs�
 
 ## 11. Settings
 
+Open **`Settings`** (`オプション設定`) in the left menu.
+
+![Settings tab in English UI](images/en/06-settings.png)
+
+**What you see in the screenshot** (top to bottom, all fitting on one screen at this window size): `Language:` (`English`), `Device`, `Lightweight decoder (for PDD)`, `Color theme` (`Light`), `UI scale` (`110%` in this screenshot — the fresh-install default is `125%`), `Auto export`, `Save location`, `File name pattern` with the token list, `Save text`, `Gap between lines in bundle WAV`, and the **Local HTTP API** box (auto-start checkbox, `Port:` field, **Start API server** / **Stop API server** buttons and status text). The **Save settings** and **Unload model from memory** buttons sit just below the visible bottom edge.
+
 | Setting | Default | Description |
 |---|---|---|
 | Language | `Japanese` | `日本語` / `English` / `简体中文` / `繁體中文` / `Français` / `Español`. Applied immediately and saved to `config/settings.json` |
 | Device | `auto` (GPU first) | `Auto (GPU first)` / `GPU` / `CPU` / detected device names. `auto` and `gpu` prefer the discrete GPU with the largest total memory, then an integrated GPU, then CPU |
 | Lightweight decoder (for PDD) | Standard (original decoder) | `Standard` / `Fast (balanced)` (`w768-48k`) / `Fastest (ultra-light)` (`w384-48k`). Only effective on models that support it (PDD series) |
-| Theme | `light` | `light` / `dark` / `system`; applied immediately |
+| Color theme | `light` (shown as `Light`) | `Light` / `Dark` / `System` (`light` / `dark` / `system`); applied immediately |
 | UI scale | 125% | 100% / 110% / 125% / 150%; applied immediately. Changes text, icon and spacing size; lower it on small screens or when content overflows |
 | Auto export | ON | Copy rendered WAVs to the export folder after generation |
 | Custom output folder | OFF | When ON, choose an absolute folder; changes the export destination |
-| Filename pattern | `$連番$_$話者名$_$日付$` | Editable when Custom pattern is ON |
+| File name pattern | `$連番$_$話者名$_$日付$` | Editable when Custom pattern is ON |
 | Save text | OFF | Write a matching `.txt` beside exported WAVs and inside ZIPs |
 | Gap between lines in bundle WAV | 0.00 s | 0.00–5.00 s. Silence (in seconds) inserted between lines in bundle WAVs saved from the GUI; also used as the default `gap_seconds` of MCP `export_bundle` (not applied to ZIPs) |
-| Auto-start local HTTP API | OFF | Start the HTTP API on `127.0.0.1` when the GUI launches |
+| Local HTTP API auto-start (`Start the API server automatically when the GUI starts (127.0.0.1 only)`) | OFF | Start the HTTP API on `127.0.0.1` when the GUI launches |
 | Port | 9880 | 1024–65535. Stop/start the server (or restart the app) after changing |
 
 - **Save settings** writes `config/settings.json` (changes are also auto-saved).
