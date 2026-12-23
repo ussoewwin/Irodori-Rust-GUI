@@ -853,33 +853,215 @@ pub fn apply_dictionary_preserving_tags(text: &str, dict: &Dictionary) -> String
 
 // ------------------------------------------------------------------ tags & style helpers
 
-/// The seven scoped (range) tags of the control-token markup.
-pub const SCOPED_TAGS: [&str; 7] = ["soft", "whisper", "emphasis", "stress", "slow", "fast", "forceful"];
+/// The seven scoped tags of the official Irodori-TTS v5 text vocabulary, in the official order.
+pub const SCOPED_TAGS: [&str; 7] = ["whisper", "emphasis", "soft", "fast", "slow", "stress", "forceful"];
 
-/// One-click free-form tag presets shown in the editor.
-pub const FREEFORM_TAG_PRESETS: [&str; 4] = [
-    "[calm, measured narration]",
-    "[pause]",
-    "[soft breathy giggle]",
-    "[stern, commanding]",
+/// Free-form descriptions offered right after `[` (the official Gradio UI starter list).
+pub const TAG_STARTERS: [&str; 12] = [
+    "pause",
+    "soft inhalation",
+    "breathy sigh",
+    "sharp gasp",
+    "soft breathy giggle",
+    "calm",
+    "cheerful",
+    "gentle",
+    "serious",
+    "playful",
+    "flustered",
+    "breathy",
 ];
 
-/// Style Caption presets (Japanese prompt sentences accepted by the model).
-pub const STYLE_CAPTION_PRESETS: [&str; 6] = [
-    "落ち着いたナレーション。一定のペースで、明瞭に語る。",
-    "明るく元気に、親しみやすく話す。",
-    "ささやくように、静かに丁寧に話す。",
-    "ゆっくり落ち着いて、聞き取りやすく話す。",
-    "早口で活発に、生き生きと話す。",
-    "厳しく、はっきりと。",
+/// Maximum number of autocomplete suggestions shown at once (official UI limit).
+pub const TAG_SUGGESTION_LIMIT: usize = 12;
+
+/// Official Voice caption examples (English) from Irodori-TTS `docs/inference.md`.
+pub const VOICE_CAPTION_EXAMPLES_EN: [&str; 6] = [
+    "A high-pitched, youthful feminine voice with a bright, clear resonance and a smooth texture.",
+    "A deep, low-pitched adult masculine voice with chest resonance and a slightly raspy texture.",
+    "young adult female, mid-high pitch, soft, airy resonance, smooth, lightly breathy texture",
+    "(adult man, low-to-mid register; warm, full resonance, smooth and clear)",
+    "Use a high-pitched young adult female voice. Keep the resonance light and airy, and make the texture soft and breathy.",
+    "You hear a young man's voice in a lower-mid register that sounds warm and focused; it comes across as smooth and clean.",
 ];
+
+/// Official Voice caption examples (Japanese) from Irodori-TTS `docs/inference.md`.
+pub const VOICE_CAPTION_EXAMPLES_JA: [&str; 6] = [
+    "明るく澄んだ響きを持つ、高めの若い女性の声。濁りのない、なめらかでクリアな質感。",
+    "低めの音域を持つ成人男性の声。響きは重厚で温かみがあり、かすかな掠れが混じっている。",
+    "若い女性、中高音、柔らかくエアリーな響き、なめらかで息漏れのある声質",
+    "（成人男性、低音。深く胸に響く声、わずかなかすれ）",
+    "落ち着いた低めの大人の女性の声でお願いします。温かみのある響きで、なめらかな質感に。",
+    "耳に届くのは、明るく軽やかな響きを持った高音の若い女性の声。透明感があり、かすかに息が混じっている。",
+];
+
+/// Official Style caption examples (English) from Irodori-TTS `docs/inference.md`.
+pub const STYLE_CAPTION_EXAMPLES_EN: [&str; 7] = [
+    "A calm, composed narrative performance delivered at a steady moderate pace with crisp articulation and natural phrasing.",
+    "An animated, cheerful, friendly conversational delivery with a bouncy rhythm and expressive pitch variation.",
+    "A slow, hushed, tender delivery with a brief pause after the first word, ending on a gentle, questioning rise.",
+    "panicked, urgent, tense, fast pace, loud, forceful projection, wide pitch swings, sharp breath between clauses",
+    "(matter-of-fact, calm; steady, even delivery at a moderate pace, clear articulation, falling finish)",
+    "Deliver this with bright, cheerful energy. Keep the pace lively and the rhythm bouncy, with clear articulation.",
+    "Can you make it sound really tired and resigned? Keep it slow and soft, and let it trail off with a sigh at the end.",
+];
+
+/// Official Style caption examples (Japanese) from Irodori-TTS `docs/inference.md`.
+pub const STYLE_CAPTION_EXAMPLES_JA: [&str; 7] = [
+    "落ち着いた、淡々としたナレーション。中程度の速度と音量を保ち、明瞭に、一定のリズムで語る。",
+    "明るく親しみやすい、快活な話し方。弾むようなリズムで抑揚を豊かに使い、最後は丁寧に結ぶ。",
+    "控えめで内気な様子が伝わる、静かな語り口。ためらいがちなリズムで、最後は消え入るように音量を落とす。",
+    "遊び心、明るい、からかい調、普通の速さ、弾むようなリズム、明るい上昇調の結び、明瞭な発音",
+    "（明るく快活に。弾むような抑揚で、テンポよく。最後の単語は誇らしげに長く引き伸ばして）",
+    "自信たっぷりに、相手をからかうような芝居がかった口調で演じてください。言葉をはっきりと、大げさに。",
+    "すごく優しくて、どこか切ない雰囲気でお願い。ささやくような静かなトーンで、ゆっくり、間を大切にしながら話してほしいな。",
+];
+
+/// One autocomplete suggestion for the tag helper.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TagSuggestion {
+    /// Text shown in the suggestion list.
+    pub label: String,
+    /// Text that replaces the word being typed.
+    pub insert: String,
+    /// Frequency tier 1..3 for free-form descriptions.
+    pub tier: Option<u8>,
+    /// Number of characters to move the caret back after the insertion.
+    pub cursor_back: usize,
+}
+
+fn tag_rows() -> &'static [(&'static str, u8)] {
+    static ROWS: std::sync::OnceLock<Vec<(&'static str, u8)>> = std::sync::OnceLock::new();
+    ROWS.get_or_init(|| {
+        let mut rows: Vec<(&'static str, u8)> = include_str!("../assets/tags.csv")
+            .lines()
+            .skip(1)
+            .filter_map(|line| {
+                let (tag, tier) = line.rsplit_once(',')?;
+                let tier: u8 = tier.trim().parse().ok()?;
+                if (1..=3).contains(&tier) && !tag.is_empty() {
+                    Some((tag, tier))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        rows.sort_by(|a, b| {
+            a.1.cmp(&b.1)
+                .then(a.0.chars().count().cmp(&b.0.chars().count()))
+                .then(a.0.cmp(b.0))
+        });
+        rows
+    })
+}
+
+/// Free-form tag suggestions for `query`, ordered and limited like the official Gradio UI:
+/// most common tier first, then shorter, then alphabetical; prefix matches before inner ones.
+pub fn freeform_tag_suggestions(query: &str, limit: usize) -> Vec<(&'static str, u8)> {
+    let query = query.trim().to_ascii_lowercase();
+    if query.is_empty() {
+        return TAG_STARTERS.iter().map(|t| (*t, 1u8)).collect();
+    }
+    let mut out: Vec<(&'static str, u8)> = Vec::new();
+    for (tag, tier) in tag_rows() {
+        if tag.starts_with(query.as_str()) {
+            out.push((tag, *tier));
+            if out.len() >= limit {
+                return out;
+            }
+        }
+    }
+    let needle = format!(" {query}");
+    for (tag, tier) in tag_rows() {
+        if !tag.starts_with(query.as_str()) && tag.contains(needle.as_str()) {
+            out.push((tag, *tier));
+            if out.len() >= limit {
+                return out;
+            }
+        }
+    }
+    out
+}
+
+/// Suggestions for the text box's tag helper. `text` is the full text, `word_start`/`word_end`
+/// are the char range that egui's completion popup replaces (the text between the last
+/// boundary char `[ ] , < > newline` and the caret).
+pub fn tag_suggestions(text: &str, word_start: usize, word_end: usize, limit: usize) -> Vec<TagSuggestion> {
+    let chars: Vec<char> = text.chars().collect();
+    let caret = word_end.min(chars.len());
+    let ws = word_start.min(caret);
+    let word: String = chars[ws..caret].iter().collect();
+
+    // Free-form context: an unclosed '[' before the caret on the same line.
+    if let Some(open_i) = chars[..caret].iter().rposition(|c| *c == '[') {
+        let closed = chars[open_i + 1..caret].iter().any(|c| *c == ']');
+        if !closed {
+            let inner: String = chars[open_i + 1..caret].iter().collect();
+            if !inner.contains('\n') {
+                let after_comma = inner.rsplit(',').next().unwrap_or("");
+                if word == after_comma {
+                    let trimmed = word.trim_start();
+                    let lead: String = word[..word.len() - trimmed.len()].to_string();
+                    let query = trimmed.to_ascii_lowercase();
+                    let closed_ahead = chars[caret..]
+                        .iter()
+                        .take_while(|c| **c != '[' && **c != '\n')
+                        .any(|c| *c == ']');
+                    let suffix = if closed_ahead { "" } else { "]" };
+                    let mut out = Vec::new();
+                    for (tag, tier) in freeform_tag_suggestions(&query, limit) {
+                        out.push(TagSuggestion {
+                            label: tag.to_string(),
+                            insert: format!("{lead}{tag}{suffix}"),
+                            tier: Some(tier),
+                            cursor_back: if closed_ahead { 0 } else { 1 },
+                        });
+                    }
+                    if out.len() == 1 && out[0].label == query {
+                        return Vec::new();
+                    }
+                    return out;
+                }
+            }
+        }
+    }
+
+    // Scoped tag context: "<" or "</" right before the word at the caret.
+    if ws > 0 && chars[ws - 1] == '<' {
+        let mut out = Vec::new();
+        if let Some(rest) = word.strip_prefix('/') {
+            if rest.chars().all(|c| c.is_ascii_lowercase()) {
+                for name in SCOPED_TAGS.iter().filter(|n| n.starts_with(rest)) {
+                    out.push(TagSuggestion {
+                        label: format!("</{name}>"),
+                        insert: format!("/{name}>"),
+                        tier: None,
+                        cursor_back: 0,
+                    });
+                }
+            }
+        } else if word.chars().all(|c| c.is_ascii_lowercase()) {
+            for name in SCOPED_TAGS.iter().filter(|n| n.starts_with(&word)) {
+                let close = format!("</{name}>");
+                out.push(TagSuggestion {
+                    label: format!("<{name}>…</{name}>"),
+                    insert: format!("{name}>{close}"),
+                    tier: None,
+                    cursor_back: close.chars().count(),
+                });
+            }
+        }
+        return out;
+    }
+    Vec::new()
+}
 
 /// A problem found in the inline tag markup of a line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TagIssue {
     /// `<foo>` / `</foo>` that is not one of [`SCOPED_TAGS`].
     UnknownScoped(String),
-    /// `<soft>` that is never closed.
+    /// `<soft>` that is never closed (by the official specification it applies to the rest of the text).
     Unclosed(String),
     /// `</soft>` without an opening tag.
     UnexpectedClose(String),
@@ -915,31 +1097,35 @@ pub fn tag_issues(text: &str) -> Vec<TagIssue> {
             if tok.starts_with('<') {
                 let inner = &tok[1..tok.len() - 1];
                 if let Some(raw_name) = inner.strip_prefix('/') {
-                    let name = raw_name.trim();
-                    if is_word_tag_name(name) {
-                        if !SCOPED_TAGS.contains(&name) {
-                            issues.push(TagIssue::UnknownScoped(format!("</{name}>")));
-                        } else if let Some(pos) = stack.iter().rposition(|n| n == name) {
-                            if pos + 1 != stack.len() {
-                                let open = stack.remove(pos + 1);
+                    let trimmed = raw_name.trim();
+                    if is_word_tag_name(trimmed) {
+                        if raw_name != trimmed || !SCOPED_TAGS.contains(&trimmed) {
+                            issues.push(TagIssue::UnknownScoped(format!("</{raw_name}>")));
+                        } else if let Some(pos) = stack.iter().rposition(|n| n == trimmed) {
+                            // Tags opened inside the matched one are still open: report the
+                            // innermost mismatch and every remaining skipped open tag.
+                            let inner: Vec<String> = stack.split_off(pos + 1);
+                            if let Some(innermost) = inner.last() {
                                 issues.push(TagIssue::MismatchedClose {
-                                    open,
-                                    found: name.to_string(),
+                                    open: innermost.clone(),
+                                    found: trimmed.to_string(),
                                 });
-                                stack.truncate(pos + 1);
+                                for open in inner.iter().rev().skip(1) {
+                                    issues.push(TagIssue::Unclosed(open.clone()));
+                                }
                             }
                             stack.pop();
                         } else {
-                            issues.push(TagIssue::UnexpectedClose(name.to_string()));
+                            issues.push(TagIssue::UnexpectedClose(trimmed.to_string()));
                         }
                     }
                 } else {
                     let name = inner.trim();
                     if is_word_tag_name(name) {
-                        if SCOPED_TAGS.contains(&name) {
+                        if inner == name && SCOPED_TAGS.contains(&name) {
                             stack.push(name.to_string());
                         } else {
-                            issues.push(TagIssue::UnknownScoped(format!("<{name}>")));
+                            issues.push(TagIssue::UnknownScoped(format!("<{inner}>")));
                         }
                     }
                 }
@@ -967,23 +1153,16 @@ pub fn has_any_tag(text: &str) -> bool {
     false
 }
 
-/// Insert `insert` at character index `char_pos` (clamped) and return the new text plus the
-/// character cursor position right after the inserted text.
-pub fn insert_at_char(text: &str, char_pos: usize, insert: &str) -> (String, usize) {
-    let char_count = text.chars().count();
-    let pos = char_pos.min(char_count);
-    let byte = char_to_byte(text, pos);
-    let mut out = String::with_capacity(text.len() + insert.len());
-    out.push_str(&text[..byte]);
-    out.push_str(insert);
-    out.push_str(&text[byte..]);
-    (out, pos + insert.chars().count())
-}
-
-/// Wrap the selected character range with `<tag>...</tag>`. With a collapsed selection, insert
-/// `<tag></tag>` and return the cursor between the tags so typing fills the span.
-/// Returns the new text and the resulting character cursor position.
-pub fn wrap_selection_with_tag(text: &str, sel: Option<(usize, usize)>, tag: &str) -> (String, usize) {
+/// Wrap the selected character range with `open` + selection + `close`. With a collapsed
+/// selection, insert `open` + `close` and return the cursor between them; with a selection,
+/// return the cursor after `close` (the official tag button behavior). Returns the new text
+/// and the resulting character cursor position.
+pub fn wrap_selection_with_pair(
+    text: &str,
+    sel: Option<(usize, usize)>,
+    open: &str,
+    close: &str,
+) -> (String, usize) {
     let char_count = text.chars().count();
     let (a, b) = match sel {
         Some((a, b)) => {
@@ -992,28 +1171,31 @@ pub fn wrap_selection_with_tag(text: &str, sel: Option<(usize, usize)>, tag: &st
         }
         None => (char_count, char_count),
     };
-    let open = format!("<{tag}>");
-    let close = format!("</{tag}>");
     let open_len = open.chars().count();
     let close_len = close.chars().count();
     let mut out = String::with_capacity(text.len() + open.len() + close.len());
     if a == b {
         let byte = char_to_byte(text, a);
         out.push_str(&text[..byte]);
-        out.push_str(&open);
-        out.push_str(&close);
+        out.push_str(open);
+        out.push_str(close);
         out.push_str(&text[byte..]);
         (out, a + open_len)
     } else {
         let start = char_to_byte(text, a);
         let end = char_to_byte(text, b);
         out.push_str(&text[..start]);
-        out.push_str(&open);
+        out.push_str(open);
         out.push_str(&text[start..end]);
-        out.push_str(&close);
+        out.push_str(close);
         out.push_str(&text[end..]);
         (out, b + open_len + close_len)
     }
+}
+
+/// Wrap the selected character range with `<tag>...</tag>` (see [`wrap_selection_with_pair`]).
+pub fn wrap_selection_with_tag(text: &str, sel: Option<(usize, usize)>, tag: &str) -> (String, usize) {
+    wrap_selection_with_pair(text, sel, &format!("<{tag}>"), &format!("</{tag}>"))
 }
 
 /// Append a style sentence, separating with `。` only when the existing text does not already end
@@ -1581,6 +1763,12 @@ mod tests {
             TagIssue::MismatchedClose { open: "fast".to_string(), found: "soft".to_string() },
             TagIssue::UnexpectedClose("fast".to_string()),
         ]);
+        assert_eq!(tag_issues("<soft><fast><slow>x</soft>"), vec![
+            TagIssue::MismatchedClose { open: "slow".to_string(), found: "soft".to_string() },
+            TagIssue::Unclosed("fast".to_string()),
+        ]);
+        assert_eq!(tag_issues("< soft >x"), vec![TagIssue::UnknownScoped("< soft >".to_string())]);
+        assert_eq!(tag_issues("<soft >x"), vec![TagIssue::UnknownScoped("<soft >".to_string())]);
         assert!(has_any_tag("[pause]はい"));
         assert!(!has_any_tag("タグなしの文です"));
     }
@@ -1593,9 +1781,6 @@ mod tests {
         let (text2, cursor2) = wrap_selection_with_tag("あいう", Some((2, 2)), "soft");
         assert_eq!(text2, "あい<soft></soft>う");
         assert_eq!(cursor2, 2 + "<soft>".chars().count());
-        let (text3, cursor3) = insert_at_char("あいう", 1, "[pause]");
-        assert_eq!(text3, "あ[pause]いう");
-        assert_eq!(cursor3, 1 + "[pause]".chars().count());
         let mut style = String::new();
         append_style_sentence(&mut style, "落ち着いたナレーション。");
         assert_eq!(style, "落ち着いたナレーション。");
@@ -1604,5 +1789,93 @@ mod tests {
         let mut style2 = "落ち着いた".to_string();
         append_style_sentence(&mut style2, "明るく");
         assert_eq!(style2, "落ち着いた。明るく");
+        let (t, c) = wrap_selection_with_pair("あいう", Some((1, 2)), "[", "]");
+        assert_eq!(t, "あ[い]う");
+        assert_eq!(c, "あ[い]".chars().count());
+        let (t, c) = wrap_selection_with_pair("あい", Some((1, 1)), "[", "]");
+        assert_eq!(t, "あ[]い");
+        assert_eq!(c, 2);
+        let (t, c) = wrap_selection_with_pair("あい", None, "[", "]");
+        assert_eq!(t, "あい[]");
+        assert_eq!(c, 3);
+    }
+
+    #[test]
+    fn official_scoped_tags_and_tag_dictionary() {
+        assert_eq!(
+            SCOPED_TAGS,
+            ["whisper", "emphasis", "soft", "fast", "slow", "stress", "forceful"]
+        );
+        assert_eq!(TAG_STARTERS.len(), 12);
+        assert_eq!(tag_rows().len(), 17425);
+        let starters = freeform_tag_suggestions("", TAG_SUGGESTION_LIMIT);
+        assert_eq!(starters.len(), 12);
+        assert_eq!(starters[0], ("pause", 1));
+        assert_eq!(starters[11], ("breathy", 1));
+
+        let breath = freeform_tag_suggestions("breath", TAG_SUGGESTION_LIMIT);
+        assert_eq!(breath[0].0, "breathy");
+        assert!(breath.len() <= TAG_SUGGESTION_LIMIT);
+        for pair in breath.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            assert!(
+                (a.1, a.0.chars().count(), a.0) <= (b.1, b.0.chars().count(), b.0),
+                "suggestion order broken: {a:?} before {b:?}"
+            );
+        }
+        let pause = freeform_tag_suggestions("pause", TAG_SUGGESTION_LIMIT);
+        assert_eq!(pause[0].0, "pause");
+        assert_eq!(pause[1].0, "long pause");
+    }
+
+    #[test]
+    fn tag_suggestions_follow_official_helper() {
+        // Right after "[" the official starters are offered; the inserted text closes the bracket
+        // and the caret goes before the appended "]".
+        let s = tag_suggestions("[", 1, 1, TAG_SUGGESTION_LIMIT);
+        assert_eq!(s.len(), 12);
+        assert_eq!(s[0].label, "pause");
+        assert_eq!(s[0].insert, "pause]");
+        assert_eq!(s[0].cursor_back, 1);
+        assert_eq!(s[0].tier, Some(1));
+
+        let s = tag_suggestions("[cal", 1, 4, TAG_SUGGESTION_LIMIT);
+        assert_eq!(s[0].label, "calm");
+        assert_eq!(s[0].insert, "calm]");
+
+        // Existing closing bracket ahead: do not add another "]", caret stays after the text.
+        let s = tag_suggestions("[calm]", 1, 5, TAG_SUGGESTION_LIMIT);
+        assert_eq!(s[0].insert, "calm");
+        assert_eq!(s[0].cursor_back, 0);
+
+        // Whitespace after the comma is preserved.
+        let s = tag_suggestions("[calm, br", 6, 9, TAG_SUGGESTION_LIMIT);
+        assert!(s[0].insert.starts_with(' '), "{:?}", s[0]);
+        assert_eq!(s[0].label, "brisk");
+        assert_eq!(s[0].insert, " brisk]");
+        // When the typed word is the only match, the popup is suppressed (official behavior).
+        let s = tag_suggestions("[zzzzzzzz", 1, 9, TAG_SUGGESTION_LIMIT);
+        assert!(s.is_empty());
+
+        // Scoped tags: official order, insert keeps the already typed "<" outside the word range.
+        let s = tag_suggestions("<", 1, 1, TAG_SUGGESTION_LIMIT);
+        assert_eq!(s.len(), 7);
+        assert_eq!(s[0].label, "<whisper>…</whisper>");
+        assert_eq!(s[0].insert, "whisper></whisper>");
+        assert_eq!(s[0].cursor_back, "</whisper>".chars().count());
+        assert_eq!(s[6].label, "<forceful>…</forceful>");
+        let s = tag_suggestions("<s", 1, 2, TAG_SUGGESTION_LIMIT);
+        assert_eq!(s.len(), 3);
+        assert_eq!(s[0].label, "<soft>…</soft>");
+        assert_eq!(s[1].label, "<slow>…</slow>");
+        assert_eq!(s[2].label, "<stress>…</stress>");
+        let s = tag_suggestions("</", 1, 2, TAG_SUGGESTION_LIMIT);
+        assert_eq!(s.len(), 7);
+        assert_eq!(s[0].label, "</whisper>");
+        assert_eq!(s[0].insert, "/whisper>");
+
+        // No tag context: nothing suggested.
+        assert!(tag_suggestions("こんにちは", 0, 5, TAG_SUGGESTION_LIMIT).is_empty());
+        assert!(tag_suggestions("plain text", 0, 10, TAG_SUGGESTION_LIMIT).is_empty());
     }
 }

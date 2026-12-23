@@ -2232,94 +2232,6 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "Script guardado: {}"
     ),
     e!(
-        "範囲タグ（選択文字を囲む）:",
-        "Range tags (wrap the selection):",
-        "范围标签（包裹所选文字）：",
-        "範圍標籤（包覆選取文字）：",
-        "Balises de portée (encadrer la sélection) :",
-        "Etiquetas de rango (envolver la selección):"
-    ),
-    e!(
-        "やわらかく、優しく",
-        "Soft and gentle",
-        "柔和、温柔",
-        "柔和、溫柔",
-        "Doux et gentil",
-        "Suave y amable"
-    ),
-    e!(
-        "ささやくように小さく",
-        "Whispered, very quiet",
-        "像耳语一样轻声",
-        "像耳語一樣輕聲",
-        "Chuchoté, très bas",
-        "Susurrado, muy bajo"
-    ),
-    e!(
-        "その部分を強調して",
-        "Emphasize this part",
-        "强调这一部分",
-        "強調這一部分",
-        "Insister sur ce passage",
-        "Enfatizar esta parte"
-    ),
-    e!(
-        "強く、力を込めて",
-        "Strong, with force",
-        "有力、用力",
-        "有力、用力",
-        "Fort, avec force",
-        "Fuerte, con ímpetu"
-    ),
-    e!(
-        "ゆっくり",
-        "Slowly",
-        "慢慢地",
-        "慢慢地",
-        "Lentement",
-        "Despacio"
-    ),
-    e!(
-        "速く",
-        "Fast",
-        "快速地",
-        "快速地",
-        "Rapidement",
-        "Rápido"
-    ),
-    e!(
-        "力強く",
-        "Forcefully",
-        "强有力地",
-        "強有力地",
-        "Avec force",
-        "Con fuerza"
-    ),
-    e!(
-        "自由記述タグ [..]（カーソル位置に挿入）:",
-        "Free-form tags [..] (insert at cursor):",
-        "自由文本标签 [..]（插入到光标位置）：",
-        "自由文字標籤 [..]（插入到游標位置）：",
-        "Balises libres [..] (insérer au curseur) :",
-        "Etiquetas libres [..] (insertar en el cursor):"
-    ),
-    e!(
-        "未対応のタグ {} です（範囲タグは <soft> <whisper> <emphasis> <stress> <slow> <fast> <forceful> の 7 種）。",
-        "Unsupported tag {}. Scoped tags are the 7 kinds <soft> <whisper> <emphasis> <stress> <slow> <fast> <forceful>.",
-        "不支持的标签 {}。范围标签仅支持 <soft> <whisper> <emphasis> <stress> <slow> <fast> <forceful> 这 7 种。",
-        "不支援的標籤 {}。範圍標籤僅支援 <soft> <whisper> <emphasis> <stress> <slow> <fast> <forceful> 這 7 種。",
-        "Balise non prise en charge {}. Les balises de portée sont les 7 types <soft> <whisper> <emphasis> <stress> <slow> <fast> <forceful>.",
-        "Etiqueta no compatible {}. Las etiquetas de rango son los 7 tipos <soft> <whisper> <emphasis> <stress> <slow> <fast> <forceful>."
-    ),
-    e!(
-        "<{}> が閉じられていません（</{}> を追加してください）。",
-        "<{}> is not closed (add </{}>).",
-        "<{}> 未闭合（请添加 </{}>）。",
-        "<{}> 未閉合（請加入 </{}>）。",
-        "<{}> n'est pas fermée (ajoutez </{}>).",
-        "<{}> no está cerrada (añada </{}>)."
-    ),
-    e!(
         "</{}> に対応する開始タグ <{}> がありません。",
         "</{}> has no matching opening tag <{}>.",
         "</{}> 没有对应的开始标签 <{}>。",
@@ -2336,83 +2248,235 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "<{}> contiene un cierre </{}> (anide bien las etiquetas)."
     ),
     e!(
-        "タグがありません。タグなしは平坦になりやすいので、冒頭に [calm, measured narration] を置くと表現が付きやすくなります。",
-        "No tags. Untagged lines tend to read flat; placing [calm, measured narration] at the start helps add expression.",
-        "没有标签。无标签容易读得平淡，建议在开头加上 [calm, measured narration]，更容易带出表现力。",
-        "沒有標籤。無標籤容易讀得平淡，建議在開頭加上 [calm, measured narration]，更容易帶出表現力。",
-        "Aucune balise. Sans balise, la lecture est souvent plate ; placer [calm, measured narration] au début aide à ajouter de l'expression.",
-        "Sin etiquetas. Las líneas sin etiquetas suelen leerse planas; poner [calm, measured narration] al principio ayuda a ganar expresión."
+        "タグボタンは選択中の文字を囲みます（選択がなければカーソル位置に空の対を挿入します）。テキスト欄で [ または < を入力するとタグ候補が出ます（↑↓で選択、Enter または Tab で確定、Esc で閉じる）。候補のラベルは学習データでの使用頻度（とてもよく使われる／よく使われる／やや少ない）で、よく使われるものほど確実です。<whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> は閉じタグまで適用され、[...] には [soft breathy giggle] のような英語の自由記述を入れます。",
+        "The tag buttons wrap the selected text (or insert an empty pair at the cursor). Typing [ or < in the text box suggests tags (Up/Down to choose, Enter or Tab to accept, Esc to close). A suggestion's label shows how common the description was in the training data (very common / common / less common) — common ones are the most reliable. <whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> apply up to their closing tag; [...] holds a free-form English annotation such as [soft breathy giggle].",
+        "标签按钮会包裹选中的文字（未选中时在光标处插入空标签对）。在文本框中输入 [ 或 < 会显示标签候选项（用 ↑↓ 选择，Enter 或 Tab 确认，Esc 关闭）。候选项的标签表示该描述在训练数据中的使用频率（很常用／常用／较少用），越常用越可靠。<whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> 作用到其闭合标签为止；[...] 内写英文自由描述，例如 [soft breathy giggle]。",
+        "標籤按鈕會包覆選取的文字（未選取時在游標處插入空標籤對）。在文字方塊中輸入 [ 或 < 會顯示標籤候選項（用 ↑↓ 選擇，Enter 或 Tab 確認，Esc 關閉）。候選項的標籤表示該描述在訓練資料中的使用頻率（很常用／常用／較少用），越常用越可靠。<whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> 作用到其閉合標籤為止；[...] 內寫英文自由描述，例如 [soft breathy giggle]。",
+        "Les boutons de balises entourent le texte sélectionné (ou insèrent une paire vide au curseur). Taper [ ou < dans la zone de texte propose des balises (Haut/Bas pour choisir, Entrée ou Tab pour accepter, Échap pour fermer). L'étiquette d'une suggestion indique la fréquence de la description dans les données d'entraînement (très courante / courante / moins courante) — les plus courantes sont les plus fiables. <whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> s'appliquent jusqu'à leur balise de fermeture ; [...] contient une annotation libre en anglais comme [soft breathy giggle].",
+        "Los botones de etiqueta envuelven el texto seleccionado (o insertan un par vacío en el cursor). Escribir [ o < en el cuadro de texto sugiere etiquetas (Arriba/Abajo para elegir, Intro o Tab para aceptar, Esc para cerrar). La etiqueta de una sugerencia indica la frecuencia de la descripción en los datos de entrenamiento (muy común / común / menos común); las más comunes son las más fiables. <whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> se aplican hasta su etiqueta de cierre; [...] contiene una anotación libre en inglés como [soft breathy giggle]."
     ),
     e!(
-        "定型文:",
-        "Presets:",
-        "预设句：",
-        "預設句：",
-        "Modèles :",
-        "Frases hechas:"
+        "ささやくように（ささやき声）",
+        "Whispered",
+        "低语（耳语声）",
+        "低語（耳語聲）",
+        "Chuchoté",
+        "Susurrado"
     ),
     e!(
-        "クリックで Style Caption に追加",
-        "Click to append to Style Caption",
-        "点击追加到 Style Caption",
-        "點擊加入 Style Caption",
-        "Cliquer pour ajouter au Style Caption",
-        "Clic para añadir a Style Caption"
+        "単語・短い句を強調",
+        "The word or phrase is emphasized",
+        "强调词或短语",
+        "強調詞或短語",
+        "Le mot ou la phrase est mis en valeur",
+        "Se enfatiza la palabra o frase"
     ),
     e!(
-        "スタイルとタグの活かし方（3層制御）",
-        "Using style and tags (3 control layers)",
-        "风格与标签用法（3 层控制）",
-        "風格與標籤用法（3 層控制）",
-        "Utiliser le style et les balises (3 couches de contrôle)",
-        "Uso de estilo y etiquetas (3 capas de control)"
+        "やわらかく穏やかな、静かな声（ささやきではない）",
+        "Soft, gentle, quiet voice (not a whisper)",
+        "柔和、温和、安静的声音（不是耳语）",
+        "柔和、溫和、安靜的聲音（不是耳語）",
+        "Voix douce, calme et discrète (pas un chuchotement)",
+        "Voz suave, amable y callada (no un susurro)"
     ),
     e!(
-        "・Voice（話者）: 参照音声またはボイスデザインで「誰が話すか」を決めます。",
-        "- Voice (speaker): decides \"who speaks\" via reference audio or voice design.",
-        "・Voice（说话者）：通过参考音频或声音设计决定“谁在说”。",
-        "・Voice（說話者）：透過參考音訊或聲音設計決定「誰在說」。",
-        "- Voice (locuteur) : détermine « qui parle » via l'audio de référence ou le voice design.",
-        "- Voice (voz): decide \"quién habla\" mediante audio de referencia o voice design."
+        "速く話す",
+        "Spoken quickly",
+        "快速地说",
+        "快速地說",
+        "Parlé rapidement",
+        "Habla rápida"
     ),
     e!(
-        "・Style（Style Caption）: 感情・テンポ・口調で「どう話すか」を発話全体に指定します。カードごとに指定でき、空なら話者の Style Caption を使います。",
-        "- Style (Style Caption): specifies \"how to speak\" (emotion, tempo, tone) for the whole line. Per card; when empty, the voice's Style Caption is used.",
-        "・Style（Style Caption）：用情感、语速、语气为整句指定“怎么说”。可按卡片分别指定，留空则使用说话者的 Style Caption。",
-        "・Style（Style Caption）：用情感、語速、語氣為整句指定「怎麼說」。可按卡片分別指定，留空則使用說話者的 Style Caption。",
-        "- Style (Style Caption) : indique « comment parler » (émotion, tempo, ton) pour toute la ligne. Par carte ; vide = Style Caption de la voix.",
-        "- Style (Style Caption): indica \"cómo hablar\" (emoción, tempo, tono) en toda la línea. Por tarjeta; si está vacío usa el Style Caption de la voz."
+        "ゆっくり、引き伸ばして話す",
+        "Spoken slowly, drawn out",
+        "缓慢地说，拉长",
+        "緩慢地說，拉長",
+        "Parlé lentement, en allongeant",
+        "Habla lenta y alargada"
     ),
     e!(
-        "・Tags（読み上げ文章の中）: 書いた箇所だけに効く局所演出で「どこで何をするか」を指定します。",
-        "- Tags (inside the text): local direction effective only where written — \"where and what to do\".",
-        "・Tags（朗读文本中）：只对书写处生效的局部演出，用来指定“在哪里做什么”。",
-        "・Tags（朗讀文字中）：只對書寫處生效的局部演出，用來指定「在哪裡做什麼」。",
-        "- Tags (dans le texte) : mise en scène locale, active uniquement à l'endroit écrit — « où et quoi faire ».",
-        "- Tags (en el texto): dirección local, solo donde se escribe: \"dónde y qué hacer\"."
+        "単語に強い強勢を置く",
+        "Strong stress on a word",
+        "对单词施加强烈重音",
+        "對單字施加強烈重音",
+        "Forte accentuation sur un mot",
+        "Fuerte acento en una palabra"
     ),
     e!(
-        "範囲タグ（7種・囲んだ範囲だけに効く）: <soft> やわらかく / <whisper> ささやく / <emphasis> 強調 / <stress> 強く / <slow> ゆっくり / <fast> 速く / <forceful> 力強く",
-        "Scoped tags (7 kinds, inner text only): <soft> soft / <whisper> whisper / <emphasis> emphasize / <stress> stress / <slow> slow / <fast> fast / <forceful> forceful",
-        "范围标签（7 种，仅作用于包围的文字）：<soft> 柔和 / <whisper> 低语 / <emphasis> 强调 / <stress> 用力 / <slow> 慢 / <fast> 快 / <forceful> 强有力",
-        "範圍標籤（7 種，僅作用於包圍的文字）：<soft> 柔和 / <whisper> 低語 / <emphasis> 強調 / <stress> 用力 / <slow> 慢 / <fast> 快 / <forceful> 強有力",
-        "Balises de portée (7 types, texte encadré seulement) : <soft> doux / <whisper> chuchoté / <emphasis> insistance / <stress> accentué / <slow> lent / <fast> rapide / <forceful> puissant",
-        "Etiquetas de rango (7 tipos, solo el texto envuelto): <soft> suave / <whisper> susurro / <emphasis> énfasis / <stress> tensión / <slow> lento / <fast> rápido / <forceful> enérgico"
+        "力強く、大きく、響かせて",
+        "Forceful, loud, projected",
+        "有力、响亮、有穿透力",
+        "有力、響亮、有穿透力",
+        "Puissant, fort, projeté",
+        "Enérgico, fuerte, proyectado"
     ),
     e!(
-        "自由記述タグ [...] は英語の記述が最も安定します。例: [calm, measured narration] [pause] [soft breathy giggle] [stern, commanding]",
-        "Free-form tags [...] are most stable in English. Examples: [calm, measured narration] [pause] [soft breathy giggle] [stern, commanding]",
-        "自由文本标签 [...] 用英语描述最稳定。例：[calm, measured narration] [pause] [soft breathy giggle] [stern, commanding]",
-        "自由文字標籤 [...] 用英語描述最穩定。例：[calm, measured narration] [pause] [soft breathy giggle] [stern, commanding]",
-        "Les balises libres [...] sont plus stables en anglais. Ex. : [calm, measured narration] [pause] [soft breathy giggle] [stern, commanding]",
-        "Las etiquetas libres [...] son más estables en inglés. Ej.: [calm, measured narration] [pause] [soft breathy giggle] [stern, commanding]"
+        "[...] 自由記述タグ（英語）: delivery タグ（後続の話し方）や event タグ（その位置の音）を書く",
+        "[...] free-form tag (English): write a delivery tag (how the following words are spoken) or an event tag (a sound at that point)",
+        "[...] 自由文本标签（英文）：写 delivery 标签（后续怎么读）或 event 标签（该位置的音效）",
+        "[...] 自由文字標籤（英文）：寫 delivery 標籤（後續怎麼讀）或 event 標籤（該位置的聲音）",
+        "[...] balise libre (en anglais) : écrivez une balise de jeu (comment la suite est dite) ou une balise d'événement (un son à cet endroit)",
+        "[...] etiqueta libre (en inglés): escribe una etiqueta de interpretación (cómo se dice lo siguiente) o de evento (un sonido en ese punto)"
     ),
     e!(
-        "タグなしは平坦になりやすいため、冒頭に [calm, measured narration] を 1 つ置くのがおすすめです。",
-        "Untagged lines tend to read flat, so placing one [calm, measured narration] at the start is recommended.",
-        "无标签往往读得平淡，建议在开头放一个 [calm, measured narration]。",
-        "無標籤往往讀得平淡，建議在開頭放一個 [calm, measured narration]。",
-        "Sans balise, la lecture est souvent plate : placer un [calm, measured narration] au début est recommandé.",
-        "Sin etiquetas la lectura suele ser plana; se recomienda poner un [calm, measured narration] al inicio."
+        "とてもよく使われる",
+        "very common",
+        "很常用",
+        "很常用",
+        "très courante",
+        "muy común"
+    ),
+    e!(
+        "よく使われる",
+        "common",
+        "常用",
+        "常用",
+        "courante",
+        "común"
+    ),
+    e!(
+        "やや少ない",
+        "less common",
+        "较少用",
+        "較少用",
+        "moins courante",
+        "menos común"
+    ),
+    e!(
+        "公式の Style Caption 例文:",
+        "Official Style Caption examples:",
+        "官方 Style Caption 例句：",
+        "官方 Style Caption 例句：",
+        "Exemples officiels de Style Caption :",
+        "Ejemplos oficiales de Style Caption:"
+    ),
+    e!(
+        "例文を選んで追記…",
+        "Choose an example to append…",
+        "选择例句并追加…",
+        "選擇例句並追加…",
+        "Choisir un exemple à ajouter…",
+        "Elegir un ejemplo para añadir…"
+    ),
+    e!(
+        "日本語の例文",
+        "Japanese examples",
+        "日文例句",
+        "日文例句",
+        "Exemples en japonais",
+        "Ejemplos en japonés"
+    ),
+    e!(
+        "英語の例文",
+        "English examples",
+        "英文例句",
+        "英文例句",
+        "Exemples en anglais",
+        "Ejemplos en inglés"
+    ),
+    e!(
+        "公式の Voice Caption 例文:",
+        "Official Voice Caption examples:",
+        "官方 Voice Caption 例句：",
+        "官方 Voice Caption 例句：",
+        "Exemples officiels de Voice Caption :",
+        "Ejemplos oficiales de Voice Caption:"
+    ),
+    e!(
+        "例文を選んで置き換え…",
+        "Choose an example to replace…",
+        "选择例句并替换…",
+        "選擇例句並替換…",
+        "Choisir un exemple à remplacer…",
+        "Elegir un ejemplo para reemplazar…"
+    ),
+    e!(
+        "Voice Caption は「誰が話すか」（年齢・性別・声の高さ・響き・質感）を書きます。Style Caption（どう話すか）とは分けて書いてください。",
+        "Voice Caption describes who speaks (age, gender, pitch, resonance, texture). Keep it separate from the Style Caption (how the text is spoken).",
+        "Voice Caption 描述“谁在说”（年龄、性别、音高、共鸣、质感）。请与 Style Caption（怎么说）分开写。",
+        "Voice Caption 描述「誰在說」（年齡、性別、音高、共鳴、質感）。請與 Style Caption（怎麼說）分開寫。",
+        "La Voice Caption décrit qui parle (âge, genre, hauteur, résonance, texture). À garder séparée de la Style Caption (comment le texte est dit).",
+        "La Voice Caption describe quién habla (edad, género, tono, resonancia, textura). Sepárala de la Style Caption (cómo se dice el texto)."
+    ),
+    e!(
+        "未対応のタグ {} です（範囲タグは公式の 7 種 <whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> のみ）。",
+        "Unsupported tag {}. Scoped tags are exactly the official 7 kinds <whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful>.",
+        "不支持的标签 {}。范围标签仅限官方 7 种 <whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful>。",
+        "不支援的標籤 {}。範圍標籤僅限官方 7 種 <whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful>。",
+        "Balise non prise en charge {}. Les balises de portée sont exactement les 7 types officiels <whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful>.",
+        "Etiqueta no compatible {}. Las etiquetas de rango son exactamente los 7 tipos oficiales <whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful>."
+    ),
+    e!(
+        "<{}> が閉じられていません（公式仕様: 閉じタグのない範囲タグは残りの全文に適用されます）。",
+        "<{}> is not closed (by the official specification, an opening tag without its closing tag applies to the rest of the text).",
+        "<{}> 未闭合（按官方规格，没有闭合标签的范围标签会作用于其后的全部文字）。",
+        "<{}> 未閉合（依官方規格，沒有閉合標籤的範圍標籤會套用到其後全部文字）。",
+        "<{}> n'est pas fermée (selon la spécification officielle, une balise ouvrante sans fermeture s'applique au reste du texte).",
+        "<{}> no está cerrada (según la especificación oficial, una etiqueta de apertura sin cierre se aplica al resto del texto)."
+    ),
+    e!(
+        "タグがありません。タグなしの文章は、Style Caption で感情を指定しても平坦になりやすいです。表現を付けたいときは冒頭に [calm, measured narration] などの delivery タグを置いてください（中立の朗読ならタグなしでも可）。",
+        "No tags. Untagged text tends to come out flat even when the Style Caption asks for emotion. For expressive speech, place a delivery tag such as [calm, measured narration] at the start (plain text is fine for neutral reading).",
+        "没有标签。无标签的文字即使 Style Caption 指定了情感也容易读得平淡。想要表现力时，请在开头放一个 delivery 标签，例如 [calm, measured narration]（中立朗读可不用标签）。",
+        "沒有標籤。無標籤的文字即使 Style Caption 指定了情感也容易讀得平淡。想要表現力時，請在開頭放一個 delivery 標籤，例如 [calm, measured narration]（中立朗讀可不用標籤）。",
+        "Aucune balise. Un texte sans balise a tendance à être plat même si la Style Caption demande de l'émotion. Pour une lecture expressive, placez une balise de jeu comme [calm, measured narration] au début (le texte nu convient à une lecture neutre).",
+        "Sin etiquetas. El texto sin etiquetas suele sonar plano aunque la Style Caption pida emoción. Para una lectura expresiva, pon una etiqueta de interpretación como [calm, measured narration] al principio (el texto sin etiquetas vale para lectura neutra)."
+    ),
+    e!(
+        "タグとキャプションの書き方（公式仕様）",
+        "How to write tags and captions (official rules)",
+        "标签与说明的写法（官方规范）",
+        "標籤與說明的寫法（官方規格）",
+        "Écrire les balises et les captions (règles officielles)",
+        "Cómo escribir etiquetas y captions (normas oficiales)"
+    ),
+    e!(
+        "・タグは英語の小文字で書き、読み上げられません（音声になりません）。",
+        "- Write tags in English, lower case; they are not read aloud.",
+        "・标签用英文小写书写，不会被朗读（不会变成声音）。",
+        "・標籤用英文小寫書寫，不會被朗讀（不會變成聲音）。",
+        "- Écrivez les balises en anglais, en minuscules ; elles ne sont pas lues à voix haute.",
+        "- Escribe las etiquetas en inglés, en minúsculas; no se leen en voz alta."
+    ),
+    e!(
+        "・自由記述タグ [...] は2種類: delivery タグ（後続の話し方を指定。2〜3語をカンマ区切りで、冒頭や話し方が変わる位置に置く。例: [calm, measured narration] [shy, breathy] [cheerful and animated]）と event タグ（その位置で鳴る音。例: [soft inhalation] [pause] [sharp gasp] [soft breathy giggle]）。",
+        "- Free-form tags [...] come in two kinds: delivery tags (how the following words are spoken; two or three comma-separated descriptors at the start or where the delivery changes; e.g. [calm, measured narration], [shy, breathy], [cheerful and animated]) and event tags (a sound at that point; e.g. [soft inhalation], [pause], [sharp gasp], [soft breathy giggle]).",
+        "・自由文本标签 [...] 分两种：delivery 标签（指定后续怎么说；2～3 个词用逗号分隔，放在开头或说话方式变化处。例：[calm, measured narration]、[shy, breathy]、[cheerful and animated]）与 event 标签（该位置发出的声音。例：[soft inhalation]、[pause]、[sharp gasp]、[soft breathy giggle]）。",
+        "・自由文字標籤 [...] 分兩種：delivery 標籤（指定後續怎麼說；2～3 個詞以逗號分隔，放在開頭或說話方式變化處。例：[calm, measured narration]、[shy, breathy]、[cheerful and animated]）與 event 標籤（該位置發出的聲音。例：[soft inhalation]、[pause]、[sharp gasp]、[soft breathy giggle]）。",
+        "- Les balises libres [...] sont de deux sortes : balises de jeu (comment la suite est dite ; deux ou trois descripteurs séparés par des virgules, au début ou là où le jeu change ; ex. [calm, measured narration], [shy, breathy], [cheerful and animated]) et balises d'événement (un son à cet endroit ; ex. [soft inhalation], [pause], [sharp gasp], [soft breathy giggle]).",
+        "- Las etiquetas libres [...] son de dos tipos: etiquetas de interpretación (cómo se dicen las palabras siguientes; dos o tres descriptores separados por comas, al principio o donde cambia la interpretación; p. ej. [calm, measured narration], [shy, breathy], [cheerful and animated]) y etiquetas de evento (un sonido en ese punto; p. ej. [soft inhalation], [pause], [sharp gasp], [soft breathy giggle])."
+    ),
+    e!(
+        "・範囲タグ（公式の7種）: <whisper> ささやき声 / <emphasis> 単語・句の強調 / <soft> やわらかく穏やかな静かな声（ささやきではない） / <fast> 速く / <slow> ゆっくり引き伸ばして（fast と slow は予測長さも変える） / <stress> 単語への強い強勢（最も少ない） / <forceful> 力強く大きく響かせて。入れ子にでき、[...] を内側に書けます。",
+        "- Scoped tags (the official 7): <whisper> whispered / <emphasis> emphasized word or phrase / <soft> soft, gentle, quiet voice (not a whisper) / <fast> spoken quickly / <slow> spoken slowly, drawn out (fast and slow also change the predicted length) / <stress> strong stress on a word (rarest) / <forceful> forceful, loud, projected. They nest, and [...] tags may be written inside them.",
+        "・范围标签（官方 7 种）：<whisper> 耳语 / <emphasis> 强调词或短语 / <soft> 柔和温和安静的声音（不是耳语） / <fast> 快速 / <slow> 缓慢拉长（fast 与 slow 也会改变预测长度） / <stress> 单词的强烈重音（最少见） / <forceful> 有力、响亮、有穿透力。可嵌套，内部可写 [...]。",
+        "・範圍標籤（官方 7 種）：<whisper> 耳語 / <emphasis> 強調詞或短語 / <soft> 柔和溫和安靜的聲音（不是耳語） / <fast> 快速 / <slow> 緩慢拉長（fast 與 slow 也會改變預測長度） / <stress> 單字的強烈重音（最少見） / <forceful> 有力、響亮、有穿透力。可巢狀，內部可寫 [...]。",
+        "- Balises de portée (les 7 officielles) : <whisper> chuchoté / <emphasis> mot ou phrase mis en valeur / <soft> voix douce, calme et discrète (pas un chuchotement) / <fast> parlé rapidement / <slow> parlé lentement, en allongeant (fast et slow modifient aussi la durée prévue) / <stress> forte accentuation d'un mot (le plus rare) / <forceful> puissant, fort, projeté. Elles s'imbriquent et peuvent contenir des balises [...].",
+        "- Etiquetas de rango (las 7 oficiales): <whisper> susurrado / <emphasis> palabra o frase enfatizada / <soft> voz suave, amable y callada (no un susurro) / <fast> habla rápida / <slow> habla lenta y alargada (fast y slow también cambian la duración prevista) / <stress> fuerte acento en una palabra (la más rara) / <forceful> enérgico, fuerte, proyectado. Se anidan y pueden contener etiquetas [...] dentro."
+    ),
+    e!(
+        "・範囲タグは必ず閉じる。閉じタグのない開始タグは、公式仕様では残りの全文に適用されます。",
+        "- Close every scoped tag you open. By the official specification, an opening tag without its closing tag applies to the rest of the text.",
+        "・范围标签一定要闭合。按官方规格，没有闭合标签的开始标签会作用于其余全部文字。",
+        "・範圍標籤一定要閉合。依官方規格，沒有閉合標籤的開始標籤會套用到其餘全部文字。",
+        "- Fermez chaque balise de portée ouverte. Selon la spécification officielle, une balise ouvrante sans fermeture s'applique au reste du texte.",
+        "- Cierra toda etiqueta de rango que abras. Según la especificación oficial, una etiqueta de apertura sin cierre se aplica al resto del texto."
+    ),
+    e!(
+        "・タグのない文章は平坦になりやすい（Style Caption で感情を指定しても）。表現を付けたいときは冒頭に delivery タグを置く。中立の朗読ならタグなしでも可。",
+        "- Text without tags tends to come out flat, even with an emotional Style Caption. For expressive speech put a delivery tag at the start; plain text is fine for neutral reading.",
+        "・没有标签的文字容易读得平淡（即使 Style Caption 指定了情感）。想要表现力时在开头放 delivery 标签；中立朗读可以不加标签。",
+        "・沒有標籤的文字容易讀得平淡（即使 Style Caption 指定了情感）。想要表現力時在開頭放 delivery 標籤；中立朗讀可以不加標籤。",
+        "- Un texte sans balises a tendance à être plat, même avec une Style Caption émotionnelle. Pour une lecture expressive, placez une balise de jeu au début ; le texte nu convient à une lecture neutre.",
+        "- El texto sin etiquetas suele sonar plano, incluso con una Style Caption emotiva. Para una lectura expresiva pon una etiqueta de interpretación al principio; el texto sin etiquetas vale para lectura neutra."
+    ),
+    e!(
+        "・Voice Caption = 「誰が話すか」（年齢・性別・声の高さ・響き・質感）。Style Caption = 「どう話すか」（感情・態度・速さ・音量・抑揚・明瞭さ）。混ぜない。日本語・英語どちらも可、1〜2文。",
+        "- Voice Caption = who speaks (age, gender, pitch, resonance, texture). Style Caption = how the text is spoken (emotion, attitude, pace, volume, intonation, articulation). Do not mix them. English or Japanese, one or two sentences.",
+        "・Voice Caption = “谁在说”（年龄、性别、音高、共鸣、质感）。Style Caption = “怎么说”（情感、态度、速度、音量、语调、清晰度）。不要混写。日文或英文均可，1～2 句。",
+        "・Voice Caption = 「誰在說」（年齡、性別、音高、共鳴、質感）。Style Caption = 「怎麼說」（情感、態度、速度、音量、語調、清晰度）。不要混寫。日文或英文皆可，1～2 句。",
+        "- Voice Caption = qui parle (âge, genre, hauteur, résonance, texture). Style Caption = comment le texte est dit (émotion, attitude, débit, volume, intonation, articulation). Ne les mélangez pas. En anglais ou en japonais, en une ou deux phrases.",
+        "- Voice Caption = quién habla (edad, género, tono, resonancia, textura). Style Caption = cómo se dice el texto (emoción, actitud, velocidad, volumen, entonación, articulación). No las mezcles. En inglés o en japonés, en una o dos frases."
     )
 ];

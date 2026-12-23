@@ -615,13 +615,62 @@ impl App {
                 ui.separator();
                 ui.label(t("読み上げ文章（タグ可）:"));
                 let text_edit_id = ui.make_persistent_id("card_text_edit");
-                ui.add(
-                    egui::TextEdit::multiline(&mut card.text)
-                        .id(text_edit_id)
-                        .desired_rows(4)
-                        .desired_width(f32::INFINITY)
-                        .hint_text(t("[calm, measured narration]こんにちは。")),
-                );
+                let completion = egui::CompletionPopup::new(text_edit_id)
+                    .word_boundary(|c| matches!(c, '[' | ']' | ',' | '<' | '>' | '\n' | '\r'))
+                    .show(
+                        ui,
+                        egui::TextEdit::multiline(&mut card.text)
+                            .desired_rows(4)
+                            .desired_width(f32::INFINITY)
+                            .hint_text(t("[calm, measured narration]こんにちは。")),
+                        |query| {
+                            store::tag_suggestions(
+                                query.text,
+                                query.word_range.start.0,
+                                query.word_range.end.0,
+                                store::TAG_SUGGESTION_LIMIT,
+                            )
+                            .into_iter()
+                            .map(|sug| {
+                                let mut item = egui::Suggestion::new(sug.insert).content(sug.label);
+                                if let Some(tier) = sug.tier {
+                                    let label = match tier {
+                                        1 => t("とてもよく使われる"),
+                                        2 => t("よく使われる"),
+                                        _ => t("やや少ない"),
+                                    };
+                                    item = item.description(label);
+                                }
+                                item
+                            })
+                            .collect()
+                        },
+                    );
+                if let Some(accepted) = &completion.accepted {
+                    let close_len = accepted
+                        .insert
+                        .rfind("</")
+                        .map(|i| accepted.insert[i..].chars().count())
+                        .unwrap_or(0);
+                    let back = if close_len > 0 {
+                        close_len
+                    } else if accepted.insert.ends_with(']') {
+                        1
+                    } else {
+                        0
+                    };
+                    if back > 0 {
+                        if let Some(mut st) = egui::text_edit::TextEditState::load(ui.ctx(), text_edit_id) {
+                            if let Some(range) = st.cursor.char_range() {
+                                let pos = range.primary.index.0.saturating_sub(back);
+                                st.cursor.set_char_range(Some(egui::text_selection::CCursorRange::one(
+                                    egui::epaint::text::cursor::CCursor::new(pos),
+                                )));
+                                st.store(ui.ctx(), text_edit_id);
+                            }
+                        }
+                    }
+                }
                 let selection = egui::text_edit::TextEditState::load(ui.ctx(), text_edit_id)
                     .and_then(|st| st.cursor.char_range())
                     .map(|range| {
@@ -632,19 +681,18 @@ impl App {
                     });
                 let mut new_cursor: Option<usize> = None;
                 ui.horizontal_wrapped(|ui| {
-                    ui.small(t("範囲タグ（選択文字を囲む）:"));
-                    for (tag, hint) in [
-                        ("soft", "やわらかく、優しく"),
-                        ("whisper", "ささやくように小さく"),
-                        ("emphasis", "その部分を強調して"),
-                        ("stress", "強く、力を込めて"),
-                        ("slow", "ゆっくり"),
-                        ("fast", "速く"),
-                        ("forceful", "力強く"),
+                    for (tag, hint_key) in [
+                        ("whisper", "ささやくように（ささやき声）"),
+                        ("emphasis", "単語・短い句を強調"),
+                        ("soft", "やわらかく穏やかな、静かな声（ささやきではない）"),
+                        ("fast", "速く話す"),
+                        ("slow", "ゆっくり、引き伸ばして話す"),
+                        ("stress", "単語に強い強勢を置く"),
+                        ("forceful", "力強く、大きく、響かせて"),
                     ] {
                         if ui
                             .small_button(format!("<{tag}>"))
-                            .on_hover_text(t(hint))
+                            .on_hover_text(t(hint_key))
                             .clicked()
                         {
                             let (text, cursor) =
@@ -653,20 +701,18 @@ impl App {
                             new_cursor = Some(cursor);
                         }
                     }
-                });
-                ui.horizontal_wrapped(|ui| {
-                    ui.small(t("自由記述タグ [..]（カーソル位置に挿入）:"));
-                    for preset in store::FREEFORM_TAG_PRESETS {
-                        if ui.small_button(preset).clicked() {
-                            let pos = selection
-                                .map(|(_, b)| b)
-                                .unwrap_or_else(|| card.text.chars().count());
-                            let (text, cursor) = store::insert_at_char(&card.text, pos, preset);
-                            card.text = text;
-                            new_cursor = Some(cursor);
-                        }
+                    if ui
+                        .small_button("[...]")
+                        .on_hover_text(t("[...] 自由記述タグ（英語）: delivery タグ（後続の話し方）や event タグ（その位置の音）を書く"))
+                        .clicked()
+                    {
+                        let (text, cursor) =
+                            store::wrap_selection_with_pair(&card.text, selection, "[", "]");
+                        card.text = text;
+                        new_cursor = Some(cursor);
                     }
                 });
+                ui.small(t("タグボタンは選択中の文字を囲みます（選択がなければカーソル位置に空の対を挿入します）。テキスト欄で [ または < を入力するとタグ候補が出ます（↑↓で選択、Enter または Tab で確定、Esc で閉じる）。候補のラベルは学習データでの使用頻度（とてもよく使われる／よく使われる／やや少ない）で、よく使われるものほど確実です。<whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> は閉じタグまで適用され、[...] には [soft breathy giggle] のような英語の自由記述を入れます。"));
                 if let Some(pos) = new_cursor {
                     if let Some(mut st) = egui::text_edit::TextEditState::load(ui.ctx(), text_edit_id) {
                         st.cursor.set_char_range(Some(egui::text_selection::CCursorRange::one(
@@ -680,12 +726,11 @@ impl App {
                 for issue in &tag_problems {
                     let msg = match issue {
                         store::TagIssue::UnknownScoped(tok) => trf!(
-                            "未対応のタグ {} です（範囲タグは <soft> <whisper> <emphasis> <stress> <slow> <fast> <forceful> の 7 種）。",
+                            "未対応のタグ {} です（範囲タグは公式の 7 種 <whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> のみ）。",
                             tok
                         ),
                         store::TagIssue::Unclosed(name) => trf!(
-                            "<{}> が閉じられていません（</{}> を追加してください）。",
-                            name,
+                            "<{}> が閉じられていません（公式仕様: 閉じタグのない範囲タグは残りの全文に適用されます）。",
                             name
                         ),
                         store::TagIssue::UnexpectedClose(name) => trf!(
@@ -702,7 +747,7 @@ impl App {
                     ui.colored_label(egui::Color32::from_rgb(180, 110, 0), msg);
                 }
                 if tag_problems.is_empty() && !card.text.trim().is_empty() && !store::has_any_tag(&card.text) {
-                    ui.small(t("タグがありません。タグなしは平坦になりやすいので、冒頭に [calm, measured narration] を置くと表現が付きやすくなります。"));
+                    ui.small(t("タグがありません。タグなしの文章は、Style Caption で感情を指定しても平坦になりやすいです。表現を付けたいときは冒頭に [calm, measured narration] などの delivery タグを置いてください（中立の朗読ならタグなしでも可）。"));
                 }
                 let applied = if dict_enabled {
                     apply_dictionary_preserving_tags(&card.text, &dictionary)
@@ -760,24 +805,37 @@ impl App {
                         .hint_text(t("落ち着いたナレーション。一定のペースで、明瞭に語る。")),
                 );
                 ui.horizontal_wrapped(|ui| {
-                    ui.small(t("定型文:"));
-                    for preset in store::STYLE_CAPTION_PRESETS {
-                        if ui
-                            .small_button(preset)
-                            .on_hover_text(t("クリックで Style Caption に追加"))
-                            .clicked()
-                        {
-                            store::append_style_sentence(&mut card.style_caption, preset);
-                        }
+                    ui.small(t("公式の Style Caption 例文:"));
+                    let mut chosen: Option<&'static str> = None;
+                    egui::ComboBox::from_id_salt("card_style_examples")
+                        .width(360.0)
+                        .selected_text(t("例文を選んで追記…"))
+                        .show_ui(ui, |ui| {
+                            ui.label(t("日本語の例文"));
+                            for ex in store::STYLE_CAPTION_EXAMPLES_JA {
+                                if ui.selectable_label(false, ex).clicked() {
+                                    chosen = Some(ex);
+                                }
+                            }
+                            ui.separator();
+                            ui.label(t("英語の例文"));
+                            for ex in store::STYLE_CAPTION_EXAMPLES_EN {
+                                if ui.selectable_label(false, ex).clicked() {
+                                    chosen = Some(ex);
+                                }
+                            }
+                        });
+                    if let Some(ex) = chosen {
+                        store::append_style_sentence(&mut card.style_caption, ex);
                     }
                 });
-                egui::CollapsingHeader::new(t("スタイルとタグの活かし方（3層制御）")).show(ui, |ui| {
-                    ui.small(t("・Voice（話者）: 参照音声またはボイスデザインで「誰が話すか」を決めます。"));
-                    ui.small(t("・Style（Style Caption）: 感情・テンポ・口調で「どう話すか」を発話全体に指定します。カードごとに指定でき、空なら話者の Style Caption を使います。"));
-                    ui.small(t("・Tags（読み上げ文章の中）: 書いた箇所だけに効く局所演出で「どこで何をするか」を指定します。"));
-                    ui.small(t("範囲タグ（7種・囲んだ範囲だけに効く）: <soft> やわらかく / <whisper> ささやく / <emphasis> 強調 / <stress> 強く / <slow> ゆっくり / <fast> 速く / <forceful> 力強く"));
-                    ui.small(t("自由記述タグ [...] は英語の記述が最も安定します。例: [calm, measured narration] [pause] [soft breathy giggle] [stern, commanding]"));
-                    ui.small(t("タグなしは平坦になりやすいため、冒頭に [calm, measured narration] を 1 つ置くのがおすすめです。"));
+                egui::CollapsingHeader::new(t("タグとキャプションの書き方（公式仕様）")).show(ui, |ui| {
+                    ui.small(t("・タグは英語の小文字で書き、読み上げられません（音声になりません）。"));
+                    ui.small(t("・自由記述タグ [...] は2種類: delivery タグ（後続の話し方を指定。2〜3語をカンマ区切りで、冒頭や話し方が変わる位置に置く。例: [calm, measured narration] [shy, breathy] [cheerful and animated]）と event タグ（その位置で鳴る音。例: [soft inhalation] [pause] [sharp gasp] [soft breathy giggle]）。"));
+                    ui.small(t("・範囲タグ（公式の7種）: <whisper> ささやき声 / <emphasis> 単語・句の強調 / <soft> やわらかく穏やかな静かな声（ささやきではない） / <fast> 速く / <slow> ゆっくり引き伸ばして（fast と slow は予測長さも変える） / <stress> 単語への強い強勢（最も少ない） / <forceful> 力強く大きく響かせて。入れ子にでき、[...] を内側に書けます。"));
+                    ui.small(t("・範囲タグは必ず閉じる。閉じタグのない開始タグは、公式仕様では残りの全文に適用されます。"));
+                    ui.small(t("・タグのない文章は平坦になりやすい（Style Caption で感情を指定しても）。表現を付けたいときは冒頭に delivery タグを置く。中立の朗読ならタグなしでも可。"));
+                    ui.small(t("・Voice Caption = 「誰が話すか」（年齢・性別・声の高さ・響き・質感）。Style Caption = 「どう話すか」（感情・態度・速さ・音量・抑揚・明瞭さ）。混ぜない。日本語・英語どちらも可、1〜2文。"));
                 });
                 ui.horizontal(|ui| {
                     let can_cont = idx > 0;
@@ -1293,6 +1351,32 @@ impl App {
                         .desired_width(f32::INFINITY)
                         .hint_text(t("落ち着いた低めの声の男性")),
                 );
+                ui.horizontal_wrapped(|ui| {
+                    ui.small(t("公式の Voice Caption 例文:"));
+                    let mut chosen: Option<&'static str> = None;
+                    egui::ComboBox::from_id_salt("voice_caption_examples")
+                        .width(360.0)
+                        .selected_text(t("例文を選んで置き換え…"))
+                        .show_ui(ui, |ui| {
+                            ui.label(t("日本語の例文"));
+                            for ex in store::VOICE_CAPTION_EXAMPLES_JA {
+                                if ui.selectable_label(false, ex).clicked() {
+                                    chosen = Some(ex);
+                                }
+                            }
+                            ui.separator();
+                            ui.label(t("英語の例文"));
+                            for ex in store::VOICE_CAPTION_EXAMPLES_EN {
+                                if ui.selectable_label(false, ex).clicked() {
+                                    chosen = Some(ex);
+                                }
+                            }
+                        });
+                    if let Some(ex) = chosen {
+                        self.design_caption = ex.to_string();
+                    }
+                });
+                ui.small(t("Voice Caption は「誰が話すか」（年齢・性別・声の高さ・響き・質感）を書きます。Style Caption（どう話すか）とは分けて書いてください。"));
                 ui.horizontal(|ui| {
                     ui.label(t("話し方（Style Caption・任意）:"));
                     ui.add(egui::TextEdit::singleline(&mut self.design_style).desired_width(420.0));

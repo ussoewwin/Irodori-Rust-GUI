@@ -252,7 +252,7 @@ fn initialize_result(params: &Value) -> Value {
             "title": "Irodori-Rust-GUI",
             "version": env!("CARGO_PKG_VERSION")
         },
-        "instructions": "Irodori-Rust-GUI MCP server for local Irodori-TTS v5 speech synthesis. Inspect the workspace with get_status, list_devices, list_models, list_voices, list_scripts, list_dictionary and get_settings. Manage models with download_model and delete_model; voices with register_voice (clone from a local audio or video file), update_voice, replace_voice_audio, delete_voice and design_voice (generate voice-design candidates from a caption); scripts with create_script, update_script, get_script, list_scripts, delete_script and synthesize_script; the reading dictionary with list_dictionary, set_dictionary_entry and delete_dictionary_entry. Use synthesize for one line of speech (WAV output, optional effects, speed, trailing silence and continuation) and export_bundle for a combined WAV or ZIP of a rendered script. Paths may be relative to the workspace root or absolute."
+        "instructions": format!("Irodori-Rust-GUI MCP server for local Irodori-TTS v5 speech synthesis. Inspect the workspace with get_status, list_devices, list_models, list_voices, list_scripts, list_dictionary and get_settings. Manage models with download_model and delete_model; voices with register_voice (clone from a local audio or video file), update_voice, replace_voice_audio, delete_voice and design_voice (generate voice-design candidates from a caption); scripts with create_script, update_script, get_script, list_scripts, delete_script and synthesize_script; the reading dictionary with list_dictionary, set_dictionary_entry and delete_dictionary_entry. Use synthesize for one line of speech (WAV output, optional effects, speed, trailing silence and continuation) and export_bundle for a combined WAV or ZIP of a rendered script. Paths may be relative to the workspace root or absolute. Captions and inline tags follow the official Irodori-TTS v5 specification. Captions: Voice caption = who speaks (age, gender, pitch, resonance, texture); Style caption = how the text is spoken (emotion, attitude, pace, volume, intonation, articulation); keep them apart; English or Japanese, one or two sentences. Inline tags are written in English, lower case, and are not read aloud: free-form [...] tags are delivery tags (how the following words are spoken; two or three comma-separated descriptors at the start or where the delivery changes, e.g. [calm, measured narration], [shy, breathy], [cheerful and animated]) or event tags (a sound at that point, e.g. [soft inhalation], [pause], [sharp gasp], [soft breathy giggle]); scoped tags are exactly seven: <whisper> whispered, <emphasis> emphasized word or phrase, <soft> soft gentle quiet voice (not a whisper), <fast> spoken quickly, <slow> spoken slowly drawn out (fast and slow also change the predicted length), <stress> strong stress on a word (rarest), <forceful> forceful loud projected; they nest, free-form tags may be written inside them, and an open scoped tag without its closing tag applies to the rest of the text. Untagged text tends to come out flat even with an emotional Style caption; for expressive speech put a delivery tag at the start (neutral narration may be plain or [calm, measured narration]). Style caption examples: {}. synthesize, synthesize_script, get_script, create_script and update_script results include tag_issues: English warnings for scoped-tag problems (warnings only; synthesis still runs).", style_example_list())
     })
 }
 
@@ -349,9 +349,9 @@ fn card_schema() -> Value {
         "type": "object",
         "properties": {
             "id": {"type": "string", "description": "Optional 32-character alphanumeric card id. Generated when omitted; card 1 has continuation forced to false."},
-            "text": {"type": "string", "description": "Line text (tags such as [calm] and <soft>... </soft> are allowed; tags are preserved)."},
+            "text": {"type": "string", "description": format!("Line text. Inline tags are written in English, lower case, and are not read aloud: free-form [...] tags are delivery tags (how the following words are spoken, e.g. [calm, measured narration], [shy, breathy]) or event tags (a sound at that point, e.g. [soft inhalation], [pause], [sharp gasp], [soft breathy giggle]); scoped tags ({}) enclose the text they affect and nest; free-form tags may be written inside them; an unclosed opening tag applies to the rest of the text. Scoped-tag problems are reported in tag_issues.", scoped_tag_list())},
             "voice_id": {"type": "string", "description": "Registered voice id or exact voice name. Empty means unassigned."},
-            "style_caption": {"type": "string", "description": "Per-card Style Caption (empty uses the voice style)."},
+            "style_caption": {"type": "string", "description": format!("Per-card Style Caption (Style layer: how the text is spoken — emotion, attitude, pace, volume, intonation, articulation; empty uses the voice style). Works with any voice source. Official examples: {}", style_example_list())},
             "continuation": {"type": "boolean", "description": "Continue from the previous card's rendered audio."},
             "speed": {"type": "number", "minimum": 0.75, "maximum": 1.5, "description": "Speech speed (default 1.0)."},
             "silence": {"type": "number", "minimum": 0.0, "maximum": 10.0, "description": "Trailing silence seconds (default 0.0)."},
@@ -361,6 +361,61 @@ fn card_schema() -> Value {
         "required": ["text"],
         "additionalProperties": false
     })
+}
+
+/// `"<whisper> <emphasis> ..."` list of the scoped tags (official order, `store::SCOPED_TAGS`).
+fn scoped_tag_list() -> String {
+    store::SCOPED_TAGS
+        .iter()
+        .map(|t| format!("<{t}>"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Official Style caption examples (Japanese and English, from Irodori-TTS `docs/inference.md`).
+fn style_example_list() -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    parts.extend(store::STYLE_CAPTION_EXAMPLES_JA.iter());
+    parts.extend(store::STYLE_CAPTION_EXAMPLES_EN.iter());
+    parts.join(" / ")
+}
+
+/// English warnings for malformed scoped tags in `text` (the MCP counterpart of the GUI tag check).
+fn tag_issue_messages(text: &str) -> Vec<String> {
+    store::tag_issues(text)
+        .into_iter()
+        .map(|issue| match issue {
+            store::TagIssue::UnknownScoped(tok) => format!(
+                "Unsupported tag {tok}. Scoped tags are the 7 kinds {}.",
+                scoped_tag_list()
+            ),
+            store::TagIssue::Unclosed(name) => format!(
+                "<{name}> is not closed (by the official specification, an opening tag without its closing tag applies to the rest of the text)."
+            ),
+            store::TagIssue::UnexpectedClose(name) => {
+                format!("</{name}> has no matching opening tag <{name}>.")
+            }
+            store::TagIssue::MismatchedClose { open, found } => {
+                format!("<{open}> contains a closing </{found}> (nest tags correctly).")
+            }
+        })
+        .collect()
+}
+
+/// `tag_issues` entries for cards with malformed scoped tags (empty array when clean).
+fn card_tag_issues(project: &store::Project) -> Vec<Value> {
+    let mut out = Vec::new();
+    for (i, card) in project.cards.iter().enumerate() {
+        let issues = tag_issue_messages(&card.text);
+        if !issues.is_empty() {
+            out.push(json!({
+                "ordinal": i + 1,
+                "card_id": card.id,
+                "issues": issues
+            }));
+        }
+    }
+    out
 }
 
 fn tool_definitions() -> Vec<Value> {
@@ -421,7 +476,7 @@ fn tool_definitions() -> Vec<Value> {
                     "name": {"type": "string", "description": "Voice name (1-80 characters)."},
                     "audio_path": {"type": "string", "description": "Reference audio or video file path (relative to the workspace root or absolute)."},
                     "model": {"type": "string", "description": "Model id or alias (default irodori-tts-v5:q5_k)."},
-                    "style_caption": {"type": "string", "description": "Optional Style Caption (up to 2000 characters)."},
+                    "style_caption": {"type": "string", "description": "Optional Style Caption (Style layer: how the voice speaks; up to 2000 characters)."},
                     "extract_voice": {"type": "boolean", "description": "Run vocal separation to remove music/BGM before saving the reference WAV. Default: true for video files, false for audio files."}
                 }),
                 &["name", "audio_path"],
@@ -437,7 +492,7 @@ fn tool_definitions() -> Vec<Value> {
                     "voice": {"type": "string", "description": "Voice id or exact voice name."},
                     "name": {"type": "string", "description": "New name (1-80 characters)."},
                     "model": {"type": "string", "description": "New model id or alias."},
-                    "style_caption": {"type": "string", "description": "New Style Caption (empty clears it; up to 2000 characters)."}
+                    "style_caption": {"type": "string", "description": "New Style Caption (Style layer; empty clears it; up to 2000 characters)."}
                 }),
                 &["voice"],
             ),
@@ -473,8 +528,8 @@ fn tool_definitions() -> Vec<Value> {
             "Generate voice-design candidate audio from a Voice Caption (text-to-voice; no reference audio). Saves candidate WAVs under outputs/internal/<run_id>/voice_XX.wav and returns their paths; register a chosen candidate with register_voice. Not supported by v5-MF.",
             schema(
                 json!({
-                    "voice_caption": {"type": "string", "description": "Voice description, e.g. a calm low male voice."},
-                    "style_caption": {"type": "string", "description": "Optional Style Caption for the sample."},
+                    "voice_caption": {"type": "string", "description": "Voice caption (Voice layer: who speaks — age, gender, pitch, resonance, texture), e.g. a calm low male voice."},
+                    "style_caption": {"type": "string", "description": "Optional Style Caption for the sample (Style layer)."},
                     "model": {"type": "string", "description": "Voice-design-capable model id or alias (default irodori-tts-v5:q5_k; pdd-4/pdd-2 also work)."},
                     "candidates": {"type": "integer", "minimum": 1, "maximum": 8, "description": "Number of candidates (default 1)."},
                     "generation": generation_schema()
@@ -486,16 +541,16 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "synthesize",
-            "Synthesize one line of speech to a 24-bit mono WAV or MP3 (FFmpeg libmp3lame). Supports a registered voice or reference audio, voice design (voice_caption), Style Caption, continuation, device/decoder selection, generation settings, voice effects (volume, pitch, intonation, pauses, emotions), speed and trailing silence. Missing models are downloaded automatically. Returns the output path, raw path, format, duration, seed, device and model.",
+            "Synthesize one line of speech to a 24-bit mono WAV or MP3 (FFmpeg libmp3lame). Supports a registered voice or reference audio, voice design (voice_caption), Style Caption, continuation, device/decoder selection, generation settings, voice effects (volume, pitch, intonation, pauses, emotions), speed and trailing silence. Inline tags are supported (English, lower case: free-form [...] delivery or event tags and exactly seven scoped tags <whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> that apply up to their closing tag). Missing models are downloaded automatically. Returns the output path, raw path, format, duration, seed, device, model and tag_issues (warnings for scoped-tag problems; warnings only).",
             schema(
                 json!({
-                    "text": {"type": "string", "minLength": 1, "maxLength": 100000, "description": "Text to speak (tags such as [calm] are allowed)."},
+                    "text": {"type": "string", "minLength": 1, "maxLength": 100000, "description": format!("Text to speak. Inline tags are written in English, lower case, and are not read aloud: free-form [...] delivery tags (how the following words are spoken, e.g. [calm, measured narration], [shy, breathy]) or event tags (a sound at that point, e.g. [soft inhalation], [pause], [sharp gasp]); scoped tags ({}) enclose the text they affect and nest; an unclosed opening tag applies to the rest of the text. Scoped-tag problems are listed in tag_issues (warnings only).", scoped_tag_list())},
                     "model": {"type": "string", "description": "Model id or alias. Default: the voice's model when voice is given, otherwise irodori-tts-v5:q5_k."},
                     "voice": {"type": "string", "description": "Registered voice id or exact name. Uses its reference audio, model (unless model is given) and Style Caption (unless style_caption is given)."},
                     "reference_audio": {"type": "string", "description": "Reference audio or video file path (non-WAV is converted to WAV automatically; relative to workspace root or absolute). Cannot be combined with voice_caption. With extract_voice=true (default for video reference_audio) vocals are separated from music/BGM before cloning."},
                     "extract_voice": {"type": "boolean", "description": "When reference_audio is used (and voice is not given), run the dedicated vocal-separation circuit to remove music/BGM before cloning. Default: true if reference_audio is a video file, otherwise false."},
-                    "voice_caption": {"type": "string", "description": "Voice design from a caption (no reference audio; unsupported by v5-MF)."},
-                    "style_caption": {"type": "string", "description": "Style Caption / instructions."},
+                    "voice_caption": {"type": "string", "description": "Voice caption (Voice layer: who speaks — age, gender, pitch, resonance, texture; no reference audio; unsupported by v5-MF)."},
+                    "style_caption": {"type": "string", "description": format!("Style Caption (Style layer: how the text is spoken — emotion, attitude, pace, volume, intonation, articulation). Works with any voice source. Official examples: {}", style_example_list())},
                     "continuation_wav": {"type": "string", "description": "Previous audio WAV for continuation synthesis (requires original_text)."},
                     "original_text": {"type": "string", "description": "Original text spoken in continuation_wav."},
                     "device": {"type": "string", "description": "auto / gpu / cpu / device name. Default: settings.device."},
@@ -533,7 +588,7 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "get_script",
-            "Read one saved script by its 32-character script_id (cards, generation settings, results and statuses).",
+            "Read one saved script by its 32-character script_id (cards, generation settings, results and statuses). Also includes tag_issues warnings for malformed scoped tags in card texts.",
             schema(
                 json!({"script_id": {"type": "string", "description": "Script id from list_scripts."}}),
                 &["script_id"],
@@ -543,7 +598,7 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "create_script",
-            "Create and save a new script (project JSON). Cards can be supplied with text, voice (id or name), style_caption, continuation, speed, silence and effects. Returns the saved script.",
+            "Create and save a new script (project JSON). Cards can be supplied with text (inline tags allowed), voice (id or name), style_caption (Style layer), continuation, speed, silence and effects. Returns the saved script and tag_issues warnings for malformed scoped tags.",
             schema(
                 json!({
                     "name": {"type": "string", "description": "Script name (default: Untitled script in the UI language)."},
@@ -558,7 +613,7 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "update_script",
-            "Update a saved script: rename it, toggle the dictionary, change generation settings, replace the card list, or select a card. At least one field is required. Returns the saved script.",
+            "Update a saved script: rename it, toggle the dictionary, change generation settings, replace the card list, or select a card. At least one field is required. Returns the saved script and tag_issues warnings for malformed scoped tags.",
             schema(
                 json!({
                     "script_id": {"type": "string", "description": "Script id from list_scripts."},
@@ -585,7 +640,7 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "synthesize_script",
-            "Render a saved script's cards sequentially like the GUI (dictionary, per-card voice/style/effects, speed, trailing silence, continuation, auto-export with the configured filename pattern). Updates each card's result/status and saves the script unless save_results=false. Pass generation for a one-off override of generation settings without changing the script's saved defaults. Each card uses its voice's model; use synthesize or update_voice to use a different model.",
+            "Render a saved script's cards sequentially like the GUI (dictionary, per-card voice/style/effects, speed, trailing silence, continuation, auto-export with the configured filename pattern). Updates each card's result/status and saves the script unless save_results=false. Pass generation for a one-off override of generation settings without changing the script's saved defaults. Each card uses its voice's model; use synthesize or update_voice to use a different model. Each generated item includes tag_issues warnings for malformed scoped tags.",
             schema(
                 json!({
                     "script_id": {"type": "string", "description": "Script id from list_scripts."},
@@ -1862,7 +1917,8 @@ impl McpServer {
             "dictionary_applied": apply_dictionary,
             "effects": effects,
             "speed": speed,
-            "silence": silence
+            "silence": silence,
+            "tag_issues": tag_issue_messages(&text)
         });
         if format == "mp3" {
             res["mp3"] = serde_json::to_value(&mp3_opts).unwrap_or(Value::Null);
@@ -1885,6 +1941,7 @@ impl McpServer {
             .ok_or_else(|| format!("Script not found: {script_id}"))?;
         let mut res = json!({"script": serde_json::to_value(&project).unwrap_or(Value::Null)});
         res["script_id"] = json!(project.id);
+        res["tag_issues"] = json!(card_tag_issues(&project));
         Ok(res)
     }
 
@@ -1914,7 +1971,8 @@ impl McpServer {
         let mut res = json!({
             "ok": true,
             "script": serde_json::to_value(&project).unwrap_or(Value::Null),
-            "script_id": project.id
+            "script_id": project.id,
+            "tag_issues": card_tag_issues(&project)
         });
         let path = store::project_path(&root, &project.id);
         res["path"] = json!(path.to_string_lossy());
@@ -1975,7 +2033,8 @@ impl McpServer {
         Ok(json!({
             "ok": true,
             "script": serde_json::to_value(&project).unwrap_or(Value::Null),
-            "script_id": project.id
+            "script_id": project.id,
+            "tag_issues": card_tag_issues(&project)
         }))
     }
 
@@ -2363,6 +2422,7 @@ impl McpServer {
             if save_results {
                 project.cards[idx] = updated_card;
             }
+            let tag_issues = tag_issue_messages(&condition_text);
             last_generated = Some((idx, raw_path.clone(), condition_text));
 
             let mut item = json!({
@@ -2373,7 +2433,8 @@ impl McpServer {
                 "raw_path": raw_path.to_string_lossy(),
                 "seed": out.seed,
                 "device": out.device,
-                "exported": exported
+                "exported": exported,
+                "tag_issues": tag_issues
             });
             path_fields(&mut item, &root, &final_path);
             if let Some(e) = export_error {
@@ -3126,5 +3187,109 @@ mod tests {
         assert_eq!(o.bitrate_kbps, 320);
         assert_eq!(o.channels, 2);
         assert!(mp3_options_from_args(&settings, &json!({"mp3_vbr_quality": 99})).is_err());
+    }
+
+    #[test]
+    fn tag_issue_warnings_in_script_tools() {
+        assert!(tag_issue_messages("[calm, measured narration]こんにちは。<soft>やさしく</soft>").is_empty());
+        assert_eq!(
+            tag_issue_messages("<whisper>閉じ忘れ"),
+            vec!["<whisper> is not closed (by the official specification, an opening tag without its closing tag applies to the rest of the text).".to_string()]
+        );
+        assert_eq!(
+            tag_issue_messages("</soft>だけ"),
+            vec!["</soft> has no matching opening tag <soft>.".to_string()]
+        );
+        assert_eq!(
+            tag_issue_messages("<foo>x"),
+            vec!["Unsupported tag <foo>. Scoped tags are the 7 kinds <whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful>.".to_string()]
+        );
+        assert_eq!(
+            tag_issue_messages("<soft><fast>x</soft></fast>"),
+            vec![
+                "<fast> contains a closing </soft> (nest tags correctly).".to_string(),
+                "</fast> has no matching opening tag <fast>.".to_string()
+            ]
+        );
+        assert_eq!(
+            tag_issue_messages("<soft><fast><slow>x</soft>"),
+            vec![
+                "<slow> contains a closing </soft> (nest tags correctly).".to_string(),
+                "<fast> is not closed (by the official specification, an opening tag without its closing tag applies to the rest of the text).".to_string()
+            ]
+        );
+
+        let root = temp_root("tags");
+        let mut server = McpServer::new(root.clone());
+        let created = call_tool_ok(
+            &mut server,
+            "create_script",
+            json!({
+                "name": "tag warnings",
+                "cards": [
+                    {"text": "[calm, measured narration]こんにちは。<soft>やさしく</soft>"},
+                    {"text": "<whisper>閉じ忘れの文"},
+                    {"text": "未知タグ <foo> の文"}
+                ]
+            }),
+        );
+        let issues = created["tag_issues"].as_array().unwrap();
+        assert_eq!(issues.len(), 2);
+        assert_eq!(issues[0]["ordinal"], json!(2));
+        assert_eq!(issues[0]["card_id"], created["script"]["cards"][1]["id"]);
+        assert_eq!(
+            issues[0]["issues"][0],
+            json!("<whisper> is not closed (by the official specification, an opening tag without its closing tag applies to the rest of the text).")
+        );
+        assert_eq!(issues[1]["ordinal"], json!(3));
+        let script_id = created["script_id"].as_str().unwrap().to_string();
+
+        let got = call_tool_ok(&mut server, "get_script", json!({"script_id": script_id}));
+        assert_eq!(got["tag_issues"].as_array().unwrap().len(), 2);
+
+        let updated = call_tool_ok(
+            &mut server,
+            "update_script",
+            json!({"script_id": script_id, "cards": [{"text": "<soft>なおった文</soft>"}]}),
+        );
+        assert_eq!(updated["tag_issues"], json!([]));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn style_and_tag_guidance_use_store_constants() {
+        let root = temp_root("guides");
+        let mut server = McpServer::new(root.clone());
+        let init = rpc(&mut server, "initialize", json!({"protocolVersion": "2025-06-18"}));
+        let instr = init["result"]["instructions"].as_str().unwrap();
+        assert!(instr.contains("Voice caption = who speaks"), "{instr}");
+        assert!(instr.contains("Style caption = how the text is spoken"), "{instr}");
+        for tag in store::SCOPED_TAGS {
+            assert!(instr.contains(&format!("<{tag}>")), "instructions missing tag <{tag}>");
+        }
+        assert!(instr.contains(&style_example_list()), "{instr}");
+        let tools = rpc(&mut server, "tools/list", json!({}));
+        let list = tools["result"]["tools"].as_array().unwrap();
+        let synth = list.iter().find(|t| t["name"] == "synthesize").unwrap();
+        let style_desc = synth["inputSchema"]["properties"]["style_caption"]["description"]
+            .as_str()
+            .unwrap();
+        let text_desc = synth["inputSchema"]["properties"]["text"]["description"]
+            .as_str()
+            .unwrap();
+        assert!(text_desc.contains(&scoped_tag_list()), "{text_desc}");
+        for preset in store::STYLE_CAPTION_EXAMPLES_JA.iter().chain(store::STYLE_CAPTION_EXAMPLES_EN.iter()) {
+            assert!(style_desc.contains(preset), "synthesize style_caption missing example: {preset}");
+            assert!(instr.contains(preset), "instructions missing example: {preset}");
+        }
+        let create = list.iter().find(|t| t["name"] == "create_script").unwrap();
+        let card_props = &create["inputSchema"]["properties"]["cards"]["items"]["properties"];
+        let card_style = card_props["style_caption"]["description"].as_str().unwrap();
+        for preset in store::STYLE_CAPTION_EXAMPLES_JA.iter().chain(store::STYLE_CAPTION_EXAMPLES_EN.iter()) {
+            assert!(card_style.contains(preset), "card style_caption missing example: {preset}");
+        }
+        let card_text = card_props["text"]["description"].as_str().unwrap();
+        assert!(card_text.contains(&scoped_tag_list()), "{card_text}");
+        let _ = fs::remove_dir_all(root);
     }
 }

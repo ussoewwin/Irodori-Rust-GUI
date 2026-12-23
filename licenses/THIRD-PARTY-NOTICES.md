@@ -13,6 +13,11 @@ Irodori-Rust-GUI is licensed under the MIT License (see `../LICENSE`).
 - Files: `assets/fonts/ZenMaruGothic-Medium.ttf`, `assets/fonts/ZenMaruGothic-Bold.ttf`
 - License: SIL Open Font License 1.1 (full text: `ZenMaruGothic-OFL.txt`)
 
+### Irodori-TTS tag list (tags.csv)
+- Repository: https://github.com/Aratako/Irodori-TTS
+- Files: `assets/tags.csv` (copied from `docs/tags.csv`)
+- License: MIT License
+
 ## Used at runtime (not bundled)
 
 ### FFmpeg

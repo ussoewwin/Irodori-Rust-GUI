@@ -186,8 +186,8 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 「言葉から声を作る（ボイスデザイン）」を開き、以下を入力します。
 
 1. 「＋ 新しい声を登録する」の上部にある **名前**（登録する話者名・必須・1〜80 文字）・**モデル**（v5-MF 以外）を入力。
-2. 開いた「言葉から声を作る（ボイスデザイン）」内の **「声の説明（Voice Caption）:」**: 声の特徴を書きます（入力例のヒント: 「落ち着いた低めの声の男性」）。
-3. **「話し方（Style Caption・任意）:」**: 試作時の話し方。
+2. 開いた「言葉から声を作る（ボイスデザイン）」内の **「声の説明（Voice Caption）:」**: 「誰が話すか」（年齢・性別・声の高さ・響き・質感）を書きます（入力例のヒント: 「落ち着いた低めの声の男性」）。下の **「公式の Voice Caption 例文:」** ドロップダウン（表示は `例文を選んで置き換え…`）から公式 Irodori-TTS の `docs/inference.md` にある例文 12 件（日本語 6・英語 6）を選ぶと入力欄を置き換えられます。Voice Caption は Style Caption（どう話すか）と分けて書いてください。
+3. **「話し方（Style Caption・任意）:」**: 試作時の「どう話すか」（感情・態度・速さ・音量・抑揚・明瞭さ）。Voice Caption と混ぜないでください。
 4. **「候補数:」**: 1〜8 個。
 5. **「候補を生成」** ボタンを押します。
 
@@ -245,7 +245,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 | 項目 | 説明 |
 |---|---|
-| 読み上げ文章（タグ可） | セリフ本文。`[calm, measured narration]` などの自由記述タグや `<soft>…</soft>` などの範囲タグ（7 種）を書けます。欄の下のボタンでタグを挿入でき、タグの誤りは警告、タグの無い文章にはヒントが表示されます |
+| 読み上げ文章（タグ可） | セリフ本文。公式仕様のインラインタグ（英語・小文字）: 自由記述タグ `[...]`（delivery タグ／event タグ）と範囲タグ 7 種 `<whisper>` `<emphasis>` `<soft>` `<fast>` `<slow>` `<stress>` `<forceful>`（閉じタグまで適用・入れ子可）。欄の下のタグボタンで挿入でき、`[` や `<` の入力で公式 `docs/tags.csv` から候補が出ます。タグの誤りは警告、タグの無い文章にはヒントが表示されます |
 | 話者 | 登録済みの話者を選択。未選択・未登録の場合は警告が出て生成できません |
 | 話し方（Style Caption） | カード固有の Style Caption。空なら話者の Style Caption を使用 |
 | 前のセリフの続きとして生成 | 2 枚目以降で有効。前のカードの生成音声と文章を条件に、続きを生成します（前のセリフの生成が先に必要） |
@@ -258,13 +258,13 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 **図の見どころ（上から順に画面の文言と一致しています）**
 - **読み上げ文章（タグ可）** のボックス（図では文章 `おはようございます！今朝はいい天気ですね。` が入っています）。読み辞書で置換されたときは、この下に推定時間とタグ除外文字数の目安が表示されます。
-- **範囲タグ（選択文字を囲む）:** `<soft>` `<whisper>` `<emphasis>` `<stress>` `<slow>` `<fast>` `<forceful>` の 7 ボタン。文章欄で文字を選んで押すと選択範囲を `<タグ>…</タグ>` で囲み、選択なしならカーソル位置に `<タグ></タグ>` を挿入してカーソルを内側に置きます（ホバーで各タグの意味を表示）。
-- **自由記述タグ [..]（カーソル位置に挿入）:** `[calm, measured narration]` `[pause]` `[soft breathy giggle]` `[stern, commanding]` の定型ボタン。カーソル位置（選択中は選択の末尾）に挿入します。
-- **タグの検査とヒント:** 範囲タグの閉じ忘れ・対応する開始タグのない閉じタグ・未対応のタグ・入れ子の不一致を橙色で警告します（警告のみで生成は可能）。タグが 1 つも無い文章には「タグがありません。タグなしは平坦になりやすいので、冒頭に [calm, measured narration] を置くと表現が付きやすくなります。」と表示されます（図でも表示されています）。
+- **タグボタン（公式タグヘルパー）:** 公式順の `<whisper>` `<emphasis>` `<soft>` `<fast>` `<slow>` `<stress>` `<forceful>` の 7 ボタンと `[...]` ボタン。文章欄で文字を選んで押すと `開始タグ + 選択文字 + 終了タグ` で囲み（キャレットは終了タグの後）、選択なしならカーソル位置に空の対を挿入してカーソルを内側に置きます。ホバーで公式の効果を表示します（例: `<soft>` は「やわらかく穏やかな、静かな声（ささやきではない）」、`<stress>` は「単語に強い強勢を置く」）。
+- **タグ候補（補完）:** 文章欄で `[`（または `[...]` 内の `,`）を入力すると、同梱の `assets/tags.csv`（公式 Irodori-TTS の `docs/tags.csv` のコピー）にある 17,425 件の英語 description から候補を表示します（使用頻度 tier 1〜3 → 短い順 → 辞書順。入力語が先頭一致するものを優先し、次に「 入力語」を含むもの。最大 12 件）。`<` または `</` では範囲タグ 7 種の候補を表示します。`↑↓` で選択、`Enter` または `Tab` で確定、`Esc` で閉じます。候補のラベルは学習データでの使用頻度（とてもよく使われる／よく使われる／やや少ない）です。
+- **タグの検査とヒント:** 未対応のタグ・閉じ忘れ（公式仕様では残りの全文に適用）・対応する開始タグのない終了タグ・入れ子の不一致を橙色で警告します（警告のみで生成は可能）。タグが 1 つも無い文章には「タグがありません。タグなしの文章は、Style Caption で感情を指定しても平坦になりやすいです。表現を付けたいときは冒頭に [calm, measured narration] などの delivery タグを置いてください（中立の朗読ならタグなしでも可）。」と表示されます（図でも表示されています）。
 - **話者:** のプルダウン（図では `かわいい女の子（v5 Q5_K）` と話者名とそのモデルが出ています）。声が登録されていない場合は「先に『声の登録・管理』で声を登録してください。」と案内が出ます。
 - **話し方（Style Caption・空なら話者の設定を使用）:** のボックス（空のときは図のように薄いグレーで例文 `落ち着いたナレーション。一定のペースで、明瞭に語る。` がヒントとして見えます）。
-- **定型文:** の 6 ボタン（`落ち着いたナレーション。一定のペースで、明瞭に語る。`・`明るく元気に、親しみやすく話す。`・`ささやくように、静かに丁寧に話す。`・`ゆっくり落ち着いて、聞き取りやすく話す。`・`早口で活発に、生き生きと話す。`・`厳しく、はっきりと。`）。押すと Style Caption に追記されます（末尾が句点などで終わっていなければ「。」で区切ります）。
-- **▸ スタイルとタグの活かし方（3層制御）** の折りたたみ（初期状態は閉）: Voice（誰が）・Style（どう）・Tags（どこで）の 3 層、範囲タグ 7 種、自由記述タグは英語の記述が安定、タグなしは冒頭に `[calm, measured narration]`、の説明を表示します。
+- **公式の Style Caption 例文:** のドロップダウン（表示は `例文を選んで追記…`）。公式 Irodori-TTS の `docs/inference.md` にある Style Caption 例文 14 件（日本語 7・英語 7）を選ぶと Style Caption に追記されます（末尾が句点などで終わっていなければ「。」で区切ります）。Style Caption は「どう話すか」（感情・態度・速さ・音量・抑揚・明瞭さ）を書く欄で、どの話者ソース（参照音声・Voice Caption）とも併用できます。
+- **▸ タグとキャプションの書き方（公式仕様）** の折りたたみ（初期状態は閉）: タグは英語小文字で読み上げられないこと、自由記述タグの delivery／event、範囲タグ公式 7 種の効果と入れ子・未閉鎖は残り全文に適用、タグなしは平坦、Voice Caption（誰が）と Style Caption（どう）の役割分担、を表示します。
 - **前のセリフの続きとして生成** — 図では **1 枚目のカードを選んでいるため灰色（操作不可）** になっています。2 枚目以降のカードではチェックできます。
 - **話速:**（`1.00 倍（0.75〜1.50）`）と **終了無音:**（図ではこのカードの値に合わせて `0.2 秒（0〜10）` になっています）。
 - **状態: 未生成** — まだ一度も生成していないカードの表示です。生成が済むと、この場に **seed・出力パス（省略表示・ホバーでフルパス）・「▶ 再生」ボタン・書き出し先パス** が追加で表示されます（状態は内部では `未生成`・`完了` 等の固定文字列で保存され、画面上では表示言語に合わせて `Status: Not generated` などに翻訳されます）。
@@ -1063,10 +1063,10 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 
 | フィールド | 必須 | 型・制約 | 省略時の既定 |
 |---|---|---|---|
-| `text` | **必須** | string（最大 100,000 文字）。空文字 `""` は作れますが、空カードは合成・まとめ書き出しの対象外（`ordinals` で明示指定するとエラー） | （なし） |
+| `text` | **必須** | string（最大 100,000 文字）。インラインタグは英語の小文字で書き、読み上げられません: 自由記述 `[...]` は delivery タグ（後続の話し方。2〜3 語をカンマ区切り。例 `[calm, measured narration]`・`[shy, breathy]`）または event タグ（その位置の音。例 `[soft inhalation]`・`[pause]`・`[sharp gasp]`・`[soft breathy giggle]`）、範囲タグは公式 7 種 `<whisper>` `<emphasis>` `<soft>` `<fast>` `<slow>` `<stress>` `<forceful>`（囲んだ本文に適用・入れ子可・内側に `[...]` 可・開始タグを閉じない場合は残り全文に適用）。範囲タグの誤りは `tag_issues` で警告（警告のみで生成は可能）。空文字 `""` は作れますが、空カードは合成・まとめ書き出しの対象外（`ordinals` で明示指定するとエラー） | （なし） |
 | `id` | 任意 | 32 文字の英数字（半角英数字以外・32 文字以外はエラー） | ランダムな 32 文字の 16 進 ID を自動生成 |
 | `voice_id` | 任意 | string。登録済みの声の **ID（32 桁の文字列）または完全一致の名前**を指定すると、内部で正規の ID に解決して保存されます。同名の声が複数いる場合は名前指定ではエラーになります（ID を指定してください） | `""`（未割り当て） |
-| `style_caption` | 任意 | string（最大 2000 文字・`trim` しません） | `""`（合成時に声の `style_caption`／`caption` を使います） |
+| `style_caption` | 任意 | string（最大 2000 文字・`trim` しません）。Style 層（どう話すか: 感情・態度・速さ・音量・抑揚・明瞭さ。どの話者ソースとも併用可）。公式例文（日本語）: `落ち着いた、淡々としたナレーション。中程度の速度と音量を保ち、明瞭に、一定のリズムで語る。` / `明るく親しみやすい、快活な話し方。弾むようなリズムで抑揚を豊かに使い、最後は丁寧に結ぶ。`（ほか全 14 件は Irodori-TTS の `docs/inference.md`） | `""`（合成時に声の `style_caption`／`caption` を使います） |
 | `continuation` | 任意 | boolean（前のカードの音声とテキストから続きを生成する）。**1 枚目の `cards[0]` に `true` を入れても自動で `false` に修正されます** | `false` |
 | `speed` | 任意 | number（0.75〜1.5） | `1.0` |
 | `silence` | 任意 | number（0.0〜10.0）。このカードの音声の末尾に追加する無音の秒数（カード単位の終了無音） | `0.0` |
@@ -1261,12 +1261,13 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
       - `mp3_channels`（integer・enum `1` / `2`・既定 `1`・1 はモノラル、2 はステレオ）
       - `mp3_bit_reservoir`（boolean・既定 `true`・ビットリザーバ `-reservoir` を使うか）
       - `mp3_joint_stereo`（boolean・既定 `true`・ジョイントステレオ `-joint_stereo` を使うか。`mp3_channels` が `2` のときのみ引数に含まれます）
-  - **戻り値**: `ok` (`true`)、`path`（最終出力ファイルの絶対パス）、`relative_path`（root 配下の場合のみ）、`raw_path`（エフェクト・話速・無音処理前の生 WAV の絶対パス・`outputs/internal/<run_id>/01.wav`）、`format`（`"wav"` または `"mp3"`）、`size_bytes` (int)、`duration_seconds` (float・最終音声の秒数。MP3 の場合はエンコード前の音声長さで、デコード後の長さと一致します)、`sample_rate` (int・MP3 でリサンプリングした場合は変換後の出力サンプリングレート)、`seed` (int, 実際に使われたシード)、`device` (string, 実際に使われた実行デバイス)、`model` (string, 正規モデル ID)、`text` (string, 辞書適用後など実際に読ませたテキスト)、`dictionary_applied` (bool)、`effects` (オブジェクト, 実際に適用した `effects` 全 8 値)、`speed` (float)、`silence` (float)、そして **`format` が `"mp3"` のときのみ** `mp3`（実際に使った `mode` / `bitrate_kbps` / `vbr_quality` / `sample_rate` / `channels` / `bit_reservoir` / `joint_stereo` を持つオブジェクト）。
+  - **戻り値**: `ok` (`true`)、`path`（最終出力ファイルの絶対パス）、`relative_path`（root 配下の場合のみ）、`raw_path`（エフェクト・話速・無音処理前の生 WAV の絶対パス・`outputs/internal/<run_id>/01.wav`）、`format`（`"wav"` または `"mp3"`）、`size_bytes` (int)、`duration_seconds` (float・最終音声の秒数。MP3 の場合はエンコード前の音声長さで、デコード後の長さと一致します)、`sample_rate` (int・MP3 でリサンプリングした場合は変換後の出力サンプリングレート)、`seed` (int, 実際に使われたシード)、`device` (string, 実際に使われた実行デバイス)、`model` (string, 正規モデル ID)、`text` (string, 辞書適用後など実際に読ませたテキスト)、`dictionary_applied` (bool)、`effects` (オブジェクト, 実際に適用した `effects` 全 8 値)、`speed` (float)、`silence` (float)、`tag_issues`（実際に読ませたテキスト内の範囲タグの誤りを示す英語の警告文字列の配列。未対応タグ・閉じ忘れ・対応しない終了タグ・入れ子の不一致。問題がなければ空配列。警告のみで生成は継続）、そして **`format` が `"mp3"` のときのみ** `mp3`（実際に使った `mode` / `bitrate_kbps` / `vbr_quality` / `sample_rate` / `channels` / `bit_reservoir` / `joint_stereo` を持つオブジェクト）。
   - **補足・制約・正確な動作**:
     - **`voice` と `reference_audio` を両方指定すると、`voice` の参照音声が優先されて `reference_audio` は上書きされます**（`reference_audio` の値は無視されます）。
     - `reference_audio`（または `voice` による参照音声）と `voice_caption` は**同時に指定できません**（同時指定すると `Cannot combine reference audio/voice with voice_caption.` で `isError`）。`voice_caption` を指定する場合は声のデザインに対応するモデル（標準 v5・PDD-4・PDD-2）を使ってください（v5-MF は拒否されます）。
     - `continuation_wav` を指定する場合は **`original_text`（非空の文字列）も必須**です。指定したファイルが存在しない場合も `isError` になります。
     - `apply_dictionary: true` にすると、`config/reading_dictionary.json` の置換を `text` と `original_text` の両方に適用します（`text` は置換後の文字列が戻り値の `text` と合成に使われます）。既定の `false` では台本の `dictionary_enabled` とは無関係に辞書を適用しません。
+    - インラインタグは英語の小文字で書き、読み上げられません（音声になりません）: 自由記述 `[...]` は delivery タグ（後続の話し方。2〜3 語をカンマ区切りで、冒頭や話し方が変わる位置に置く。例 `[calm, measured narration]`・`[shy, breathy]`・`[cheerful and animated]`）または event タグ（その位置の音。例 `[soft inhalation]`・`[pause]`・`[sharp gasp]`・`[soft breathy giggle]`）、範囲タグは公式 7 種 `<whisper>` `<emphasis>` `<soft>` `<fast>` `<slow>` `<stress>` `<forceful>`（囲んだ本文に適用。入れ子可・内側に `[...]` 可。開始タグを閉じない場合は残り全文に適用）。`tag_issues` は範囲タグの誤りを英語の警告として列挙します（未対応タグ・閉じ忘れ・対応しない終了タグ・入れ子の不一致）— **警告のみで合成は続行**します。タグの無い文章は Style Caption で感情を指定しても平坦になりやすいため、表現を付けたいときは冒頭に delivery タグを置いてください（中立の朗読はタグなしでも可）。Caption: Voice Caption は「誰が話すか」（年齢・性別・声の高さ・響き・質感）、Style Caption は「どう話すか」（感情・態度・速さ・音量・抑揚・明瞭さ）で、混ぜません。英語・日本語どちらも可、1〜2 文。
     - `generation` 引数を省略した場合の生成設定は **台本のものや GUI の現在の台本ではなく、`Generation` のデフォルト値**（`duration_scale: 1.0`・`steps`・`seed`・`seconds` 未指定・CFG 既定値）になります。生成に関係する設定（`device`・`codec_decoder`）だけ `settings.json` を参照します。
     - **モデルがまだダウンロードされていない場合、自動的にダウンロードしてから合成します**（GUI の「このセリフを生成」が未ダウンロードなら事前エラーにするのとは異なります）。不要な大容量ダウンロードを避けるには事前に `list_models` で `fetched` を確認してください。
     - `pitch` を 1.0 以外にする場合や `speed` を 1.0 以外にする場合、参照音声が非 WAV の場合、または MP3 で出力する場合は **FFmpeg（ピッチ変更には rubberband、MP3 には `libmp3lame` 対応の FFmpeg）が必要**です。`FFmpeg` が見つからない・`libmp3lame` が無い環境では `isError: true` になります（途中の不完全な MP3 は残さず削除しますが、`outputs/internal/` の生 WAV は残ります）。
@@ -1280,7 +1281,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 
 - **`get_script`**（読み取り専用）
   - **引数**: `script_id`（**必須**・string・**32 文字の半角英数字**。それ以外の形式はスキーマは通っても実行時に `Invalid script_id '...'` で `isError`）。
-  - **戻り値**: `script`（台本オブジェクト）、`script_id` (string)。`script` のキーは `schema`・`id`・`revision`・`name`・`selected`・`dictionary_enabled`・`generation`（全 20 フィールド）・`cards` です。各 `card` には入力項目のほかに `result`（生成結果オブジェクトまたは `null`）・`status`（日本語の状態値）・`error`・`missing_voice_name` が含まれます。
+  - **戻り値**: `script`（台本オブジェクト）、`script_id` (string)。`script` のキーは `schema`・`id`・`revision`・`name`・`selected`・`dictionary_enabled`・`generation`（全 20 フィールド）・`cards` です。各 `card` には入力項目のほかに `result`（生成結果オブジェクトまたは `null`）・`status`（日本語の状態値）・`error`・`missing_voice_name` が含まれます。あわせて `tag_issues`（範囲タグに誤りがあるカードの `{ordinal, card_id, issues}` 配列。問題がなければ空配列・警告のみ）が付きます。
   - **補足**: ファイルが存在しない・JSON として壊れている場合は `Script not found: <id>` で `isError` になります。読み込み時に内部の `Project::normalize()` が適用されるため、`status` が `"待機中"`／`"生成中"` で保存されていたカードは `"中断（再生成できます）"` に正規化されて返ります。
 
 - **`create_script`**
@@ -1289,7 +1290,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
     - `cards`（5.5 のカード入力オブジェクトの配列・1〜1000 件。既定は 1 枚の空カード）
     - `generation`（5.3 の `generation` オブジェクト。既定 `Generation` の既定値）
     - `dictionary_enabled`（boolean・既定 `true`）
-  - **戻り値**: `ok` (`true`)、`script`（保存後の台本オブジェクト）、`script_id`、`path`、`relative_path`。
+  - **戻り値**: `ok` (`true`)、`script`（保存後の台本オブジェクト）、`script_id`、`path`、`relative_path`、`tag_issues`（範囲タグに誤りがあるカードの配列・警告のみ・問題がなければ空）。
   - **補足**: `projects/<script_id>.json` に新規保存します（既存の台本を上書きすることはありません）。`create_script` 直後の `revision` は **`0`** です。`selected` は先頭カードの `id` に設定されます。
 
 - **`update_script`**
@@ -1300,7 +1301,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
     - `generation`（任意・既存の `generation` に**指定フィールドだけマージ**されます）
     - `dictionary_enabled`（任意・boolean）
     - `selected`（任意・string・選択するカードの `id`）
-  - **戻り値**: `ok` (`true`)、`script`（更新後の台本オブジェクト）、`script_id`。
+  - **戻り値**: `ok` (`true`)、`script`（更新後の台本オブジェクト）、`script_id`、`tag_issues`（範囲タグに誤りがあるカードの配列・警告のみ・問題がなければ空）。
   - **補足・制約**:
     - `script_id` 以外の任意引数を**最低 1 つは指定する必要があります**（1 つもなければ `isError: true`）。
     - `cards` を渡すと、**以前のカードとその生成結果（`result`・`status`）はすべて消え、新しく作ったカードだけになります**。変更したいカードだけ渡すと他のカードは消えるため、残したいカードも含めた全リストを渡してください（テキストだけ変えたい場合は先に `get_script` で取得して必要部分だけ編集した配列を渡すと確実です）。`cards` と `selected` を同時に指定する場合、`selected` には**置き換え後の `cards` に存在するカードの `id`** を指定してください。
@@ -1340,7 +1341,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
        - 台本 JSON に各カードの `result`（`path`・`raw_path`・`seed`・`record`・`exported`・`export_error`・`signature`）・`status`・`error` を書き戻して `projects/<id>.json` を更新し、`revision` を +1 します。台本の `generation` は引数で一時上書きしても**元の値のまま保持されます**。
        - 失敗したカードは `status` が `"失敗"`（キャンセル系なら `"停止"`）になり、`error` に理由が入ります（以前の `result` フィールドが残っていても `status` が `失敗` のためまとめ書き出しの対象外になります）。
        - **部分実行時の連鎖クリア**: `ordinals` で一部のカードだけ再生成した場合、**再生成したカードより後ろにある「未再生成の `continuation: true` カード」は前のカードの音声を前提に作られているため、その `result` をクリアして `status` を `未生成` に戻します**（`save_results` が `true` のときのみ行われます）。
-  - **戻り値**: `ok` (bool・`failed_count == 0` のときのみ `true`)、`script_id`、`script_name`、`run_id`、`generated`（生成できたカードの配列。各要素は `{ordinal, card_id, status, path, raw_path, seed, device, exported, relative_path(任意), export_error(任意)}`）、`failed`（失敗したカードの配列。各要素 `{ordinal, error}`）、`generated_count` (int)、`failed_count` (int)、`results_saved` (bool, `save_results` の値)、`generation_overridden` (bool, `generation` 引数を指定したか)。
+  - **戻り値**: `ok` (bool・`failed_count == 0` のときのみ `true`)、`script_id`、`script_name`、`run_id`、`generated`（生成できたカードの配列。各要素は `{ordinal, card_id, status, path, raw_path, seed, device, exported, relative_path(任意), export_error(任意), tag_issues(そのカードのテキストの範囲タグ誤りを示す英語の警告配列)}`）、`failed`（失敗したカードの配列。各要素 `{ordinal, error}`）、`generated_count` (int)、`failed_count` (int)、`results_saved` (bool, `save_results` の値)、`generation_overridden` (bool, `generation` 引数を指定したか)。
   - **重要な注意（呼び出し側のチェック）**: 一部カードが失敗しても **`isError` は `false`** で返ります。必ず戻り値の `ok` または `failed_count` を見て成否を判定してください。また**一時上書きした `generation` で生成した結果はシグネチャも上書き後の `generation` で計算されるため、台本の既定 `generation` と異なる場合は `export_bundle` や GUI のまとめ書き出しで「入力が変更されている」と判定されて拒否されます**（意図的な安全設計です。まとめたい場合は `update_script` で台本の `generation` を合わせるか、既定 `generation` で生成し直してください）。
 
 - **`export_bundle`**

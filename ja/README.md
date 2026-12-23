@@ -23,7 +23,7 @@
   - 超高速 PDD-2（2 ステップ・F16 / Q8_0・DeNA 蒸留）— 同上（F16 約 2.85 GB）
 - 機能
   - **UI**: 6 言語（日本語 / English / 简体中文 / 繁體中文 / Français / Español）をオプション設定から即時切替・自動保存。UI の表示倍率（100 / 110 / 125 / 150%・即時反映）、Zen Maru Gothic 同梱＋中国語用に Windows の CJK フォントを利用
-  - **音声作成**: 複数セリフの台本（カード）、話者選択、話し方（Style Caption・定型文付き）、タグパレット（選択文字を囲む範囲タグ 7 種・自由記述タグの定型・タグ検査とヒント・3 層制御の解説）、続き生成、話速（FFmpeg atempo）、終了無音、生成設定（CFG、steps、seed、seconds、duration_scale など）、長文の自動分割、台本の自動保存、自動書き出し（音声効果から下はスクロール）
+  - **音声作成**: 複数セリフの台本（カード）、話者選択、話し方（Style Caption・公式例文付き）、公式タグヘルパー（公式順の範囲タグ 7 ボタン＋`[...]`・公式 `docs/tags.csv` からの頻度 tier 付き補完・タグ検査とヒント・公式仕様のタグ/キャプション解説）、続き生成、話速（FFmpeg atempo）、終了無音、生成設定（CFG、steps、seed、seconds、duration_scale など）、長文の自動分割、台本の自動保存、自動書き出し（音声効果から下はスクロール）
   - **声の登録・管理**: 手元の音声・動画（1〜120 秒）からのクローン登録（**人声のみ抽出（BGM・音楽除去）の独立回路を既定 ON で搭載**・TTS エンジンとは別プロセスで実行）、言葉からのボイスデザイン（候補生成 → 選択して登録）、名前・モデル・話し方・**アバター画像**の編集、音声差し替え、削除
   - **モデル**: 9 モデル（フルサイズ F16 を含む）の一覧・取得状況・ダウンロード（Range 再開・進捗・SHA-256 検証）・削除
   - **読み辞書**: `config/reading_dictionary.json` の登録・更新・削除（タグ表記 `[...]` / `<soft>` は壊さず本文に適用。`<soft>…</soft>` 内の本文も置換対象）
@@ -41,7 +41,7 @@
 | メイン画面：「音声作成」タブ（エディタ・音声効果） | セリフの文章・話者・生成操作 |
 |---|---|
 | <a href="../docs/images/ja/01-editor-effects.png"><img src="../docs/images/ja/01-editor-effects.png" alt="音声作成タブと音声効果（日本語 UI）" width="500"></a> | <a href="../docs/images/ja/02-editor-text.png"><img src="../docs/images/ja/02-editor-text.png" alt="読み上げ文章・話者・生成ボタン（日本語 UI）" width="500"></a> |
-| 上部バー・ウサギロゴのある左メニュー・台本ツールバー（**まとめWAV保存…**・**まとめMP3保存…**・**まとめZIP保存…** を含む）・スクロール領域先頭の「音声効果」縦スライダー。 | 音声効果パネルの下へスクロールした位置。「読み上げ文章」（タグ挿入ボタン・タグ検査・ヒント付き）「話者」「話し方（Style Caption）」（定型文ボタン付き）「スタイルとタグの活かし方（3層制御）」「前のセリフの続きとして生成」「話速」「終了無音」「生成設定（全カード共通）」「このセリフを生成」「すべて生成」。 |
+| 上部バー・ウサギロゴのある左メニュー・台本ツールバー（**まとめWAV保存…**・**まとめMP3保存…**・**まとめZIP保存…** を含む）・スクロール領域先頭の「音声効果」縦スライダー。 | 音声効果パネルの下へスクロールした位置。「読み上げ文章」（タグボタン `<whisper>`…`<forceful>`＋`[...]`・補完の注記・タグ検査・ヒント付き）「話者」「話し方（Style Caption）」（公式例文のドロップダウン付き）「タグとキャプションの書き方（公式仕様）」「前のセリフの続きとして生成」「話速」「終了無音」「生成設定（全カード共通）」「このセリフを生成」「すべて生成」。 |
 
 | 「声の登録・管理」タブ | 「モデル」タブ |
 |---|---|
@@ -522,10 +522,10 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 
 | フィールド | 必須 | 型・制約 | 省略時の既定 |
 |---|---|---|---|
-| `text` | **必須** | string（最大 100,000 文字）。空文字 `""` は作れますが、空カードは合成・まとめ書き出しの対象外（`ordinals` で明示指定するとエラー） | （なし） |
+| `text` | **必須** | string（最大 100,000 文字）。インラインタグは英語の小文字で書き、読み上げられません: 自由記述 `[...]` は delivery タグ（後続の話し方。2〜3 語をカンマ区切り。例 `[calm, measured narration]`・`[shy, breathy]`）または event タグ（その位置の音。例 `[soft inhalation]`・`[pause]`・`[sharp gasp]`・`[soft breathy giggle]`）、範囲タグは公式 7 種 `<whisper>` `<emphasis>` `<soft>` `<fast>` `<slow>` `<stress>` `<forceful>`（囲んだ本文に適用・入れ子可・内側に `[...]` 可・開始タグを閉じない場合は残り全文に適用）。範囲タグの誤りは `tag_issues` で警告（警告のみで生成は可能）。空文字 `""` は作れますが、空カードは合成・まとめ書き出しの対象外（`ordinals` で明示指定するとエラー） | （なし） |
 | `id` | 任意 | 32 文字の英数字（半角英数字以外・32 文字以外はエラー） | ランダムな 32 文字の 16 進 ID を自動生成 |
 | `voice_id` | 任意 | string。登録済みの声の **ID（32 桁の文字列）または完全一致の名前**を指定すると、内部で正規の ID に解決して保存されます。同名の声が複数いる場合は名前指定ではエラーになります（ID を指定してください） | `""`（未割り当て） |
-| `style_caption` | 任意 | string（最大 2000 文字・`trim` しません） | `""`（合成時に声の `style_caption`／`caption` を使います） |
+| `style_caption` | 任意 | string（最大 2000 文字・`trim` しません）。Style 層（どう話すか: 感情・態度・速さ・音量・抑揚・明瞭さ。どの話者ソースとも併用可）。公式例文（日本語）: `落ち着いた、淡々としたナレーション。中程度の速度と音量を保ち、明瞭に、一定のリズムで語る。` / `明るく親しみやすい、快活な話し方。弾むようなリズムで抑揚を豊かに使い、最後は丁寧に結ぶ。`（ほか全 14 件は Irodori-TTS の `docs/inference.md`） | `""`（合成時に声の `style_caption`／`caption` を使います） |
 | `continuation` | 任意 | boolean（前のカードの音声とテキストから続きを生成する）。**1 枚目の `cards[0]` に `true` を入れても自動で `false` に修正されます** | `false` |
 | `speed` | 任意 | number（0.75〜1.5） | `1.0` |
 | `silence` | 任意 | number（0.0〜10.0）。このカードの音声の末尾に追加する無音の秒数（カード単位の終了無音） | `0.0` |
@@ -720,12 +720,13 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
       - `mp3_channels`（integer・enum `1` / `2`・既定 `1`・1 はモノラル、2 はステレオ）
       - `mp3_bit_reservoir`（boolean・既定 `true`・ビットリザーバ `-reservoir` を使うか）
       - `mp3_joint_stereo`（boolean・既定 `true`・ジョイントステレオ `-joint_stereo` を使うか。`mp3_channels` が `2` のときのみ引数に含まれます）
-  - **戻り値**: `ok` (`true`)、`path`（最終出力ファイルの絶対パス）、`relative_path`（root 配下の場合のみ）、`raw_path`（エフェクト・話速・無音処理前の生 WAV の絶対パス・`outputs/internal/<run_id>/01.wav`）、`format`（`"wav"` または `"mp3"`）、`size_bytes` (int)、`duration_seconds` (float・最終音声の秒数。MP3 の場合はエンコード前の音声長さで、デコード後の長さと一致します)、`sample_rate` (int・MP3 でリサンプリングした場合は変換後の出力サンプリングレート)、`seed` (int, 実際に使われたシード)、`device` (string, 実際に使われた実行デバイス)、`model` (string, 正規モデル ID)、`text` (string, 辞書適用後など実際に読ませたテキスト)、`dictionary_applied` (bool)、`effects` (オブジェクト, 実際に適用した `effects` 全 8 値)、`speed` (float)、`silence` (float)、そして **`format` が `"mp3"` のときのみ** `mp3`（実際に使った `mode` / `bitrate_kbps` / `vbr_quality` / `sample_rate` / `channels` / `bit_reservoir` / `joint_stereo` を持つオブジェクト）。
+  - **戻り値**: `ok` (`true`)、`path`（最終出力ファイルの絶対パス）、`relative_path`（root 配下の場合のみ）、`raw_path`（エフェクト・話速・無音処理前の生 WAV の絶対パス・`outputs/internal/<run_id>/01.wav`）、`format`（`"wav"` または `"mp3"`）、`size_bytes` (int)、`duration_seconds` (float・最終音声の秒数。MP3 の場合はエンコード前の音声長さで、デコード後の長さと一致します)、`sample_rate` (int・MP3 でリサンプリングした場合は変換後の出力サンプリングレート)、`seed` (int, 実際に使われたシード)、`device` (string, 実際に使われた実行デバイス)、`model` (string, 正規モデル ID)、`text` (string, 辞書適用後など実際に読ませたテキスト)、`dictionary_applied` (bool)、`effects` (オブジェクト, 実際に適用した `effects` 全 8 値)、`speed` (float)、`silence` (float)、`tag_issues`（実際に読ませたテキスト内の範囲タグの誤りを示す英語の警告文字列の配列。未対応タグ・閉じ忘れ・対応しない終了タグ・入れ子の不一致。問題がなければ空配列。警告のみで生成は継続）、そして **`format` が `"mp3"` のときのみ** `mp3`（実際に使った `mode` / `bitrate_kbps` / `vbr_quality` / `sample_rate` / `channels` / `bit_reservoir` / `joint_stereo` を持つオブジェクト）。
   - **補足・制約・正確な動作**:
     - **`voice` と `reference_audio` を両方指定すると、`voice` の参照音声が優先されて `reference_audio` は上書きされます**（`reference_audio` の値は無視されます）。
     - `reference_audio`（または `voice` による参照音声）と `voice_caption` は**同時に指定できません**（同時指定すると `Cannot combine reference audio/voice with voice_caption.` で `isError`）。`voice_caption` を指定する場合は声のデザインに対応するモデル（標準 v5・PDD-4・PDD-2）を使ってください（v5-MF は拒否されます）。
     - `continuation_wav` を指定する場合は **`original_text`（非空の文字列）も必須**です。指定したファイルが存在しない場合も `isError` になります。
     - `apply_dictionary: true` にすると、`config/reading_dictionary.json` の置換を `text` と `original_text` の両方に適用します（`text` は置換後の文字列が戻り値の `text` と合成に使われます）。既定の `false` では台本の `dictionary_enabled` とは無関係に辞書を適用しません。
+    - インラインタグは英語の小文字で書き、読み上げられません（音声になりません）: 自由記述 `[...]` は delivery タグ（後続の話し方。2〜3 語をカンマ区切りで、冒頭や話し方が変わる位置に置く。例 `[calm, measured narration]`・`[shy, breathy]`・`[cheerful and animated]`）または event タグ（その位置の音。例 `[soft inhalation]`・`[pause]`・`[sharp gasp]`・`[soft breathy giggle]`）、範囲タグは公式 7 種 `<whisper>` `<emphasis>` `<soft>` `<fast>` `<slow>` `<stress>` `<forceful>`（囲んだ本文に適用。入れ子可・内側に `[...]` 可。開始タグを閉じない場合は残り全文に適用）。`tag_issues` は範囲タグの誤りを英語の警告として列挙します（未対応タグ・閉じ忘れ・対応しない終了タグ・入れ子の不一致）— **警告のみで合成は続行**します。タグの無い文章は Style Caption で感情を指定しても平坦になりやすいため、表現を付けたいときは冒頭に delivery タグを置いてください（中立の朗読はタグなしでも可）。Caption: Voice Caption は「誰が話すか」（年齢・性別・声の高さ・響き・質感）、Style Caption は「どう話すか」（感情・態度・速さ・音量・抑揚・明瞭さ）で、混ぜません。英語・日本語どちらも可、1〜2 文。
     - `generation` 引数を省略した場合の生成設定は **台本のものや GUI の現在の台本ではなく、`Generation` のデフォルト値**（`duration_scale: 1.0`・`steps`・`seed`・`seconds` 未指定・CFG 既定値）になります。生成に関係する設定（`device`・`codec_decoder`）だけ `settings.json` を参照します。
     - **モデルがまだダウンロードされていない場合、自動的にダウンロードしてから合成します**（GUI の「このセリフを生成」が未ダウンロードなら事前エラーにするのとは異なります）。不要な大容量ダウンロードを避けるには事前に `list_models` で `fetched` を確認してください。
     - `pitch` を 1.0 以外にする場合や `speed` を 1.0 以外にする場合、参照音声が非 WAV の場合、または MP3 で出力する場合は **FFmpeg（ピッチ変更には rubberband、MP3 には `libmp3lame` 対応の FFmpeg）が必要**です。`FFmpeg` が見つからない・`libmp3lame` が無い環境では `isError: true` になります（途中の不完全な MP3 は残さず削除しますが、`outputs/internal/` の生 WAV は残ります）。
@@ -739,7 +740,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 
 - **`get_script`**（読み取り専用）
   - **引数**: `script_id`（**必須**・string・**32 文字の半角英数字**。それ以外の形式はスキーマは通っても実行時に `Invalid script_id '...'` で `isError`）。
-  - **戻り値**: `script`（台本オブジェクト）、`script_id` (string)。`script` のキーは `schema`・`id`・`revision`・`name`・`selected`・`dictionary_enabled`・`generation`（全 20 フィールド）・`cards` です。各 `card` には入力項目のほかに `result`（生成結果オブジェクトまたは `null`）・`status`（日本語の状態値）・`error`・`missing_voice_name` が含まれます。
+  - **戻り値**: `script`（台本オブジェクト）、`script_id` (string)。`script` のキーは `schema`・`id`・`revision`・`name`・`selected`・`dictionary_enabled`・`generation`（全 20 フィールド）・`cards` です。各 `card` には入力項目のほかに `result`（生成結果オブジェクトまたは `null`）・`status`（日本語の状態値）・`error`・`missing_voice_name` が含まれます。あわせて `tag_issues`（範囲タグに誤りがあるカードの `{ordinal, card_id, issues}` 配列。問題がなければ空配列・警告のみ）が付きます。
   - **補足**: ファイルが存在しない・JSON として壊れている場合は `Script not found: <id>` で `isError` になります。読み込み時に内部の `Project::normalize()` が適用されるため、`status` が `"待機中"`／`"生成中"` で保存されていたカードは `"中断（再生成できます）"` に正規化されて返ります。
 
 - **`create_script`**
@@ -748,7 +749,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
     - `cards`（5.5 のカード入力オブジェクトの配列・1〜1000 件。既定は 1 枚の空カード）
     - `generation`（5.3 の `generation` オブジェクト。既定 `Generation` の既定値）
     - `dictionary_enabled`（boolean・既定 `true`）
-  - **戻り値**: `ok` (`true`)、`script`（保存後の台本オブジェクト）、`script_id`、`path`、`relative_path`。
+  - **戻り値**: `ok` (`true`)、`script`（保存後の台本オブジェクト）、`script_id`、`path`、`relative_path`、`tag_issues`（範囲タグに誤りがあるカードの配列・警告のみ・問題がなければ空）。
   - **補足**: `projects/<script_id>.json` に新規保存します（既存の台本を上書きすることはありません）。`create_script` 直後の `revision` は **`0`** です。`selected` は先頭カードの `id` に設定されます。
 
 - **`update_script`**
@@ -759,7 +760,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
     - `generation`（任意・既存の `generation` に**指定フィールドだけマージ**されます）
     - `dictionary_enabled`（任意・boolean）
     - `selected`（任意・string・選択するカードの `id`）
-  - **戻り値**: `ok` (`true`)、`script`（更新後の台本オブジェクト）、`script_id`。
+  - **戻り値**: `ok` (`true`)、`script`（更新後の台本オブジェクト）、`script_id`、`tag_issues`（範囲タグに誤りがあるカードの配列・警告のみ・問題がなければ空）。
   - **補足・制約**:
     - `script_id` 以外の任意引数を**最低 1 つは指定する必要があります**（1 つもなければ `isError: true`）。
     - `cards` を渡すと、**以前のカードとその生成結果（`result`・`status`）はすべて消え、新しく作ったカードだけになります**。変更したいカードだけ渡すと他のカードは消えるため、残したいカードも含めた全リストを渡してください（テキストだけ変えたい場合は先に `get_script` で取得して必要部分だけ編集した配列を渡すと確実です）。`cards` と `selected` を同時に指定する場合、`selected` には**置き換え後の `cards` に存在するカードの `id`** を指定してください。
@@ -799,7 +800,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
        - 台本 JSON に各カードの `result`（`path`・`raw_path`・`seed`・`record`・`exported`・`export_error`・`signature`）・`status`・`error` を書き戻して `projects/<id>.json` を更新し、`revision` を +1 します。台本の `generation` は引数で一時上書きしても**元の値のまま保持されます**。
        - 失敗したカードは `status` が `"失敗"`（キャンセル系なら `"停止"`）になり、`error` に理由が入ります（以前の `result` フィールドが残っていても `status` が `失敗` のためまとめ書き出しの対象外になります）。
        - **部分実行時の連鎖クリア**: `ordinals` で一部のカードだけ再生成した場合、**再生成したカードより後ろにある「未再生成の `continuation: true` カード」は前のカードの音声を前提に作られているため、その `result` をクリアして `status` を `未生成` に戻します**（`save_results` が `true` のときのみ行われます）。
-  - **戻り値**: `ok` (bool・`failed_count == 0` のときのみ `true`)、`script_id`、`script_name`、`run_id`、`generated`（生成できたカードの配列。各要素は `{ordinal, card_id, status, path, raw_path, seed, device, exported, relative_path(任意), export_error(任意)}`）、`failed`（失敗したカードの配列。各要素 `{ordinal, error}`）、`generated_count` (int)、`failed_count` (int)、`results_saved` (bool, `save_results` の値)、`generation_overridden` (bool, `generation` 引数を指定したか)。
+  - **戻り値**: `ok` (bool・`failed_count == 0` のときのみ `true`)、`script_id`、`script_name`、`run_id`、`generated`（生成できたカードの配列。各要素は `{ordinal, card_id, status, path, raw_path, seed, device, exported, relative_path(任意), export_error(任意), tag_issues(そのカードのテキストの範囲タグ誤りを示す英語の警告配列)}`）、`failed`（失敗したカードの配列。各要素 `{ordinal, error}`）、`generated_count` (int)、`failed_count` (int)、`results_saved` (bool, `save_results` の値)、`generation_overridden` (bool, `generation` 引数を指定したか)。
   - **重要な注意（呼び出し側のチェック）**: 一部カードが失敗しても **`isError` は `false`** で返ります。必ず戻り値の `ok` または `failed_count` を見て成否を判定してください。また**一時上書きした `generation` で生成した結果はシグネチャも上書き後の `generation` で計算されるため、台本の既定 `generation` と異なる場合は `export_bundle` や GUI のまとめ書き出しで「入力が変更されている」と判定されて拒否されます**（意図的な安全設計です。まとめたい場合は `update_script` で台本の `generation` を合わせるか、既定 `generation` で生成し直してください）。
 
 - **`export_bundle`**
@@ -1050,7 +1051,7 @@ Irodori-Rust-GUI/
 
 ## 検証済み（Windows 11 / RTX 5060 Ti 16GB / driver 621.47）
 
-- `cargo test` / `cargo test --release`: **36 passed / 0 failed** — 人声抽出のチャンク計画・窓関数・固定アセットハッシュのテスト・モデル取得状態のローカル自動更新テスト、クローン対応拡張子（音声＋動画）のテストと、MP3 設定検証と CBR/ABR ビットレート制約・モード別 FFmpeg 引数生成・MP3 スキーマ／設定検証・HTTP `parse_request` の MP3 受理／拒否のテストに加え、辞書のタグ保護、長文分割の可逆性・タグ均衡、ファイル名サニタイズ、入力データの往復・未登録話者処理、Undo スナップショットの入力・アウトカム復元、まとめ WAV の結合値・ZIP エントリ名（WAV + TXT）、生成シグネチャ不一致の拒否、句分割、API リクエスト検証、音声効果 DSP（音量・抑揚エンベロープ・ポーズ調整）、6 言語テーブル検証（プレースホルダ数一致）・言語切替、MCP プロトコル/ツールスキーマ検証、ワークスペース系ツール、声のライフサイクル、モデル別名の大小無視・拡張子自動付与・`gap_seconds` によるセリフ間無音の挿入、モデル別名の共通変換・`bundle_gap_seconds` の範囲チェック・F16 フルサイズモデルの選択と非 Q8 化検証（HTTP API の F16 別名含む）
+- `cargo test` / `cargo test --release`: **42 passed / 0 failed** — 人声抽出のチャンク計画・窓関数・固定アセットハッシュのテスト・モデル取得状態のローカル自動更新テスト、クローン対応拡張子（音声＋動画）のテストと、MP3 設定検証と CBR/ABR ビットレート制約・モード別 FFmpeg 引数生成・MP3 スキーマ／設定検証・HTTP `parse_request` の MP3 受理／拒否のテストに加え、辞書のタグ保護、長文分割の可逆性・タグ均衡、ファイル名サニタイズ、入力データの往復・未登録話者処理、Undo スナップショットの入力・アウトカム復元、まとめ WAV の結合値・ZIP エントリ名（WAV + TXT）、生成シグネチャ不一致の拒否、句分割、API リクエスト検証、音声効果 DSP（音量・抑揚エンベロープ・ポーズ調整）、6 言語テーブル検証（プレースホルダ数一致）・言語切替、MCP プロトコル/ツールスキーマ検証、ワークスペース系ツール、声のライフサイクル、モデル別名の大小無視・拡張子自動付与・`gap_seconds` によるセリフ間無音の挿入、モデル別名の共通変換・`bundle_gap_seconds` の範囲チェック・F16 フルサイズモデルの選択と非 Q8 化検証（HTTP API の F16 別名含む）、範囲タグ検査・タグ包囲／公式 Style Caption 例文ヘルパー、MCP スクリプト系ツールの `tag_issues` 警告、公式 7 範囲タグ・公式 tags.csv（17,425 件）・公式補完ロジックのテスト、MCP の Style/タグ案内と公式例文・タグ一覧の一致テスト
 - 実生成（Vulkan1 / RTX 5060 Ti）: 標準 v5 Q5_K（40 steps）・参照音声クローン・続き生成・PDD-4 Q8_0（4 steps・Voice caption + Style caption）
 - **F16 フルサイズモデルの実測（4 系統すべて・Vulkan1 / RTX 5060 Ti）**:
   - 4 つの F16 GGUF すべてをアプリの `pull`（SHA-256 検証つき）でダウンロードし `models/` 配下に保存済み（`irodori-tts-v5:f16` 2,747,820,800 B・`v5-mf:f16` 2,727,357,792 B・`pdd4:f16` 2,849,323,584 B・`pdd2:f16` 2,849,159,488 B）。
@@ -1096,6 +1097,7 @@ Irodori-Rust-GUI/
 - モデル: **Aratako / Irodori-TTS-v5-Small・v5-Small-MF**（MIT）、**DeNA / Irodori-TTS-v5-Small-PDD-4step・PDD-2step**（MIT）、GGUF 変換 **sakasegawa**（MIT）
 - フォント: **Zen Maru Gothic**（SIL Open Font License 1.1）。中国語 UI とアイコンは Windows のシステムフォント（Microsoft YaHei / Microsoft JhengHei / Segoe UI Symbol）を実行時に使用（同梱なし）
 - 音声変換: **FFmpeg**（LGPL ビルドをシステムから利用）
+- タグ候補: **Aratako / Irodori-TTS** の `docs/tags.csv`（MIT）
 
 詳細は `licenses/THIRD-PARTY-NOTICES.md` を参照してください。
 
