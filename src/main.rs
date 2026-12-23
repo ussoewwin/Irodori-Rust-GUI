@@ -20,7 +20,7 @@ use store::{Generation, VoiceEffects};
 
 fn usage() {
     println!(
-        "Irodori-Rust v1.0.0 — Irodori-TTS v5 native Windows app (speech.cpp)\n\
+        concat!("Irodori-Rust v", env!("CARGO_PKG_VERSION"), " — Irodori-TTS v5 native Windows app (speech.cpp)\n\
          \n\
          使い方:\n\
            irodori-rust --mcp                    MCP サーバー（stdio）を起動\n\
@@ -37,7 +37,7 @@ fn usage() {
                [--mp3-sample-rate Hz(0=元のまま)] [--mp3-channels 1|2] [--mp3-bit-reservoir 0|1] [--mp3-joint-stereo 0|1]\n\
          \n\
          モデル id: irodori-tts-v5:q5_k (既定), irodori-tts-v5:q8_0, irodori-tts-v5-mf:q8_0,\n\
-                    irodori-tts-v5-pdd4:q8_0, irodori-tts-v5-pdd2:q8_0"
+                    irodori-tts-v5-pdd4:q8_0, irodori-tts-v5-pdd2:q8_0")
     );
 }
 
@@ -78,7 +78,7 @@ fn main() {
             }
         }
         Some("help" | "--help" | "-h") => usage(),
-        Some("version" | "--version" | "-V") => println!("irodori-rust 1.0.0"),
+        Some("version" | "--version" | "-V") => println!("irodori-rust {}", env!("CARGO_PKG_VERSION")),
         Some("devices") => {
             let engine = Engine::new(&speech_dir).unwrap_or_else(|e| fail(e));
             println!("speech.cpp {}", engine.library_version);

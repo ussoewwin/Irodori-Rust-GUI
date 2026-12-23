@@ -2,7 +2,7 @@
 
 [English guide](USAGE.md) ｜ [README（日本語）](../ja/README.md) ｜ [README（English）](../README.md)
 
-本書は Irodori-Rust-GUI v1.0.0 の全機能・設定・データ形式・HTTP API・CLI・トラブルシューティングをまとめた詳細マニュアルです。
+本書は Irodori-Rust-GUI v1.0.1 の全機能・設定・データ形式・HTTP API・CLI・トラブルシューティングをまとめた詳細マニュアルです。
 
 ---
 
@@ -72,7 +72,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 | # | 領域名 | 図に映っている部分 | 役割 |
 |---|---|---|---|
-| 1 | **上部バー** | ウサギロゴ・`Irodori-Rust v1.0.0`・`実行機器: [自動（GPU優先）▼]`・`待機中` | どのタブでも常に最上部に表示。生成・ダウンロード・声の候補生成などの処理中はスピナー・進捗バー（％表示）・「停止」ボタンに変わります。直下には完了メッセージ（灰）やエラーメッセージ（赤）が出ます。 |
+| 1 | **上部バー** | ウサギロゴ・`Irodori-Rust v1.0.1`・`実行機器: [自動（GPU優先）▼]`・`待機中` | どのタブでも常に最上部に表示。生成・ダウンロード・声の候補生成などの処理中はスピナー・進捗バー（％表示）・「停止」ボタンに変わります。直下には完了メッセージ（灰）やエラーメッセージ（赤）が出ます。 |
 | 2 | **左メニュー（ナビゲーション）** | `音声作成`・`声の登録・管理`・`モデル`・`読み辞書`・`オプション設定`・`クレジット` の 6 ボタン、`出力フォルダを開く`、`話者: N 件`、`モデル: X / 9 種`、左下のウサギロゴ | 各機能タブの切り替え。選択中のタブは水色になります。「出力フォルダを開く」で書き出し先（初期値 `outputs/exports`）をエクスプローラーで開きます。左下のウサギロゴは表示の高さに余裕があるときに表示されます。 |
 | 3 | **台本ツールバー（上の 2 段）** | 1 段目：`台本名:`・`新規台本`・`保存`・`↶ 元に戻す`・`↷ やり直し`<br>2 段目：`入力データを保存…`・`入力データを読み込む…`・`まとめWAV保存…`・`まとめMP3保存…`・`まとめZIP保存…`・`■ 再生停止` | 台本全体の保存・履歴・入出力・まとめ書き出し・再生停止（「音声作成」タブでのみ表示。各ボタンの詳細は **6.1**）。 |
 | 4 | **セリフの切り替え・編集行（下の 2 段）** | 3 段目：`セリフ:` に続く `1. おはようございます！今朝はいい天気で…` のようなクリックできる項目<br>4 段目：`＋ 追加`・`↑ 上へ`・`↓ 下へ`・`複製`・`削除`・`長文を自動分割` | どのセリフ（カード）を編集するかの選択と、カードの追加・順序変更・複製・削除・分割（「音声作成」タブでのみ表示）。 |
@@ -243,7 +243,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 - **セリフ一覧**: カードをクリックすると選択。**＋ 追加**、**↑ 上へ / ↓ 下へ**、**複製**、**削除**、**長文を自動分割** が使えます。
 - カードは 1 枚が 1 回の合成（1 セリフ）に対応します。
 
-> 台本は変更のたびに自動保存され、次回起動時は `config/settings.json` の `last_project` の台本が復元されます。別の台本を開く一覧 UI は v1.0.0 にはありません（`projects/` に JSON が残ります）。
+> 台本は変更のたびに自動保存され、次回起動時は `config/settings.json` の `last_project` の台本が復元されます。別の台本を開く一覧 UI は v1.0.1 にはありません（`projects/` に JSON が残ります）。
 
 ### 6.2 カードの入力項目
 
@@ -603,7 +603,7 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 ```json
 {
   "status": "healthy",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "speech_cpp": "0.19.0",
   "models": "standard v5 / v5-MF / PDD-4 / PDD-2"
 }
@@ -894,7 +894,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
     "serverInfo": {
       "name": "irodori-rust",
       "title": "Irodori-Rust-GUI",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     "instructions": "Irodori-Rust-GUI MCP server for local Irodori-TTS v5 speech synthesis. ..."
   }
@@ -1138,7 +1138,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 
 - **`get_status`**（読み取り専用）
   - **引数**: なし（`{}` を送ります）。
-  - **戻り値**: `ok` (`true`)、`server` (`{name: "irodori-rust", version: "1.0.0"}`)、`workspace_root` (string)、`speech_cpp_version` (string・エンジン初期化失敗時は `null`)、`engine`（下記）、`settings`（`Settings` 全 28 フィールドのオブジェクト）、`counts`（`{voices, models_total, models_fetched, scripts, dictionary_entries}`（`models_total` は `models::MODELS.len()`＝**9**）・`scripts` は `projects/*.json` の数）、`catalog_error` (string または `null`・`speech.exe` のカタログ取得に失敗した場合の理由)。
+  - **戻り値**: `ok` (`true`)、`server` (`{name: "irodori-rust", version: "1.0.1"}`)、`workspace_root` (string)、`speech_cpp_version` (string・エンジン初期化失敗時は `null`)、`engine`（下記）、`settings`（`Settings` 全 28 フィールドのオブジェクト）、`counts`（`{voices, models_total, models_fetched, scripts, dictionary_entries}`（`models_total` は `models::MODELS.len()`＝**9**）・`scripts` は `projects/*.json` の数）、`catalog_error` (string または `null`・`speech.exe` のカタログ取得に失敗した場合の理由)。
     - `engine` は成功時 `{speech_cpp_version, loaded_model, devices: [{name, kind, description, total_bytes, free_bytes}]}`、エンジン初期化（`speech.dll` のロード等）に失敗した場合は **`{error: "<エラーメッセージ>"}`** になります。この場合も `get_status` 自体は `isError: false` で `ok: true` を返します（初期化に失敗しても状態確認ツール自体は落とさない作りです）。
   - **補足**: 初回呼び出しで `speech.dll` をロードします（`speech.dll` が見つからない環境では `engine` が `{error: ...}` になります）。またモデルカタログの状態を調べるため `speech.exe` をサブプロセスで実行します。
 
@@ -1645,7 +1645,7 @@ Irodori-Rust-GUI/
 
 ---
 
-## 16. 制限・未実装（v1.0.0）
+## 16. 制限・未実装（v1.0.1）
 
 - HTTP API の `response_format` は `wav`・`pcm`・非ストリーミングの `mp3` に対応します（FLAC / OGG 出力は非対応・`mp3` は `stream: true` と併用不可）。すべての MP3 出力には `libmp3lame` 搭載の FFmpeg が必要です。GUI の「まとめZIP保存…」は常に WAV を格納します（まとめ MP3 は `.mp3` ファイルとして直接保存します）。
 - WebSocket ストリーミングはありません（HTTP chunked のみ）。

@@ -18,6 +18,7 @@ Bug fixes and feature updates since v1.0.0.
   - Added the in-editor "タグとキャプションの書き方（公式仕様）" guide (6 languages) and aligned the MCP `initialize` instructions and `synthesize` / card schema descriptions with the official spec, 7 scoped tags and 14 examples.
   - Added `assets/tags.csv` attribution (Aratako/Irodori-TTS, MIT License) to `licenses/THIRD-PARTY-NOTICES.md` and the README credits.
 - Fixed selection loss when clicking tag buttons: moving the pointer from the text box to a tag button collapsed the selection so an empty tag pair was inserted. The selection made while the text box is focused is now kept and wrapped by the tag button.
+- Version bumped to 1.0.1: `Cargo.toml` is now `1.0.1`, and the GUI top-bar badge, Credits heading, CLI `--version` / `--help`, HTTP `/healthz` and MCP `serverInfo.version` all report `1.0.1` via `CARGO_PKG_VERSION`.
 - Documented CFG condition requirements: noted in the MCP `generation` schema descriptions and the README / USAGE guides (English and Japanese) that non-default values above 0 for `cfg_scale_speaker` (requires reference audio), `cfg_scale_voice` (requires `voice_caption`) and `cfg_scale_style` / `cfg_min_t_style` (requires a non-empty Style Caption) are rejected by speech.cpp when the corresponding condition is absent.
 
 - **Release notes:** [v1.0.1 Release Notes (GitHub)](https://github.com/ussoewwin/Irodori-Rust-GUI/releases/tag/v1.0.1)
