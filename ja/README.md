@@ -41,17 +41,17 @@
 
 | メイン画面：「音声作成」タブ（エディタ・音声効果） | セリフの文章・話者・生成操作 |
 |---|---|
-| [![音声作成タブと音声効果（日本語 UI）](../docs/images/ja/01-editor-effects.png)](../docs/images/ja/01-editor-effects.png) | [![読み上げ文章・話者・生成ボタン（日本語 UI）](../docs/images/ja/02-editor-text.png)](../docs/images/ja/02-editor-text.png) |
+| <a href="../docs/images/ja/01-editor-effects.png"><img src="../docs/images/ja/01-editor-effects.png" alt="音声作成タブと音声効果（日本語 UI）" width="500"></a> | <a href="../docs/images/ja/02-editor-text.png"><img src="../docs/images/ja/02-editor-text.png" alt="読み上げ文章・話者・生成ボタン（日本語 UI）" width="500"></a> |
 | 上部バー・ウサギロゴのある左メニュー・台本ツールバー・スクロール領域先頭の「音声効果」縦スライダー。 | 音声効果パネルの下へスクロールした位置。「読み上げ文章」「話者」「話し方（Style Caption）」「前のセリフの続きとして生成」「話速」「終了無音」「生成設定（全カード共通）」「このセリフを生成」「すべて生成」。 |
 
 | 「声の登録・管理」タブ | 「モデル」タブ |
 |---|---|
-| [![声の登録・管理タブ（日本語 UI）](../docs/images/ja/03-voices.png)](../docs/images/ja/03-voices.png) | [![モデルタブ（日本語 UI）](../docs/images/ja/04-models.png)](../docs/images/ja/04-models.png) |
+| <a href="../docs/images/ja/03-voices.png"><img src="../docs/images/ja/03-voices.png" alt="声の登録・管理タブ（日本語 UI）" width="500"></a> | <a href="../docs/images/ja/04-models.png"><img src="../docs/images/ja/04-models.png" alt="モデルタブ（日本語 UI）" width="500"></a> |
 | 登録済みの声の一覧（試聴・削除）、選択中の声の編集（変更を保存・別の音声で置き換え・アイコン設定）、「新しい声を登録する」（クローン・ボイスデザイン）。 | 9 種の MIT モデル（フルサイズ F16 を含む）の取得状況（ダウンロード済み／未取得）、サイズ、「ダウンロード」「削除」ボタンと保存場所。 |
 
 | 「読み辞書」タブ | 「オプション設定」タブ |
 |---|---|
-| [![読み辞書タブ（日本語 UI）](../docs/images/ja/05-dictionary.png)](../docs/images/ja/05-dictionary.png) | [![オプション設定タブ（日本語 UI）](../docs/images/ja/06-settings.png)](../docs/images/ja/06-settings.png) |
+| <a href="../docs/images/ja/05-dictionary.png"><img src="../docs/images/ja/05-dictionary.png" alt="読み辞書タブ（日本語 UI）" width="500"></a> | <a href="../docs/images/ja/06-settings.png"><img src="../docs/images/ja/06-settings.png" alt="オプション設定タブ（日本語 UI）" width="500"></a> |
 | 表記→読み方の置換（`[...]`・`<soft>` などのタグを壊さず本文だけを置換）。 | 言語・実行機器・軽量デコーダ・画面の配色・UIの表示倍率・書き出し設定・まとめWAVのセリフ間の無音・ローカル HTTP API。 |
 
 各画面の詳しい操作手順（同じ日本語 UI の画像つき）は **[使用解説書（日本語）](../docs/USAGE.ja.md)** に掲載しています。

@@ -64,7 +64,7 @@ Models are not downloaded initially. On first launch the app creates default set
 
 Below is the main window in the **English UI** (`Settings` → `Language` → `English`).
 
-![Main window in English UI](images/en/01-editor-effects.png)
+<img src="images/en/01-editor-effects.png" alt="Main window in English UI" width="500">
 
 *(Note: the screenshots in this guide were taken on a workspace with registered sample voices and a 3-line demo script. Fresh installs start with 0 voices and 1 empty line.)*
 
@@ -117,7 +117,7 @@ The window consists of **six regions** from top to bottom and left to right:
 
 ### 4.2 Download and delete (Models tab)
 
-![Models tab in English UI](images/en/04-models.png)
+<img src="images/en/04-models.png" alt="Models tab in English UI" width="500">
 
 **What you see in the screenshot:**
 - Heading `Models (9 Irodori-TTS v5 models, all MIT)` with **Refresh** on its right, and left-menu counts `Voices: 3`, `Models: 9`.
@@ -139,7 +139,7 @@ The window consists of **six regions** from top to bottom and left to right:
 
 The **Voices** tab registers, edits, and previews speakers that have reference audio. Registered voices appear in the script card voice selector (`Voice`) on the **Audio** tab.
 
-![Voices tab in English UI](images/en/03-voices.png)
+<img src="images/en/03-voices.png" alt="Voices tab in English UI" width="500">
 
 The tab scrolls vertically and is organized in this order from top to bottom (matching the screenshot):
 
@@ -214,7 +214,7 @@ Each candidate reads a **fixed Japanese sample sentence** (`REGISTRATION_SAMPLE_
 
 ### 6.1 Scripts and cards
 
-![Audio editor top area in English UI](images/en/01-editor-effects.png)
+<img src="images/en/01-editor-effects.png" alt="Audio editor top area in English UI" width="500">
 
 **Reading the screenshot's top rows (they never scroll with the card body):**
 - **Row 1 (Script toolbar)**: `Script name: [ Multi-speaker demo ]`, **New script**, **Save**, separator, **↶ Undo**, **↷ Redo** (grayed out when the undo/redo stack is empty).
@@ -242,7 +242,7 @@ Each candidate reads a **fixed Japanese sample sentence** (`REGISTRATION_SAMPLE_
 | Speed | 0.75–1.50×; pitch-preserving `atempo` via FFmpeg (no FFmpeg needed at 1.0) |
 | Trailing silence | 0–10 seconds appended after the audio |
 
-![Card text, voice, speed, status and generation buttons in English UI](images/en/02-editor-text.png)
+<img src="images/en/02-editor-text.png" alt="Card text, voice, speed, status and generation buttons in English UI" width="500">
 
 **What you see in the screenshot above** (the scroll area scrolled down below the voice effects panel, with **line 1** selected):
 - **Text to read (tags allowed):** — multi-line text box (below the `Lines:` selector).
@@ -339,7 +339,7 @@ An A.I.VOICE Editor-style parameter panel is available per card at the top of th
 
 The **Dictionary** tab manages local text → reading replacements.
 
-![Reading dictionary tab in English UI](images/en/05-dictionary.png)
+<img src="images/en/05-dictionary.png" alt="Reading dictionary tab in English UI" width="500">
 
 **What you see in the screenshot:** a two-line explanation of tag handling at the top, then `Word:` and `Reading:` input boxes side by side with the **Add / Update** button on their right. In this screenshot no entries are registered yet, so the list area says `No entries.` Once entries exist they are listed below with a **Delete** button on each row. To use this tab in the left menu click **`Dictionary`** (`読み辞書` in Japanese UI).
 
@@ -478,7 +478,7 @@ If any card fails, the app reports "Line N has no audio for the current inputs�
 
 Open **`Settings`** (`オプション設定`) in the left menu.
 
-![Settings tab in English UI](images/en/06-settings.png)
+<img src="images/en/06-settings.png" alt="Settings tab in English UI" width="500">
 
 **What you see in the screenshot** (top to bottom, all fitting on one screen at this window size): `Language:` (`English`), `Device`, `Lightweight decoder (for PDD)`, `Color theme` (`Light`), `UI scale` (`110%` in this screenshot — the fresh-install default is `125%`), `Auto export`, `Save location`, `File name pattern` with the token list, `Save text`, `Gap between lines in bundle WAV`, and the **Local HTTP API** box (auto-start checkbox, `Port:` field, **Start API server** / **Stop API server** buttons and status text). The **Save settings** and **Unload model from memory** buttons sit just below the visible bottom edge.
 

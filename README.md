@@ -41,17 +41,17 @@ All screenshots on this page are from the **English UI** (switch in **Settings �
 
 | Main screen — **Audio** tab (editor & voice effects) | Card text, voice & generation controls |
 |---|---|
-| [![Audio editor and voice effects (English UI)](docs/images/en/01-editor-effects.png)](docs/images/en/01-editor-effects.png) | [![Text, voice, speed and generation buttons (English UI)](docs/images/en/02-editor-text.png)](docs/images/en/02-editor-text.png) |
+| <a href="docs/images/en/01-editor-effects.png"><img src="docs/images/en/01-editor-effects.png" alt="Audio editor and voice effects (English UI)" width="500"></a> | <a href="docs/images/en/02-editor-text.png"><img src="docs/images/en/02-editor-text.png" alt="Text, voice, speed and generation buttons (English UI)" width="500"></a> |
 | Top toolbar, left navigation with rabbit logo, script toolbar and the **Voice effects** vertical sliders at the top of the scroll area. | Below the effects panel (scroll down): **Text to read**, **Voice**, **Style Caption**, **Continue from previous line**, **Speed**, **Trailing silence**, **Generation settings (all lines)** and the **Generate this line** / **Generate all** buttons. |
 
 | **Voices** tab | **Models** tab |
 |---|---|
-| [![Voices tab (English UI)](docs/images/en/03-voices.png)](docs/images/en/03-voices.png) | [![Models tab (English UI)](docs/images/en/04-models.png)](docs/images/en/04-models.png) |
+| <a href="docs/images/en/03-voices.png"><img src="docs/images/en/03-voices.png" alt="Voices tab (English UI)" width="500"></a> | <a href="docs/images/en/04-models.png"><img src="docs/images/en/04-models.png" alt="Models tab (English UI)" width="500"></a> |
 | Registered voices with **Preview** / **Delete**, the selected-voice editor (**Save changes**, **Replace audio**, icon buttons) and **Register a new voice** with clone / voice-design sections. | The 9 MIT models (full-size F16 included) with `Downloaded` / `Not downloaded` status, size, **Download** / **Delete** buttons and relative storage paths. |
 
 | **Dictionary** tab | **Settings** tab |
 |---|---|
-| [![Reading dictionary tab (English UI)](docs/images/en/05-dictionary.png)](docs/images/en/05-dictionary.png) | [![Settings tab (English UI)](docs/images/en/06-settings.png)](docs/images/en/06-settings.png) |
+| <a href="docs/images/en/05-dictionary.png"><img src="docs/images/en/05-dictionary.png" alt="Reading dictionary tab (English UI)" width="500"></a> | <a href="docs/images/en/06-settings.png"><img src="docs/images/en/06-settings.png" alt="Settings tab (English UI)" width="500"></a> |
 | Word → reading replacement that preserves tag markup (`[...]`, `<soft>`) while replacing spoken text inside tags. | Language, device, decoder, **Color theme**, **UI scale**, export settings, **Gap between lines in bundle WAV** and the **Local HTTP API** controls. |
 
 Step-by-step GUI instructions with matching-language screenshots are in the **[User Guide (English)](docs/USAGE.md)**.
