@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.0.1
+
+Bug fixes and feature updates since v1.0.0.
+
+- OS clipboard support: enabled the `eframe` `clipboard` feature so text fields support OS-level cut, copy and paste.
+- Video files as voice-clone references: cloning and reference-audio dialogs, WAV normalization and the MCP tools now accept video containers (`mp4`, `mkv`, `mov`, `avi`, `webm`, `m4v`, `wmv`, `flv`, `ts`, `mpg`, `mpeg`, or any FFmpeg-readable input) and extract the audio track.
+- Dedicated vocal-separation circuit to remove BGM/music from clone references: added `src/vocal_extract.rs`, which separates the vocal track before saving or using a reference WAV. Added the GUI voice-tab options "人声のみ抽出（BGM・音楽を除去）" and "人声のみ抽出で置き換え" (downloads the ~316 MB separation model and runtime on first use), `--extract-voice` on CLI `synth`, `extract_voice` on HTTP requests and on the MCP tools `register_voice` / `replace_voice_audio` / `synthesize` (default `true` for video files, `false` for audio files), 6-language strings, and plan/window/asset-hash unit tests.
+- Downloaded-model counter in the left navigation: the sidebar model entry now shows `モデル: <downloaded> / <total> 種` (`Models: <downloaded> / <total>` in English UI) instead of the static model-kind count and refreshes in real time from local model polling, in all 6 UI languages.
+- Script saving and input-data dialog folders: the script "保存" button now also saves a named copy to `outputs/text/<script name>.json` alongside `projects/<id>.json` and reports the workspace-relative path; the input-data JSON save and load dialogs now start in `outputs/text` (created if missing) with the `入力データ_<date>.json` default name on save. `.gitignore` now excludes generated audio/video archives, model weights and `outputs/text/*.json` files.
+- Documentation screenshots regenerated to match the current UI: all 12 Japanese and English screenshots (`01`–`06` for each language) were regenerated at the real capture size and high DPI with the logo and icons, and the README / USAGE captions were updated to match the images.
+- Editor tag palette, tag checks and official caption/tag examples aligned with the official Irodori-TTS specification:
+  - Tag buttons for the official 7 scoped tags (`<whisper>`, `<emphasis>`, `<soft>`, `<fast>`, `<slow>`, `<stress>`, `<forceful>`) plus `[...]` freeform tags, with hover hints in 6 languages; buttons wrap the current selection or insert an empty pair at the caret with the cursor inside the closing tag.
+  - Tag autocomplete via `egui::CompletionPopup` backed by the official `tags.csv` bundled as `assets/tags.csv` (17,425 tags: tier 1 = 916, tier 2 = 3,249, tier 3 = 13,260), ordered by frequency tier, character length and alphabetically (up to 12 candidates with usage-frequency tier labels), opened from `[` in text or `<` / `</` for scoped tags, plus tag-starter suggestions when the query is empty.
+  - Tag validation (`tag_issues`) flagging unsupported scoped tags, unclosed opening tags, unexpected closing tags and mismatched nesting, with a note that per the official specification an unclosed scoped tag applies to the rest of the text, and a hint shown when no tags are used.
+  - Official Style Caption examples dropdown (14 examples: 7 Japanese, 7 English; appends the selected example) and official Voice Caption examples dropdown for voice design (12 examples: 6 Japanese, 6 English; replaces the text), replacing the earlier 6 custom style presets, with a Voice (who) vs Style (how) note.
+  - Added the in-editor "タグとキャプションの書き方（公式仕様）" guide (6 languages) and aligned the MCP `initialize` instructions and `synthesize` / card schema descriptions with the official spec, 7 scoped tags and 14 examples.
+  - Added `assets/tags.csv` attribution (Aratako/Irodori-TTS, MIT License) to `licenses/THIRD-PARTY-NOTICES.md` and the README credits.
+- Fixed selection loss when clicking tag buttons: moving the pointer from the text box to a tag button collapsed the selection so an empty tag pair was inserted. The selection made while the text box is focused is now kept and wrapped by the tag button.
+- Documented CFG condition requirements: noted in the MCP `generation` schema descriptions and the README / USAGE guides (English and Japanese) that non-default values above 0 for `cfg_scale_speaker` (requires reference audio), `cfg_scale_voice` (requires `voice_caption`) and `cfg_scale_style` / `cfg_min_t_style` (requires a non-empty Style Caption) are rejected by speech.cpp when the corresponding condition is absent.
+
+- **Release notes:** [v1.0.1 Release Notes (GitHub)](https://github.com/ussoewwin/Irodori-Rust-GUI/releases/tag/v1.0.1)
+
 ## v1.0.0
 
 Irodori-Rust-GUI is a native Rust Windows desktop voice studio for Irodori-TTS v5, powered by speech.cpp v0.19.0 (GGML / Vulkan / CPU, MIT License). First public release:

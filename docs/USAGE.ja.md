@@ -12,11 +12,11 @@ Irodori-Rust-GUI は、**Irodori-TTS v5** 系の音声合成モデルをロー�
 
 - **UI**: Rust + egui（UI 言語 6 種: 日本語 / English / 简体中文 / 繁體中文 / Français / Español・Zen Maru Gothic 同梱）
 - **推論エンジン**: speech.cpp v0.19.0（GGML / Vulkan / CPU、MIT License）
-- **同梱物**: `runtime/speech/`（`speech.dll`・`speech.exe`・`ggml*.dll`）、フォント、各ライセンス
+- **同梱物**: `runtime/speech/`（`speech.dll`・`speech.exe`・`ggml*.dll`）、フォント、`assets/tags.csv`（タグ補完用の公式タグ一覧）、各ライセンス
 - **対応モデル**: 標準 v5（**F16** / Q8_0 / Q5_K・40ステップ）、公式高速 v5-MF（F16 / Q8_0・4ステップ）、DeNA 蒸留 PDD-4 / PDD-2（F16 / Q8_0・4 / 2ステップ）— **すべての系統で Q8_0 ではなく非量子化のフルサイズ F16（最大精度）を選択可能**
 - **動作環境**: Windows 10 / 11（64bit x64）、Vulkan 対応 GPU（NVIDIA / AMD / Intel）または CPU。GPU は自動選択（外付け GPU 優先）
-- **ネットワーク**: モデルの初回ダウンロード時のみ必要。取得後はオフラインで動作
-- **FFmpeg**: 話速変更（`atempo`）・高さ変更（`rubberband`）・WAV 以外の音声読み込み・**MP3 出力（`libmp3lame`）**で使用。`PATH` 上の `ffmpeg.exe`、`runtime/ffmpeg/bin/ffmpeg.exe`、または環境変数 `IRODORI_FFMPEG` で指定したパスを探します（WAV 出力で話速 1.0・高さ 1.0・WAV 入力なら不要ですが、MP3 出力には常に FFmpeg が必要です）
+- **ネットワーク**: TTS モデルの初回ダウンロード時、および人声抽出（BGM 除去）機能を初めて使うときの人声分離モデルと ONNX Runtime の取得時に必要。それ以外はオフラインで動作します
+- **FFmpeg**: 話速変更（`atempo`）・高さ変更（`rubberband`）・WAV 以外の音声と動画の音声トラック読み込み・人声分離の前処理・**MP3 出力（`libmp3lame`）**で使用。`PATH` 上の `ffmpeg.exe`、`runtime/ffmpeg/bin/ffmpeg.exe`、または環境変数 `IRODORI_FFMPEG` で指定したパスを探します（WAV 出力で話速 1.0・高さ 1.0・WAV 入力なら不要ですが、MP3 出力には常に FFmpeg が必要です）
 - **MCP サーバー**: AI エージェント操作向けの組み込み stdio MCP サーバー（`--mcp`・25 ツール、13.3 参照）
 
 ### 1.1 最短の使い方
@@ -110,7 +110,9 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 | `irodori-tts-v5-pdd4:f16` | 高速 PDD-4（4ステップ・F16・DeNA蒸留） | 4 | 約 2.85 GB | 対応 | 無効 | 対応 | フルサイズ F16 の高速・高精度版 |
 | `irodori-tts-v5-pdd4:q8_0` | 高速 PDD-4（4ステップ・Q8_0・DeNA蒸留） | 4 | 約 1.76 GB | 対応 | 無効 | 対応 | 高速・高精度 |
 | `irodori-tts-v5-pdd2:f16` | 超高速 PDD-2（2ステップ・F16・DeNA蒸留） | 2 | 約 2.85 GB | 対応 | 無効 | 対応 | 2 ステップのフルサイズ F16 |
-| `irodori-tts-v5-pdd2:q8_0` | 超高速 PDD-2（2ステップ・Q8_0・DeNA蒸留） | 2 | 約 1.76 GB | 対応 | 無効 | 対応 | CPU環境・短文量産向け |- すべて MIT License のモデルです（詳細は `licenses/THIRD-PARTY-NOTICES.md`）。
+| `irodori-tts-v5-pdd2:q8_0` | 超高速 PDD-2（2ステップ・Q8_0・DeNA蒸留） | 2 | 約 1.76 GB | 対応 | 無効 | 対応 | CPU環境・短文量産向け |
+
+- すべて MIT License のモデルです（詳細は `licenses/THIRD-PARTY-NOTICES.md`）。
 - v5-MF / PDD-4 / PDD-2 は guidance が蒸留済みのため、CFG 関連の設定値は無視されます。
 - v5-MF は参照音声からのみ声を作れます（言葉からのボイスデザイン不可）。
 - **F16（量子化タイプ `F16`）は非量子化 FP16 のフルサイズ GGUF** です。各系統の最高精度（最大）の選択肢で、以前最大だった Q8_0 はその下位の選択肢として残っています。F16 はファイルサイズが約 2.73〜2.85 GB と大きく VRAM 消費も増えるので、GPU のメモリ容量に余裕があるときに選んでください（4 ファミリーすべてで実ダウンロード・SHA-256 検証・実音声合成を確認済みです）。
@@ -124,7 +126,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 **図の見どころ（上から順にそのまま対応しています）**
 - 見出しが「モデル（Irodori-TTS v5 系 **9種**・すべて MIT）」で、左下の件数表示は `モデル: X / 9 種`（`X` は取得済みモデル数・`9` は対応モデル総数）です。`X` はダウンロード・削除・「更新」ボタンで即座に、また外部（MCP・CLI・フォルダ直接操作）からのモデルの追加・削除も 0.5 秒間隔の自動ファイル確認でリアルタイムに反映されます（`speech.exe` 等の外部プロセスを定期起動しません）。
 - 各系統は精度の高い順（F16 → Q8_0 → Q5_K）に並びます。この図の**一番上のカードが「標準 v5（フルサイズ・F16）」**（`[F16 / 約 2.75 GB] 既定 40 steps`・説明「非量子化 FP16 のフルサイズ GGUF です…」）で、ここでは F16 をダウンロード済みのため緑色の **「ダウンロード済み」** と「削除」ボタンが表示されています。
-- 2 番目が「標準 v5（高音質・Q8_0）」（図では未取得の例 `未取得 (1581.5 MB)` と「ダウンロード」ボタン）、3 番目が「標準 v5（標準・Q5_K・おすすめ）」（ダウンロード済み）、4 番目が「公式高速 v5-MF（4ステップ・F16）」です。下へスクロールすると残りの v5-MF Q8_0・PDD-4 F16 / Q8_0・PDD-2 F16 / Q8_0 も出てきます。
+- 2 番目が「標準 v5（高音質・Q8_0）」（図では `未取得（1581.5 MB）` と「ダウンロード」ボタン）、3 番目が「標準 v5（標準・Q5_K・おすすめ）」（ダウンロード済み・「削除」ボタン）、4 番目が「公式高速 v5-MF（4ステップ・F16）」（`未取得（2601.0 MB）`）、5 番目が「公式高速 v5-MF（4ステップ・Q8_0）」（`未取得（1571.2 MB）`）まで、5 枚のカードが下端で切れることなくすべて写っています。下へスクロールすると残りの PDD-4 F16 / Q8_0・PDD-2 F16 / Q8_0 が出てきます。
 
 - 「更新」ボタンでカタログと取得状況を再取得します。
 - 未取得のモデルは「ダウンロード」ボタンで取得します。
@@ -180,6 +182,8 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 - **音声トラックがない動画**を選ぶと明示エラー（`No audio track found in ...`）で拒否され、声の登録・中途ファイル・空の声フォルダは残りません。また直接参照音声として指定するクローン合成（CLI `--ref-wav`・HTTP/MCP の `reference_audio`）でも、非 WAV の音声・動画ファイルは合成前に自動で WAV へ変換されます。
 - 保存先: `voices/<id>/<uid>.wav`（`voices/index.json` に登録）。
 - **人声のみ抽出（独立回路）の仕組み**: 入力（動画・音声問わず）から FFmpeg で先頭の音声トラックをステレオ 44.1 kHz に読み込み、HT-Demucs FT のボーカル専門 ONNX モデルを ONNX Runtime で推論して人声成分のみをオーバーラップ加算で分離します。出力はモノラル・**48 kHz・24-bit PCM WAV**（ノイズゲートやエキスパンダーは掛けず語尾を保護）で、`voices/<id>/`（直接参照クローンの場合は `temp/ref_vocal_<hash>.wav` キャッシュ）に保存してからエンジンに渡します。**TTS エンジン（`speech.dll`）とは完全に分離した専用の子プロセス（`vocal-extract`）で実行**され、終了時にメモリが解放されます。処理対象は最大 120 秒（超える場合は先頭 120 秒）です。初回実行時のみ、人声分離モデル（`models/vocal-extract/htdemucs_ft_vocals.onnx`・約 316 MB・MIT）と公式 ONNX Runtime（NuGet `Microsoft.ML.OnnxRuntime` 1.23.2・MIT・`models/vocal-extract/ort/`）を SHA-256 検証つきで自動ダウンロードします（実行には FFmpeg が必要です）。ゲートを掛けないのは実測で語尾が削られて逆にノイズが増えるケースがあったためです。
+
+- **入口による人声抽出の既定値の違い**: GUI のクローン登録と音声置き換えのチェックはどちらも既定 ON ですが、CLI の `--ref-wav`・HTTP の `reference_audio`・MCP の `reference_audio`（`extract_voice`）では省略時の既定は「動画ファイルのみ ON（`true`）、音声ファイルは OFF（`false`）」です。
 
 ### 5.4 言葉から声を作る（ボイスデザイン）
 
@@ -383,7 +387,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 ### 8.1 保存
 
-エディタ上部の **入力データを保存…** を押し、保存先を選びます（既定ファイル名 `入力データ_YYYYMMDD.json`）。
+エディタ上部の **入力データを保存…** を押し、保存先を選びます（既定ファイル名 `入力データ_YYYYMMDD.json`）。ダイアログの初期フォルダはワークスペース相対の `outputs/text`（存在しなければ自動作成）です。
 
 ```json
 {
@@ -438,7 +442,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 ### 8.2 読み込み
 
-エディタ上部の **入力データを読み込む…** から JSON を選びます（生成中は実行不可）。
+エディタ上部の **入力データを読み込む…** から JSON を選びます（生成中は実行不可。ダイアログの初期フォルダは `outputs/text` です）。
 
 - 形式・バージョン（`irodori-input` / `1`）・カード数（1〜1000）・各値の範囲を厳格に検証します。不正なファイルはエラーになり、現在の台本は変更されません。
 - カードの `voice_id` が現在登録されている話者に存在しない場合、そのカードは話者未選択になり、「未登録の話者『voice_name』」と表示されます（`missing_voice_name` に保持）。読み込み後に話者を選び直してください。
@@ -534,7 +538,7 @@ CBR のビットレート段階と ABR の指定範囲は実際の出力サン�
 <img src="images/ja/06-settings.png" alt="オプション設定タブ（日本語 UI）" width="500">
 
 **図の見どころ** — `06-settings.png` は「出力形式」を `MP3` にして MP3 音質設定パネルが開いた状態で撮影しています（図の「UIの表示倍率」は 110% ですが、初期インストール直後の既定値は **125%** です）。
-上から順に写っているのは `UIの表示倍率`（上端に一部見えている）→ `自動書き出し` → `保存先` → `ファイル名パターン`（トークン一覧つき）→ `テキスト保存` → `まとめWAVのセリフ間の無音`（`0.00 s`）→ **`出力形式`（`MP3`）** → 展開された **`MP3 音質設定`** パネル（`ビットレート方式: VBR（可変ビットレート・推奨）`・`VBR 品質: 2`・`サンプリングレート: 元のサンプリングレートのまま`・`チャンネル数: モノラル（1ch）`・`ビットリザーバを使う` ON・`ジョイントステレオ`（チャンネル数がモノラルなので ON のままグレー表示））と説明文です。上へスクロールすると `言語 (Language)`・`実行機器`・`軽量デコーダ（PDD向け）`・`画面の配色` が、パネルの下へスクロールすると **`ローカル HTTP API`** 欄と「設定を保存」「モデルをメモリから解放」ボタンがあります。「出力形式」を `WAV (24bit PCM)` に戻すと MP3 音質設定パネルは非表示になります。
+一番上の端には `軽量デコーダ（PDD向け）`（`標準（原版デコーダ）`）の下半分が少しだけ見え、その下から順に `画面の配色`（`ライト`）→ `UIの表示倍率`（`110%`）→ `自動書き出し`（チェック ON）→ `保存先`（`カスタム保存先` 未チェック・「フォルダを選ぶ…」とグレーの `絶対パス` 欄）→ `ファイル名パターン`（`カスタムパターン` 未チェック・`$連番$_$話者名$_$日付$` と使えるトークン一覧）→ `テキスト保存`（未チェック）→ `まとめWAVのセリフ間の無音`（`0.00 s`）→ **`出力形式`（`MP3`）** → 展開された **`MP3 音質設定`** パネル（`ビットレート方式: VBR（可変ビットレート・推奨）`・`VBR 品質: 2`・`サンプリングレート: 元のサンプリングレートのまま`・`チャンネル数: モノラル（1ch）`・左ラベル `MP3` の行に `ビットリザーバを使う`（ON）と `ジョイントステレオ`（ON のままグレー表示・モノラル指定のため））と説明文が写っています。さらにパネルの下にスクロールしなくても、**`ローカル HTTP API`** 欄（「GUI 起動時に API サーバーを自動開始（127.0.0.1 のみ）」未チェック・ポート `9880`・「API サーバーを開始」有効・「API サーバーを停止」グレー表示・`API サーバー停止中`）と「設定を保存」「モデルをメモリから解放」ボタン、その下の注記まで表示されています。上へスクロールすると `言語 (Language)`・`実行機器` も見え、「出力形式」を `WAV (24bit PCM)` に戻すと MP3 音質設定パネルは非表示になります。
 
 | 設定 | 既定 | 説明 |
 |---|---|---|
@@ -624,7 +628,7 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 | `model` | `irodori-tts-v5:q5_k` | モデル ID（大小無視・MCP と共通の別名解決）。別名: `irodori-tts-v5-small` / `irodori-tts-v5` / `v5` / `default` / `irodori` / `q5_k` / `q5` → Q5_K、`v5-mf` / `mf` / `irodori-tts-v5-small-mf` → MF、`pdd-4` / `pdd4` / `irodori-tts-v5-small-pdd-4step` → PDD-4、`pdd-2` / `pdd2` / `irodori-tts-v5-small-pdd-2step` → PDD-2 |
 | `voice` / `voice_id` / `speaker` | なし | 登録話者の ID または名前（完全一致）。一致すると参照音声を使い、モデル未指定ならその話者のモデル、Style Caption 未指定ならその話者の話し方を使用。`none` / `default` と OpenAI の標準名（`alloy` 等）は参照なし扱い。未知の名前は 400 エラー |
 | `reference_audio` / `ref_wav` | なし | 参照用の音声・動画ファイルのパス（文字列、または長さ 0/1 の配列）。プロジェクトルート相対または絶対。動画は音声トラックを自動抽出・非 WAV は合成時に自動で WAV 化します。存在しないと 400 |
-| `extract_voice` | なし（種類で自動） | `reference_audio` のクローン前に人声抽出で BGM・音楽を除去するか（省略時は動画ファイルなら `true`、音声ファイルなら `false`） |
+| `extract_voice` | なし（種類で自動） | `voice` / `voice_id` を送らず `reference_audio` で直接クローンする場合の人声抽出（BGM・音楽除去）。省略時は動画ファイルなら `true`、音声ファイルなら `false`。`voice` または `voice_id` を送っているときは省略時に登録話者の参照音声がそのまま使われ人声抽出しません |
 | `voice_caption` | なし | 言葉からの声作成。参照音声とは併用不可（400）。v5-MF では不可（400） |
 | `style_caption` / `instructions` | なし | 話し方（Style Caption） |
 | `continuation_wav` + `original_text` | なし | 続き生成。両方必要で、`original_text` が空だと 400 |
@@ -633,8 +637,6 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 | `seconds` | なし | 0.5〜60 |
 | `duration_scale` | 1.0 | 0.5〜1.5 |
 | `cfg_scale_text` / `cfg_scale_speaker` / `cfg_scale_voice` / `cfg_scale_style` / `cfg_scale_tag` | 3 / 5 / 3 / 5 / 5 | 0〜10（標準 v5 のみ有効） |
-
- ⚠️ speech.cpp は各 CFG の対象条件が存在する場合にのみその値を受け付けます（`cfg_scale_speaker` は参照音声、`cfg_scale_voice` は `voice_caption`、`cfg_scale_style` は空でない Style Caption が必要）。対象条件が空のときに既定値と異なる値（0 より大きい値）を指定すると、合成が `a request without ... has nothing for ... to guide by`（または `no speaker condition`）で失敗します。
 | `cfg_guidance_mode` | `independent` | `independent` / `alternating` |
 | `cfg_min_t` / `cfg_max_t` | 0.5 / 1.0 | 0〜1（`min_t <= max_t`） |
 | `cfg_min_t_voice` / `cfg_min_t_style` / `cfg_min_t_tag` | 0.7 | 0〜1 |
@@ -654,6 +656,8 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 | `mp3_sample_rate` | `settings.json` の `mp3_sample_rate` | MP3：`0`（元のまま）または `48000` `44100` `32000` `24000` `22050` `16000` `12000` `11025` `8000`（それ以外は拒否）。トップレベルまたは `irodori` 内 |
 | `mp3_channels` | `settings.json` の `mp3_channels` | MP3：整数 `1` または `2`（それ以外は拒否）。トップレベルまたは `irodori` 内 |
 | `mp3_bit_reservoir` / `mp3_joint_stereo` | `settings.json`（`true` / `true`） | MP3：boolean。トップレベルまたは `irodori` 内 |
+
+ ⚠️ speech.cpp は各 CFG の対象条件が存在する場合にのみその値を受け付けます（`cfg_scale_speaker` は参照音声、`cfg_scale_voice` は `voice_caption`、`cfg_scale_style` は空でない Style Caption が必要）。対象条件が空のときに既定値と異なる値（0 より大きい値）を指定すると、合成が `a request without ... has nothing for ... to guide by`（または `no speaker condition`）で失敗します。
 
 ### 12.4 非ストリーミングレスポンス
 
@@ -1571,9 +1575,12 @@ MCP サーバーは GUI とは独立したプロセスで、**メモリ上の GU
 Irodori-Rust-GUI/
 ├── irodori-rust.exe          実行ファイル（同梱）
 ├── runtime/speech/           speech.cpp バイナリ（speech.exe / speech.dll / ggml*.dll）
-├── assets/fonts/             Zen Maru Gothic
+├── assets/
+│   ├── fonts/                Zen Maru Gothic
+│   └── tags.csv              公式タグ一覧（タグ補完用・同梱）
 ├── licenses/                 サードパーティライセンス
 ├── models/                   GGUF モデル（ダウンロード先）
+│   └── vocal-extract/        人声分離モデル（htdemucs_ft_vocals.onnx）と ONNX Runtime（ort/）・初回の人声抽出時に自動取得
 ├── voices/
 │   ├── index.json            登録話者一覧
 │   └── <voice_id>/           参照音声 WAV・アバター PNG
@@ -1583,8 +1590,9 @@ Irodori-Rust-GUI/
 │   └── reading_dictionary.json  読み辞書
 ├── outputs/
 │   ├── internal/<run_id>/    生成直後の WAV（01.wav, 02.wav... / voice_XX.wav）
-│   └── exports/              自動書き出し先（既定）
-├── temp/                     一時ファイル
+│   ├── exports/              自動書き出し先（既定）
+│   └── text/                 「保存」ボタンが保存する台本のコピー（<台本名>.json）と入力データダイアログの初期フォルダ
+├── temp/                     一時ファイルと参照音声キャッシュ（ref_vocal_<hash>.wav・ref_norm_<hash>.wav）
 └── cache/                    ログ用フォルダ
 ```
 
@@ -1620,6 +1628,7 @@ Irodori-Rust-GUI/
 | 話速を変えたいがエラー | FFmpeg が必要です。`PATH` に `ffmpeg.exe` を置くか `runtime/ffmpeg/bin/ffmpeg.exe`、または `IRODORI_FFMPEG` を設定 |
 | ボイスデザインで候補生成できない | モデルがダウンロード済みか、v5-MF 以外か、Voice Caption と名前が入力されているか確認 |
 | 参照音声の登録・クローンでエラー | 1〜120 秒の範囲か確認。WAV 以外（動画含む）の変換には FFmpeg が必要。動画に音声トラックがない場合は `No audio track found` で拒否されます。2MB を超えるアバターはエラー |
+| 人声抽出（BGM・音楽除去）に時間がかかる・失敗する | 初回は人声分離モデル（約 316 MB）と ONNX Runtime の自動ダウンロード（SHA-256 検証つき）が入り、分離自体も数十秒かかります。ネットワークと `ffmpeg.exe` のパス（`PATH`・`runtime/ffmpeg/bin/ffmpeg.exe`・`IRODORI_FFMPEG`）を確認してください |
 | アバターが表示されない | PNG / JPEG か確認（WebP は非対応）。2MB 以内か確認 |
 | まとめ音声で「対応する音声がありません」 | 表示された番号のセリフを再生成（入力変更・未生成・失敗・シグネチャなしのため） |
 | 入力データ読み込みで「未登録の話者」 | その話者を登録し直すか、話者欄で別の話者を選択 |
@@ -1661,6 +1670,8 @@ Irodori-Rust-GUI/
 - モデル: **Aratako / Irodori-TTS-v5-Small・v5-Small-MF**（MIT）、**DeNA / Irodori-TTS-v5-Small-PDD-4step・PDD-2step**（MIT）、GGUF 変換 **sakasegawa**（MIT）
 - フォント: **Zen Maru Gothic**（SIL OFL 1.1）。中国語 UI とアイコンは Windows のシステムフォント（Microsoft YaHei / Microsoft JhengHei / Segoe UI Symbol）を実行時に使用（同梱なし）
 - 音声処理: **FFmpeg**（LGPL ビルドをシステムから利用）
+- 人声分離: **HT-Demucs FT vocals ONNX モデル**（`StemSplitio/htdemucs-ft-vocals-onnx`・MIT）を **ONNX Runtime**（`Microsoft.ML.OnnxRuntime` 1.23.2・MIT）で実行（初回の人声抽出時に自動取得）
+- タグ候補: **Aratako / Irodori-TTS** の `docs/tags.csv`（MIT）
 - 依存クレート: `Cargo.lock` を参照
 
 詳細は [licenses/THIRD-PARTY-NOTICES.md](../licenses/THIRD-PARTY-NOTICES.md) を参照してください。

@@ -25,10 +25,10 @@
   - **UI**: 6 言語（日本語 / English / 简体中文 / 繁體中文 / Français / Español）をオプション設定から即時切替・自動保存。UI の表示倍率（100 / 110 / 125 / 150%・即時反映）、Zen Maru Gothic 同梱＋中国語用に Windows の CJK フォントを利用
   - **音声作成**: 複数セリフの台本（カード）、話者選択、話し方（Style Caption・公式例文付き）、公式タグヘルパー（公式順の範囲タグ 7 ボタン＋`[...]`・公式 `docs/tags.csv` からの頻度 tier 付き補完・タグ検査とヒント・公式仕様のタグ/キャプション解説）、続き生成、話速（FFmpeg atempo）、終了無音、生成設定（CFG、steps、seed、seconds、duration_scale など）、長文の自動分割、台本の自動保存、自動書き出し（音声効果から下はスクロール）
   - **声の登録・管理**: 手元の音声・動画（1〜120 秒）からのクローン登録（**人声のみ抽出（BGM・音楽除去）の独立回路を既定 ON で搭載**・TTS エンジンとは別プロセスで実行）、言葉からのボイスデザイン（候補生成 → 選択して登録）、名前・モデル・話し方・**アバター画像**の編集、音声差し替え、削除
-  - **モデル**: 9 モデル（フルサイズ F16 を含む）の一覧・取得状況・ダウンロード（Range 再開・進捗・SHA-256 検証）・削除
+  - **モデル**: 9 モデル（フルサイズ F16 を含む）の一覧・取得状況・ダウンロード（Range 再開・進捗・SHA-256 検証）・削除。左メニュー下部の表示は `モデル: X / 9 種`（取得済み数 / 総数）で、ローカルファイルの確認によりリアルタイムに更新されます
   - **読み辞書**: `config/reading_dictionary.json` の登録・更新・削除（タグ表記 `[...]` / `<soft>` は壊さず本文に適用。`<soft>…</soft>` 内の本文も置換対象）
   - **元に戻す／やり直し**: 入力スナップショット（カード・生成設定・辞書 ON/OFF）を最大 100 段。カードの生成結果・状態はカード ID ごとに復元。ツールバーのボタンと `Ctrl+Z` / `Ctrl+Y`（`Ctrl+Shift+Z`）
-  - **入力済みデータの保存・呼び出し**: `irodori-input` v1 JSON（台本の入力だけを保存し、生成結果や音声パスは含めない）。未登録の話者は「未登録の話者」として保持し、話者を選び直せます
+  - **入力済みデータの保存・呼び出し**: `irodori-input` v1 JSON（台本の入力だけを保存し、生成結果や音声パスは含めない）。未登録の話者は「未登録の話者」として保持し、話者を選び直せます。保存・読み込みダイアログの初期フォルダは `outputs/text` です（存在しなければ作成）。台本ツールバーの「保存」も `projects/<id>.json` に加えて `outputs/text/<台本名>.json` に保存します
   - **まとめ音声**: 生成済みセリフを順に結合した WAV または MP3 と、セリフごとの WAV（＋設定時は同名 TXT）を格納した ZIP を保存。現在の入力と一致しない（未生成・入力変更後）セリフがあると保存を拒否。設定の「まとめWAVのセリフ間の無音」（`bundle_gap_seconds`・0〜5 秒・既定 0.0）はまとめ WAV とまとめ MP3 のセリフ間に無音を挿入します（ZIP には適用されず、GUI と MCP で共通）。MP3 には詳細な音質設定があります（[MP3 出力と音質設定](#mp3-出力と音質設定)）
   - **音声の試聴再生**: 生成結果・登録話者の参照音声・ボイスデザイン候補を Windows WASAPI（16bit ステレオ変換・MCI フォールバック）で再生／停止
   - **ローカル HTTP API／ストリーミング**: GUI の設定画面から開始/停止、または `irodori-rust serve` で起動（`wav`・`pcm`・非ストリーミングの `mp3` 出力に対応。下記）
@@ -46,12 +46,12 @@
 | 「声の登録・管理」タブ | 「モデル」タブ |
 |---|---|
 | <a href="../docs/images/ja/03-voices.png"><img src="../docs/images/ja/03-voices.png" alt="声の登録・管理タブ（日本語 UI）" width="500"></a> | <a href="../docs/images/ja/04-models.png"><img src="../docs/images/ja/04-models.png" alt="モデルタブ（日本語 UI）" width="500"></a> |
-| 登録済みの声の一覧（図では 3 件・試聴／削除）と「新しい声を登録する」（名前・モデル・話し方・**手元の音声・動画からクローン登録（1〜120秒）**／ボイスデザインの折りたたみ）。一覧で声をクリックすると「選択中の声を編集」（変更を保存・別の音声で置き換え・アイコン設定）が現れます。 | 9 種の MIT モデル（フルサイズ F16 を含む）の取得状況（ダウンロード済み／未取得）、サイズ、「ダウンロード」「削除」ボタンと保存場所。 |
+| 登録済みの声の一覧（図では 3 件・試聴／削除）と「新しい声を登録する」（名前・モデル・話し方）のうち、**手元の音声・動画からクローン登録（1〜120秒）** が開いた状態（音声・動画ファイル欄と「選ぶ…」、チェックが入った「人声のみ抽出（BGM・音楽を除去）」、初回モデル取得の説明、「この音声で登録」ボタンが写っています）と、その下の閉じたボイスデザインの折りたたみ。一覧で声をクリックすると「選択中の声を編集」（変更を保存・別の音声で置き換え・「人声のみ抽出で置き換え」チェック・アイコン設定）が現れます。 | 9 種の MIT モデル（フルサイズ F16 を含む）の取得状況（ダウンロード済み／未取得）、サイズ、「ダウンロード」「削除」ボタンと保存場所。 |
 
 | 「読み辞書」タブ | 「オプション設定」タブ |
 |---|---|
 | <a href="../docs/images/ja/05-dictionary.png"><img src="../docs/images/ja/05-dictionary.png" alt="読み辞書タブ（日本語 UI）" width="500"></a> | <a href="../docs/images/ja/06-settings.png"><img src="../docs/images/ja/06-settings.png" alt="オプション設定タブ（日本語 UI）" width="500"></a> |
-| 表記→読み方の置換（`[...]`・`<soft>` などのタグを壊さず本文だけを置換）。 | 「出力形式」を `MP3` に設定した状態：UIの表示倍率・自動書き出し・保存先・ファイル名パターン・テキスト保存・まとめWAVのセリフ間の無音・**出力形式**と、展開された **MP3 音質設定** パネル（ビットレート方式・VBR 品質・サンプリングレート・チャンネル数・ビットリザーバ／ジョイントステレオ）。 |
+| 表記→読み方の置換（`[...]`・`<soft>` などのタグを壊さず本文だけを置換）。 | 「出力形式」を `MP3` に設定した状態：最上端に「軽量デコーダ（PDD向け）」の一部が見え、その下に画面の配色・UIの表示倍率（110%）・自動書き出し・保存先・ファイル名パターン・テキスト保存・まとめWAVのセリフ間の無音・**出力形式**（`MP3`）と、展開された **MP3 音質設定** パネル（ビットレート方式・VBR 品質・サンプリングレート・チャンネル数・ビットリザーバ／ジョイントステレオ）、さらに下に **ローカル HTTP API** 欄と「設定を保存」「モデルをメモリから解放」ボタンまで写っています。 |
 
 各画面の詳しい操作手順（同じ日本語 UI の画像つき）は **[使用解説書（日本語）](../docs/USAGE.ja.md)** に掲載しています。
 
@@ -64,7 +64,7 @@ cargo build --release
 copy target\release\irodori-rust.exe .\irodori-rust.exe
 ```
 
-ビルド済みの `irodori-rust.exe` をリポジトリ直下に同梱しています。ビルド要件: Rust 1.99+（`x86_64-pc-windows-msvc`）。`runtime/speech` と `assets/fonts`（Zen Maru Gothic）はリポジトリに同梱済みです。FFmpeg は話速変更・高さ変更（`rubberband`）・非 WAV 入力・MP3 出力（`libmp3lame`）のときに使用し、`PATH` 上の `ffmpeg.exe` または `runtime/ffmpeg/bin/ffmpeg.exe` を探します。中国語表示では Windows のシステムフォント（Microsoft YaHei / Microsoft JhengHei）とアイコン用に Segoe UI Symbol を実行時に読み込みます（同梱なし）。
+ビルド済みの `irodori-rust.exe` をリポジトリ直下に同梱しています。ビルド要件: Rust 1.99+（`x86_64-pc-windows-msvc`）。`runtime/speech` と `assets/fonts`（Zen Maru Gothic）はリポジトリに同梱済みです。FFmpeg は話速変更・高さ変更（`rubberband`）・非 WAV 音声・動画入力（動画の音声トラック抽出）・人声分離の前処理・MP3 出力（`libmp3lame`）のときに使用し、`PATH` 上の `ffmpeg.exe` または `runtime/ffmpeg/bin/ffmpeg.exe` を探します。中国語表示では Windows のシステムフォント（Microsoft YaHei / Microsoft JhengHei）とアイコン用に Segoe UI Symbol を実行時に読み込みます（同梱なし）。
 
 ## 実行
 
@@ -85,6 +85,10 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 # 参照音声（ボイスクローン）
 .\irodori-rust.exe synth --model irodori-tts-v5:q5_k --text "おはようございます。" `
   --ref-wav outputs/hello.wav --out outputs/clone.wav
+
+# 動画ファイルからクローン（音声トラックを抽出・動画では人声抽出が既定 ON）
+.\irodori-rust.exe synth --model irodori-tts-v5:q5_k --text "おはようございます。" `
+  --ref-wav sample.mp4 --extract-voice --out outputs/clone_video.wav
 
 # 続き生成
 .\irodori-rust.exe synth --model irodori-tts-v5:q5_k --text "明日も晴れるといいですね。" `
@@ -178,7 +182,7 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 | `model` | `irodori-tts-v5:q5_k` | 9 モデル ID（`irodori-tts-v5:f16` など F16 を含む）のいずれか（大小無視・別名: `f16`/`fp16`→標準 F16、`pdd-4`, `pdd_4`, `v5-mf`, `Q5_K`, `q8` など） |
 | `voice` / `voice_id` | なし | 登録話者の名前または ID（参照音声と話し方を流用） |
 | `reference_audio` / `ref_wav` | なし | 参照音声・動画ファイルのパス（動画は音声トラックを抽出・プロジェクトルート相対または絶対・最大 1 件） |
-| `extract_voice` | なし（種類で自動） | `reference_audio` のクローン前に人声抽出で BGM・音楽を除去するか（省略時は動画ファイルなら `true`、音声ファイルなら `false`） |
+| `extract_voice` | なし（種類で自動） | `voice` / `voice_id` を省略して `reference_audio` で直接クローンする場合の人声抽出（BGM・音楽除去）。省略時は動画ファイルなら `true`、音声ファイルなら `false`（登録話者の参照音声を使うときは省略時に人声抽出しません） |
 | `voice_caption` | なし | 言葉からの声作成（参照音声とは併用不可・v5-MF では不可） |
 | `style_caption` / `instructions` | なし | 話し方（Style Caption） |
 | `continuation_wav` + `original_text` | なし | 続き生成 |
@@ -220,7 +224,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 
 - `response_format: "wav"`（既定）: `Transfer-Encoding: chunked`。最初のチャンクは RIFF ヘッダ付き（複数句のとき RIFF/data サイズは `0xFFFFFFFF` の不明長）、2 チャンク目以降は PCM24 フレームのみ。
 - `response_format: "pcm"`: 全チャンクが PCM24 フレームのみ。
-- `X-TTS-Segments` ヘッダに句数、`X-Sample-Rate: 48000`。
+- `X-TTS-Segments` ヘッダに句数、`X-Sample-Rate` ヘッダに出力のサンプリングレート（既定 48,000 Hz）を返します。
 - 句数は最大 128。`seconds` または `continuation_wav` と複数句の組み合わせは非ストリーミングを要求します（エラー）。
 - 2 句目以降の合成に失敗した場合はストリームを終了します（初句の失敗は JSON エラーで返却）。
 - `"response_format": "mp3"` は **`"stream": true` と同時に指定できません**（HTTP 400 `response_format 'mp3' is not supported with stream=true.` を返します）。無効な `response_format` は HTTP 400 `response_format must be 'wav', 'pcm' or 'mp3'.` になります。
@@ -477,14 +481,14 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 | `cfg_min_t_voice` | number | 0〜1 | `0.7` |
 | `cfg_min_t_style` | number | 0〜1 | `0.7` |
 | `cfg_min_t_tag` | number | 0〜1 | `0.7` |
-
- ⚠️ speech.cpp は各 CFG の対象条件が存在する場合にのみその値を受け付けます（`cfg_scale_speaker` は参照音声、`cfg_scale_voice` は `voice_caption`、`cfg_scale_style` は空でない Style Caption が必要）。対象条件が空のときに既定値と異なる値（0 より大きい値）を指定すると、合成が `a request without ... has nothing for ... to guide by`（または `no speaker condition`）で失敗します。
 | `sway_coeff` | number | -1〜1.5 | `-1.0` |
 | `seconds` | number | 0.5〜60 | キー省略で自動長さ |
 | `speaker_kv_scale` | number | 0.01〜10 | キー省略で未指定（モデル既定） |
 | `truncation_factor` | number | 0.01〜10 | キー省略で未指定（モデル既定） |
 | `rescale_k` | number | 0.01〜100 | キー省略で未指定 |
 | `rescale_sigma` | number | 0.01〜100 | キー省略で未指定 |
+
+ ⚠️ speech.cpp は各 CFG の対象条件が存在する場合にのみその値を受け付けます（`cfg_scale_speaker` は参照音声、`cfg_scale_voice` は `voice_caption`、`cfg_scale_style` は空でない Style Caption が必要）。対象条件が空のときに既定値と異なる値（0 より大きい値）を指定すると、合成が `a request without ... has nothing for ... to guide by`（または `no speaker condition`）で失敗します。
 
 - 追加の条件（範囲チェックの後の `Generation::validate()` で判定）:
   - `cfg_min_t` が `cfg_max_t` を超えるとエラーです（`Condition start must not exceed the end.`）。
@@ -685,7 +689,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
     - `generation`（任意・5.3 の `generation` オブジェクト。**このツールにはトップレベルの `steps`・`seed` 引数は存在しません**。`steps` や `seed` を指定するには `generation` の中に `{"steps": 4, "seed": 42}` のように入れてください）
   - **戻り値**: `ok` (`true`)、`model`（正規モデル ID）、`voice_caption`・`style_caption`、`candidates`（候補の配列。各要素は `{index: 1始まりの番号, path, relative_path, seed, sample_rate, duration_seconds, device}`）、`hint`（`register_voice` で登録するよう案内する英語文字列）。
   - **補足・制約**:
-    - 読み上げる文は**アプリ内の固定サンプル文（日本語・約 50 文字）で固定**されており、任意の文章を指定する引数はありません。生成された WAV は `outputs/internal/<run_id>/voice_01.wav` のようなパスに保存されます。
+    - 読み上げる文は**アプリ内の固定サンプル文（日本語・74 文字・`REGISTRATION_SAMPLE_TEXT`）で固定**されており、任意の文章を指定する引数はありません。生成された WAV は `outputs/internal/<run_id>/voice_01.wav` のようなパスに保存されます。
     - `generation.seed` が指定されている場合、候補 `i`（0 始まり）のシードは `generation.seed + i × 100000` です。`seed` 未指定なら候補ごとにランダムになり、実際に使われた値が `candidates[i].seed` に入ります。
     - **戻り値の WAV はまだ声として登録されていません**。気に入った候補の `relative_path`（または `path`）を `register_voice` の `audio_path` に渡して `register_voice` を呼ぶと、声として `voices/` に登録されます。
     - モデルが未取得の場合は自動ダウンロードします。
@@ -1091,6 +1095,7 @@ Irodori-Rust-GUI/
 - CLI のヘルプ・CLI 固有メッセージは日本語のみです（GUI は 6 言語対応）
 - 中国語 UI は Windows の CJK フォント（Microsoft YaHei / Microsoft JhengHei）に依存します。無い環境では Zen Maru Gothic にフォールバックし、一部の中国語文字が表示できない場合があります
 - 組み込み MCP サーバーは stdio トランスポート（改行区切り JSON-RPC）のみで、ツール呼び出しは順次処理されます
+- 人声抽出（BGM・音楽除去）には FFmpeg が必要で、初回実行時は人声分離モデル（約 316 MB）と ONNX Runtime を `models/vocal-extract/` にダウンロードします。分離処理には数十秒かかります
 
 ## クレジット・ライセンス
 
@@ -1100,6 +1105,7 @@ Irodori-Rust-GUI/
 - フォント: **Zen Maru Gothic**（SIL Open Font License 1.1）。中国語 UI とアイコンは Windows のシステムフォント（Microsoft YaHei / Microsoft JhengHei / Segoe UI Symbol）を実行時に使用（同梱なし）
 - 音声変換: **FFmpeg**（LGPL ビルドをシステムから利用）
 - タグ候補: **Aratako / Irodori-TTS** の `docs/tags.csv`（MIT）
+- 人声分離: **HT-Demucs FT vocals ONNX モデル**（`StemSplitio/htdemucs-ft-vocals-onnx`・MIT）と **ONNX Runtime**（`Microsoft.ML.OnnxRuntime` 1.23.2・MIT。初回の人声抽出時に別途自動取得）
 
 詳細は `licenses/THIRD-PARTY-NOTICES.md` を参照してください。
 

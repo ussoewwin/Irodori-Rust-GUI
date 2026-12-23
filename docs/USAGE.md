@@ -12,11 +12,11 @@ Irodori-Rust-GUI is a native Windows desktop app for running **Irodori-TTS v5** 
 
 - **UI**: Rust + egui (6 UI languages: Japanese / English / Simplified Chinese / Traditional Chinese / French / Spanish; Zen Maru Gothic font bundled, Windows CJK fonts used for Chinese)
 - **Inference engine**: speech.cpp v0.19.0 (GGML / Vulkan / CPU, MIT License)
-- **Bundled**: `runtime/speech/` (`speech.dll`, `speech.exe`, `ggml*.dll`), fonts, license notices
+- **Bundled**: `runtime/speech/` (`speech.dll`, `speech.exe`, `ggml*.dll`), fonts, `assets/tags.csv` (official tag list for autocomplete), license notices
 - **Models**: standard v5 (**F16** / Q8_0 / Q5_K, 40 steps), official fast v5-MF (F16 / Q8_0, 4 steps), DeNA distilled PDD-4 / PDD-2 (F16 / Q8_0, 4 / 2 steps) — every family offers full-size non-quantized **F16** as its maximum-quality selection (not capped at Q8_0)
 - **Requirements**: Windows 10 / 11 (64-bit x64), Vulkan-capable GPU (NVIDIA / AMD / Intel) or CPU. Discrete GPUs are preferred automatically
-- **Network**: only needed for the initial model download; works offline afterwards
-- **FFmpeg**: used for speed changes (`atempo`), pitch shifting (`rubberband`), non-WAV audio input and **MP3 export (`libmp3lame`)**. Searched on `PATH`, at `runtime/ffmpeg/bin/ffmpeg.exe`, or via `IRODORI_FFMPEG` (not needed for WAV output when speed is 1.0 and pitch is 1.0; MP3 output always requires FFmpeg with libmp3lame)
+- **Network**: needed for the initial TTS model download, and on first use of vocal extraction to fetch the vocal-separation model and ONNX Runtime; otherwise works offline
+- **FFmpeg**: used for speed changes (`atempo`), pitch shifting (`rubberband`), non-WAV audio and video audio-track input, vocal-extraction preprocessing and **MP3 export (`libmp3lame`)**. Searched on `PATH`, at `runtime/ffmpeg/bin/ffmpeg.exe`, or via `IRODORI_FFMPEG` (not needed for WAV output when speed is 1.0 and pitch is 1.0; MP3 output always requires FFmpeg with libmp3lame)
 - **MCP server**: built-in stdio MCP server (`--mcp`) with 25 tools for AI-agent control (see 13.3)
 
 ### 1.1 Quick start
@@ -110,7 +110,9 @@ The window consists of **six regions** from top to bottom and left to right:
 | `irodori-tts-v5-pdd4:f16` | Fast PDD-4 (4 steps, F16, DeNA distilled) | 4 | ~2.85 GB | Yes | Ignored | Yes | Full-size F16 of PDD-4; voice design and fast decoder supported |
 | `irodori-tts-v5-pdd4:q8_0` | Fast PDD-4 (4 steps, Q8_0, DeNA distilled) | 4 | ~1.76 GB | Yes | Ignored | Yes | Fast and accurate |
 | `irodori-tts-v5-pdd2:f16` | Ultra-fast PDD-2 (2 steps, F16, DeNA distilled) | 2 | ~2.85 GB | Yes | Ignored | Yes | Full-size F16 of PDD-2; 2-step |
-| `irodori-tts-v5-pdd2:q8_0` | Ultra-fast PDD-2 (2 steps, Q8_0, DeNA distilled) | 2 | ~1.76 GB | Yes | Ignored | Yes | Fastest; good for CPU and short lines |- All models are MIT licensed (see `licenses/THIRD-PARTY-NOTICES.md`).
+| `irodori-tts-v5-pdd2:q8_0` | Ultra-fast PDD-2 (2 steps, Q8_0, DeNA distilled) | 2 | ~1.76 GB | Yes | Ignored | Yes | Fastest; good for CPU and short lines |
+
+- All models are MIT licensed (see `licenses/THIRD-PARTY-NOTICES.md`).
 - v5-MF / PDD-4 / PDD-2 have guidance distilled into the weights; CFG settings are ignored.
 - v5-MF only works from reference audio (no caption-based voice design).
 - **F16 (`quant: "F16"`) is non-quantized FP16 full-size GGUF** — the maximum-quality option in each family (taking over the top position from Q8_0, while Q8_0 and Q5_K remain selectable). F16 files are larger (2.73–2.85 GB) and use more VRAM. All 4 F16 variants were verified by actual download, SHA-256 verification and real speech synthesis.
@@ -122,7 +124,7 @@ The window consists of **six regions** from top to bottom and left to right:
 **What you see in the screenshot:**
 - Heading `Models (9 Irodori-TTS v5 models, all MIT)` with **Refresh** on its right, and left-menu counts `Voices: N` and `Models: X / 9` (the bottom-left model count updates immediately on download, delete, or Refresh, and also within 0.5 s for external changes).
 - Each family is ordered by precision (F16 → Q8_0 → Q5_K). The **top card in this screenshot is `Standard v5 (full-size, F16)`** (`[F16 / approx. 2.75 GB]` `Default 40 steps`, description `Non-quantized FP16 full-size GGUF...`), showing green **Downloaded** and **Delete** because F16 is downloaded.
-- Below it are **`Standard v5 (high quality, Q8_0)`** (shown here as `Not downloaded (1581.5 MB)` with **Download**), **`Standard v5 (standard, Q5_K, recommended)`** (`Downloaded`), and at the bottom edge **`Official fast v5-MF (4 steps, F16)`**. Scroll down to see the remaining cards (v5-MF Q8_0, PDD-4 F16 / Q8_0, PDD-2 F16 / Q8_0).
+- Below it are **`Standard v5 (high quality, Q8_0)`** (`Not downloaded (1581.5 MB)` with **Download**), **`Standard v5 (standard, Q5_K, recommended)`** (**Downloaded** with **Delete**), and then **`Official fast v5-MF (4 steps, F16)`** (`Not downloaded (2601.0 MB)`) and **`Official fast v5-MF (4 steps, Q8_0)`** (`Not downloaded (1571.2 MB)`), all five cards fully visible above the bottom edge. Scroll down to see the remaining cards (PDD-4 F16 / Q8_0, PDD-2 F16 / Q8_0).
 
 - **Refresh** reloads the catalog and download status.
 - Press **Download** on an unfetched model.
@@ -151,7 +153,7 @@ The tab scrolls vertically. The screenshot (`03-voices.png`) shows a workspace w
 
 ### 5.1 Voice list
 
-- Each voice row shows **avatar (36×36, if set) · name 【model short label】 (e.g. `Calm narrator [PDD-4 Q8_0]`) · shortened Style Caption · ▶ Preview · Delete**.
+- Each voice row shows **avatar (36×36, if set) · name [model short label] (e.g. `Calm narrator [PDD-4 Q8_0]`) · shortened Style Caption · ▶ Preview · Delete**.
 - **▶ Preview** plays the reference audio through Windows WASAPI (converted to 16-bit stereo; MCI fallback; one playback at a time).
 - **Delete** removes the voice from `voices/index.json`. Reference audio and avatar files remain under `voices/<id>/` (no confirmation dialog).
 
@@ -168,7 +170,7 @@ Selecting a voice shows the edit panel:
 
 ### 5.3 Cloning from local audio or video
 
-In **`+ Register a new voice`**, fill in **Name** (1–80 characters, required), **Models** and optional **Style Caption (optional)**. Expand **`Clone from local audio or video (1–120 s)`** (the section shown collapsed in `03-voices.png`) and press **Choose…** next to `Audio / video file:` to pick an audio or video file (or type/paste a file path directly). Check **Extract vocals only (remove music/BGM)** (on by default) if you want music/BGM removed; leave it unchecked for a plain track extraction. Then press **Register with this audio**.
+In **`+ Register a new voice`**, fill in **Name** (1–80 characters, required), **Models** and optional **Style Caption (optional)**. Expand **`Clone from local audio or video (1–120 s)`** (the section shown expanded in `03-voices.png`) and press **Choose…** next to `Audio / video file:` to pick an audio or video file (or type/paste a file path directly). Check **Extract vocals only (remove music/BGM)** (on by default) if you want music/BGM removed; leave it unchecked for a plain track extraction. Then press **Register with this audio**.
 
 - Formats: **audio** (WAV / MP3 / FLAC / OGG / M4A / AAC / Opus / WMA, etc.) and **video** (MP4 / MKV / MOV / AVI / WebM / M4V / WMV / FLV / TS / MPG / MPEG, etc. — any container FFmpeg can read). Non-WAV inputs require FFmpeg with audio decoding.
 - WAV inputs are averaged to mono and stored as 24-bit PCM WAV; non-WAV audio and video inputs are decoded by FFmpeg from their **first audio track** (`-map 0:a:0 -vn -sn -dn`) to 48 kHz mono 24-bit WAV.
@@ -176,6 +178,8 @@ In **`+ Register a new voice`**, fill in **Name** (1–80 characters, required),
 - **Videos without an audio track** are rejected with an explicit error (`No audio track found in ...` / `音声トラックがありません`), and no voice entry, partial file, or empty voice folder is left. On direct reference synthesis (CLI `--ref-wav`, HTTP/MCP `reference_audio`) non-WAV / video files are likewise converted to WAV automatically before cloning.
 - Stored at `voices/<id>/<uid>.wav` and registered in `voices/index.json`.
 - **Vocal-only extraction (`extract_voice` / Extract vocals only checkbox)** runs a dedicated circuit **separate from the TTS engine**: audio or video is decoded by FFmpeg to stereo 44.1 kHz PCM, separated with the HT-Demucs FT vocals-specialist ONNX model on ONNX Runtime (`models/vocal-extract/`), mono-mixed to **48 kHz mono 24-bit WAV** (no gate/expander, so word endings are kept intact), and saved under `voices/<id>/` (or cached under `temp/ref_vocal_<hash>.wav` for direct-reference synthesis) before being handed to the engine. The separation itself runs in its own child process (`irodori-rust.exe vocal-extract`) and its memory is released on exit; up to 120 seconds of input are processed. On first use it downloads and SHA-256-verifies `models/vocal-extract/htdemucs_ft_vocals.onnx` (~316 MB, MIT) and official `onnxruntime.dll` (NuGet `Microsoft.ML.OnnxRuntime` 1.23.2, MIT). Extraction itself requires FFmpeg and takes tens of seconds (measured: 31.55 s for a 64 s clip).
+
+- **Default differs by entry point**: in the GUI both the clone checkbox and the replace checkbox are ON by default, whereas in CLI `--ref-wav`, HTTP `reference_audio` and MCP `reference_audio` (`extract_voice`) the default when omitted is `true` only for video files and `false` for audio files.
 
 ### 5.4 Voice design from a caption
 
@@ -222,7 +226,7 @@ Each candidate reads a **fixed Japanese sample sentence** (`REGISTRATION_SAMPLE_
 - **Row 1 (Script toolbar)**: `Script name: [ Multi-speaker demo ]`, **New script**, **Save**, separator, **↶ Undo**, **↷ Redo** (grayed out when the undo/redo stack is empty).
 - **Row 2 (I/O and bundle buttons)**: **Save input data…**, **Load input data…**, separator, **Save combined WAV…**, **Save combined MP3…**, **Save combined ZIP…**, separator, **■ Stop playback** (stops preview audio playback; model cancellation during generation is done via **Stop** in the top bar). The **Load input data…** dialog opens in the workspace-relative `outputs/text` folder by default.
 
-- **Row 3 (`Lines:` selector)**: one clickable label per card showing its number and the first 18 characters of its text (e.g. `1. Good morning! It i…`). The currently selected card's label is highlighted in blue. Clicking one switches which card is shown below without generating anything.
+- **Row 3 (`Lines:` selector)**: one clickable label per card showing its number and the first 18 characters of its text (e.g. `1. Good morning! What…`). The currently selected card's label is highlighted in blue. Clicking one switches which card is shown below without generating anything.
 - **Row 4 (Card edit buttons)**: **+ Add**, **↑ Up**, **↓ Down**, **Duplicate**, **Delete**, **Auto-split long text** (**↑ Up** is disabled on the first card, **Delete** is disabled when there is only one card).
 
 - **Script name**: name of the script (saved with it).
@@ -372,7 +376,7 @@ You can save and load **only the script inputs** as JSON (no generated results o
 
 ### 8.1 Save
 
-Press **Save input data…** in the Editor toolbar and choose a file (default name `入力データ_YYYYMMDD.json`).
+Press **Save input data…** in the Editor toolbar and choose a file (default name `入力データ_YYYYMMDD.json`). The dialog opens in the workspace-relative `outputs/text` folder (created automatically if missing).
 
 ```json
 {
@@ -427,7 +431,7 @@ Press **Save input data…** in the Editor toolbar and choose a file (default na
 
 ### 8.2 Load
 
-Press **Load input data…** and choose a JSON file (not allowed while a job is running).
+Press **Load input data…** and choose a JSON file (not allowed while a job is running; the dialog opens in `outputs/text` by default).
 
 - The format/version (`irodori-input` / `1`), card count (1–1000), and all value ranges are validated strictly. Invalid files show an error and leave the current script untouched.
 - If a card's `voice_id` is not among the registered voices, the card is left with no voice and shows "Unregistered voice (voice_name)" (stored in `missing_voice_name`). Choose a voice after loading.
@@ -522,7 +526,7 @@ Open **`Settings`** (`オプション設定`) in the left menu.
 
 <img src="images/en/06-settings.png" alt="Settings tab in English UI" width="500">
 
-**What you see in the screenshot**: `06-settings.png` is captured with **Output format** (`出力形式`) set to `MP3` so the MP3 quality panel is expanded. Visible rows from top to bottom are `UI scale` (`110%` at the top edge — fresh-install default is `125%`), `Auto export`, `Save location`, `File name pattern` with the token list, `Save text`, `Gap between lines in bundle WAV` (`0.00 s`), **`Output format`** (`MP3`), and the **`MP3 audio quality settings`** (`MP3 音質設定`) panel (`Bitrate mode: VBR (variable bitrate, recommended)`, `VBR quality: 2`, `Sample rate: Keep source sample rate`, `Channels: Mono (1 ch)`, `Use bit reservoir` checked, and `Joint stereo` checked but grayed out because Channels is mono) plus the MP3 explanation text. Scrolling up shows `Language:`, `Device`, `Lightweight decoder (for PDD)` and `Color theme`; scrolling down past the MP3 panel shows the **Local HTTP API** box and the **Save settings** / **Unload model from memory** buttons. Selecting `WAV (24bit PCM)` as Output format hides the MP3 panel.
+**What you see in the screenshot**: `06-settings.png` is captured with **Output format** set to `MP3` so the MP3 quality panel is expanded. At the very top edge the bottom half of `Lightweight decoder (for PDD)` (`Standard (original decoder)`) is partially visible. Below it, from top to bottom, are `Color theme` (`Light`), `UI scale` (`110%` — the fresh-install default is `125%`), `Auto export` (checked), `Save location` (`Custom save location` unchecked, `Choose folder…` and the disabled `Absolute path` box), `File name pattern` (`Custom pattern` unchecked, showing `$連番$_$話者名$_$日付$` and the token list), `Save text` (unchecked), `Gap between lines in bundle WAV` (`0.00 s`), and **`Output format`** (`MP3`). Under it sits the expanded **`MP3 audio quality settings`** panel (`Bitrate mode: VBR (variable bitrate, recommended)`, `VBR quality: 2`, `Sample rate: Keep source sample rate`, `Channels: Mono (1 ch)`, and an `MP3` row label containing `Use bit reservoir` checked and `Joint stereo` checked but grayed out because Channels is mono) followed by the MP3 explanation text. The **Local HTTP API** box (`Start the API server automatically when the GUI starts (127.0.0.1 only)` unchecked, `Port: 9880`, **Start API server** enabled, **Stop API server** grayed out with `API server stopped`) and the **Save settings** / **Unload model from memory** buttons are also visible below the panel, with no further scrolling needed. Scrolling up shows `Language`, `Device` and `Lightweight decoder (for PDD)`. Selecting `WAV (24bit PCM)` as Output format hides the MP3 panel.
 
 | Setting | Default | Description |
 |---|---|---|
@@ -612,7 +616,7 @@ Start/stop from **Settings → Local HTTP API** in the GUI, or run:
 | `model` | `irodori-tts-v5:q5_k` | Model ID (case-insensitive; shared alias resolver with MCP). Aliases: `irodori-tts-v5-small` / `irodori-tts-v5` / `v5` / `default` / `irodori` / `q5_k` / `q5` → Q5_K; `v5-mf` / `mf` / `irodori-tts-v5-small-mf` → MF; `pdd-4` / `pdd4` / `irodori-tts-v5-small-pdd-4step` → PDD-4; `pdd-2` / `pdd2` / `irodori-tts-v5-small-pdd-2step` → PDD-2 |
 | `voice` / `voice_id` / `speaker` | none | Registered voice ID or name (exact match). Uses its reference audio; if `model` is omitted uses the voice's model; if Style Caption is omitted uses the voice's style. `none` / `default` and OpenAI standard names (`alloy`, etc.) mean no reference. Unknown names → 400 |
 | `reference_audio` / `ref_wav` | none | Reference audio or video file path (string or array of length 0/1), relative to project root or absolute. Non-WAV audio and video tracks are converted to WAV automatically at synthesis time. Missing file → 400 |
-| `extract_voice` | none (auto by file type) | `true` runs vocal separation to remove music/BGM from `reference_audio` before cloning (default `true` for video files, `false` for audio files) |
+| `extract_voice` | none (auto by file type) | When cloning directly with `reference_audio` (without `voice` / `voice_id` fields), runs vocal separation to remove music/BGM before cloning; default when omitted is `true` for video files and `false` for audio files. When `voice` or `voice_id` is sent without `extract_voice`, the registered voice's reference audio is used and no vocal separation runs |
 | `voice_caption` | none | Voice design from a caption. Cannot combine with reference audio (400). Not supported by v5-MF (400) |
 | `style_caption` / `instructions` | none | Style Caption |
 | `continuation_wav` + `original_text` | none | Continuation. Both required; empty `original_text` → 400 |
@@ -621,8 +625,6 @@ Start/stop from **Settings → Local HTTP API** in the GUI, or run:
 | `seconds` | none | 0.5–60 |
 | `duration_scale` | 1.0 | 0.5–1.5 |
 | `cfg_scale_text` / `cfg_scale_speaker` / `cfg_scale_voice` / `cfg_scale_style` / `cfg_scale_tag` | 3 / 5 / 3 / 5 / 5 | 0–10 (standard v5 only) |
-
- ⚠️ speech.cpp requires the matching condition to be non-empty: `cfg_scale_speaker` needs reference audio, `cfg_scale_voice` needs `voice_caption`, and `cfg_scale_style` needs a non-empty Style Caption (e.g. `style_caption`). Setting one of them to a non-default value (`> 0`) while its condition is empty fails synthesis with `a request without ... has nothing for ... to guide by` (or `no speaker condition`).
 | `cfg_guidance_mode` | `independent` | `independent` / `alternating` |
 | `cfg_min_t` / `cfg_max_t` | 0.5 / 1.0 | 0–1 (`min_t <= max_t`) |
 | `cfg_min_t_voice` / `cfg_min_t_style` / `cfg_min_t_tag` | 0.7 | 0–1 |
@@ -642,6 +644,8 @@ Start/stop from **Settings → Local HTTP API** in the GUI, or run:
 | `mp3_sample_rate` | `mp3_sample_rate` from `settings.json` | MP3: `0` (keep source) or one of `48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000` (else rejected). Top level or `irodori` |
 | `mp3_channels` | `mp3_channels` from `settings.json` | MP3: integer `1` or `2` (else rejected). Top level or `irodori` |
 | `mp3_bit_reservoir` / `mp3_joint_stereo` | from `settings.json` (`true` / `true`) | MP3: booleans. Top level or `irodori` |
+
+ ⚠️ speech.cpp requires the matching condition to be non-empty: `cfg_scale_speaker` needs reference audio, `cfg_scale_voice` needs `voice_caption`, and `cfg_scale_style` needs a non-empty Style Caption (e.g. `style_caption`). Setting one of them to a non-default value (`> 0`) while its condition is empty fails synthesis with `a request without ... has nothing for ... to guide by` (or `no speaker condition`).
 
 ### 12.4 Non-streaming response
 
@@ -1549,9 +1553,12 @@ The MCP server is a **separate process** that reads and writes workspace files d
 Irodori-Rust-GUI/
 ├── irodori-rust.exe          Executable (bundled)
 ├── runtime/speech/           speech.cpp binaries (speech.exe / speech.dll / ggml*.dll)
-├── assets/fonts/             Zen Maru Gothic
+├── assets/
+│   ├── fonts/                Zen Maru Gothic
+│   └── tags.csv              Official Irodori-TTS tag list (autocomplete)
 ├── licenses/                 Third-party license notices
 ├── models/                   GGUF models (download destination)
+│   └── vocal-extract/        Vocal-separation model (`htdemucs_ft_vocals.onnx`) and ONNX Runtime (`ort/`), fetched on first vocal extraction
 ├── voices/
 │   ├── index.json            Registered voices
 │   └── <voice_id>/           Reference WAVs and avatar PNGs
@@ -1561,8 +1568,9 @@ Irodori-Rust-GUI/
 │   └── reading_dictionary.json  Reading dictionary
 ├── outputs/
 │   ├── internal/<run_id>/    Raw generated WAVs (01.wav, 02.wav… / voice_XX.wav)
-│   └── exports/              Default auto-export folder
-├── temp/                     Temporary files
+│   ├── exports/              Default auto-export folder
+│   └── text/                 Script copies saved by **Save** (`<script name>.json`) and default folder for input-data dialogs
+├── temp/                     Temporary files and reference caches (`ref_vocal_<hash>.wav`, `ref_norm_<hash>.wav`)
 └── cache/                    Log folder
 ```
 
@@ -1598,6 +1606,7 @@ When unset, the app searches up to five parent folders of the executable for `ru
 | Speed change fails | FFmpeg is required. Put `ffmpeg.exe` on `PATH`, place it at `runtime/ffmpeg/bin/ffmpeg.exe`, or set `IRODORI_FFMPEG` |
 | Voice design cannot generate | Check that the model is downloaded, is not v5-MF, and that Voice Caption and Name are filled in |
 | Registering reference audio/video fails | Verify the clip is 1–120 s. Non-WAV (including video audio tracks) needs FFmpeg; video with no audio track is rejected (`No audio track found`). Avatars over 2 MB fail |
+| Vocal extraction (removing BGM/music) is slow or fails | First use downloads the separation model (~316 MB) and ONNX Runtime into `models/vocal-extract/` with SHA-256 verification; separation then takes tens of seconds per clip (up to 120 s of audio). Check your network connection and `ffmpeg.exe` (`PATH`, `runtime/ffmpeg/bin/ffmpeg.exe` or `IRODORI_FFMPEG`) |
 | Avatar not shown | Use PNG or JPEG (WebP unsupported) within 2 MB |
 | Bundle says "no audio for the current inputs" | Regenerate the listed lines (un-generated, edited, failed, or unsigned results) |
 | Loaded input data shows "Unregistered voice" | Register the voice again or choose another voice for the card |
@@ -1639,6 +1648,8 @@ When unset, the app searches up to five parent folders of the executable for `ru
 - Models: **Aratako / Irodori-TTS-v5-Small, v5-Small-MF** (MIT), **DeNA / Irodori-TTS-v5-Small-PDD-4step, PDD-2step** (MIT), GGUF conversion by **sakasegawa** (MIT)
 - Font: **Zen Maru Gothic** (SIL OFL 1.1); Chinese UI and icons use Windows system fonts (Microsoft YaHei / Microsoft JhengHei / Segoe UI Symbol) loaded at runtime (not bundled)
 - Audio processing: **FFmpeg** (LGPL build used from the system)
+- Vocal separation: **HT-Demucs FT vocals ONNX model** (`StemSplitio/htdemucs-ft-vocals-onnx`, MIT) on **ONNX Runtime** (`Microsoft.ML.OnnxRuntime` 1.23.2, MIT), downloaded on first use
+- Tag suggestions: **Aratako / Irodori-TTS** `docs/tags.csv` (MIT)
 - Rust crates: see `Cargo.lock`
 
 See [licenses/THIRD-PARTY-NOTICES.md](../licenses/THIRD-PARTY-NOTICES.md) for details.

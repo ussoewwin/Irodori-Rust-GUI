@@ -25,10 +25,10 @@ A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engi
   - **UI**: 6 languages (Japanese / English / Simplified Chinese / Traditional Chinese / French / Spanish) switchable in Settings with immediate effect and saved to `config/settings.json`; UI scale 100 / 110 / 125 / 150% (applied immediately); bundled Zen Maru Gothic font plus Windows CJK fonts for Chinese
   - **Audio creation**: multi-line script cards, speaker selection, style captions with official examples, the official tag helper (7 scoped tag buttons in official order + `[...]`, autocomplete from the official `docs/tags.csv` with frequency tiers, tag checks and an untagged hint, plus an official tag/caption guide), continuation from the previous line, speed (FFmpeg atempo), trailing silence, generation settings (CFG, steps, seed, seconds, duration_scale, etc.), automatic long-text splitting, auto-save, auto-export (scrollable from the voice-effects panel downward)
   - **Voice registration & management**: clone from local audio **or video** (1–120 s), with an optional (default-on in GUI) **dedicated vocal-extraction circuit** that removes music/BGM in a separate process before handing clean vocals to the TTS engine, voice design from captions (generate candidates → pick one to register), edit name/model/style/**avatar image**, replace reference audio, delete
-  - **Models**: list/status/download/delete for the 9 models (including full-size F16; Range resume, progress, SHA-256 verification)
+  - **Models**: list/status/download/delete for the 9 models (including full-size F16; Range resume, progress, SHA-256 verification); the bottom of the left menu shows `Models: X / 9` (downloaded count / 9; `モデル: X / 9 種` in Japanese UI) and updates in real time with local file checks
   - **Reading dictionary**: add/update/delete entries in `config/reading_dictionary.json` (tag markup `[...]` / `<soft>` is preserved; spoken text inside a scoped tag `<soft>…</soft>` is still replaced)
   - **Undo / Redo**: up to 100 input snapshots (cards, generation settings, dictionary ON/OFF); each card's rendered result/status is restored by card ID. Toolbar buttons and `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`)
-  - **Input data save / load**: portable `irodori-input` v1 JSON containing only inputs (never generated results or audio paths). Unknown voices are kept as missing voices so you can pick a new speaker
+  - **Input data save / load**: portable `irodori-input` v1 JSON containing only inputs (never generated results or audio paths). Unknown voices are kept as missing voices so you can pick a new speaker. Both Save/Load input-data dialogs open in `outputs/text` (created if missing). The script toolbar **Save** also writes a named copy `outputs/text/<script name>.json` alongside `projects/<id>.json`
   - **Bundles**: concatenated WAV or MP3 of rendered lines, or a ZIP with one WAV per line (plus sidecar TXT when enabled). Saving is refused when any line is ungenerated or its inputs changed since generation. Settings **Gap between lines in bundle WAV** (`bundle_gap_seconds`, 0–5 s, default 0.0) inserts silence between lines in bundle WAV and MP3 exports (not ZIP). Individual auto-export and bundles also support **MP3** (see [MP3 output & quality settings](#mp3-output--quality-settings))
   - **Audio preview playback**: play/stop rendered results, voice reference audio and design candidates via Windows WASAPI (16-bit stereo, MCI fallback)
   - **Local HTTP API / streaming**: start/stop from the GUI (Settings) or run `irodori-rust serve` (`wav`, `pcm`, and non-streaming `mp3` output; see below)
@@ -46,12 +46,12 @@ All screenshots on this page are from the **English UI** (switch in **Settings �
 | **Voices** tab | **Models** tab |
 |---|---|
 | <a href="docs/images/en/03-voices.png"><img src="docs/images/en/03-voices.png" alt="Voices tab (English UI)" width="500"></a> | <a href="docs/images/en/04-models.png"><img src="docs/images/en/04-models.png" alt="Models tab (English UI)" width="500"></a> |
-| Registered voices (3 in the figure) with **Preview** / **Delete** and **Register a new voice** (Name, Models, Style Caption, plus **Clone from local audio or video (1–120 s)** and voice-design sections). Clicking a voice opens **Edit selected voice** (`Save changes`, `Replace audio`, icon buttons). | The 9 MIT models (full-size F16 included) with `Downloaded` / `Not downloaded` status, size, **Download** / **Delete** buttons and relative storage paths. |
+| Registered voices (3 in the figure) with **Preview** / **Delete** and **Register a new voice** (Name, Models, Style Caption) with **Clone from local audio or video (1–120 s)** expanded: the `Audio / video file:` field and **Choose…**, the checked **Extract vocals only (remove music/BGM)** box (on by default) and **Register with this audio**, plus the voice-design collapsible below. Clicking a voice opens **Edit selected voice** (`Save changes`, `Replace audio`, `Replace after vocal extraction`, icon buttons). | The 9 MIT models (full-size F16 included) with `Downloaded` / `Not downloaded` status, size, **Download** / **Delete** buttons and relative storage paths. |
 
 | **Dictionary** tab | **Settings** tab |
 |---|---|
 | <a href="docs/images/en/05-dictionary.png"><img src="docs/images/en/05-dictionary.png" alt="Reading dictionary tab (English UI)" width="500"></a> | <a href="docs/images/en/06-settings.png"><img src="docs/images/en/06-settings.png" alt="Settings tab (English UI)" width="500"></a> |
-| Word → reading replacement that preserves tag markup (`[...]`, `<soft>`) while replacing spoken text inside tags. | Shown with `Output format` set to `MP3`: `UI scale`, `Auto export`, `Save location`, `File name pattern`, `Save text`, `Gap between lines in bundle WAV`, **`Output format`**, and the **`MP3 audio quality settings`** panel (bitrate mode, VBR quality / bitrate, sample rate, channels, bit reservoir / joint stereo). |
+| Word → reading replacement that preserves tag markup (`[...]`, `<soft>`) while replacing spoken text inside tags. | Shown with `Output format` set to `MP3`: at the very top edge part of `Lightweight decoder (for PDD)` is visible, then `Color theme` (`Light`), `UI scale` (`110%`), `Auto export`, `Save location`, `File name pattern`, `Save text`, `Gap between lines in bundle WAV`, **`Output format`** (`MP3`), the expanded **`MP3 audio quality settings`** panel (`Bitrate mode`, `VBR quality: 2`, `Sample rate`, `Channels`, `Use bit reservoir` checked and `Joint stereo` grayed out), and below it the **Local HTTP API** box and the **Save settings** / **Unload model from memory** buttons. |
 
 Step-by-step GUI instructions with matching-language screenshots are in the **[User Guide (English)](docs/USAGE.md)**.
 
@@ -64,7 +64,7 @@ cargo build --release
 copy target\release\irodori-rust.exe .\irodori-rust.exe
 ```
 
-A prebuilt `irodori-rust.exe` is included at the repository root. Requirements to build: Rust 1.99+ (`x86_64-pc-windows-msvc`). `runtime/speech` and `assets/fonts` (Zen Maru Gothic) are included in the repository. FFmpeg is required for speed changes, pitch shifting (`rubberband`), non-WAV input and MP3 export (`libmp3lame`); the app looks for `ffmpeg.exe` on `PATH` or at `runtime/ffmpeg/bin/ffmpeg.exe`. For Chinese UI text the app loads Windows system fonts (Microsoft YaHei / Microsoft JhengHei) and Segoe UI Symbol for icons at runtime; they are not bundled.
+A prebuilt `irodori-rust.exe` is included at the repository root. Requirements to build: Rust 1.99+ (`x86_64-pc-windows-msvc`). `runtime/speech` and `assets/fonts` (Zen Maru Gothic) are included in the repository. FFmpeg is required for speed changes, pitch shifting (`rubberband`), non-WAV audio/video input (video audio-track extraction) and vocal-extraction preprocessing, and MP3 export (`libmp3lame`); the app looks for `ffmpeg.exe` on `PATH` or at `runtime/ffmpeg/bin/ffmpeg.exe`. For Chinese UI text the app loads Windows system fonts (Microsoft YaHei / Microsoft JhengHei) and Segoe UI Symbol for icons at runtime; they are not bundled.
 
 ## Usage
 
@@ -85,6 +85,10 @@ A prebuilt `irodori-rust.exe` is included at the repository root. Requirements t
 # Reference audio (voice clone)
 .\irodori-rust.exe synth --model irodori-tts-v5:q5_k --text "おはようございます。" `
   --ref-wav outputs/hello.wav --out outputs/clone.wav
+
+# Clone from a video file (extract audio track; vocal separation is on by default for video files)
+.\irodori-rust.exe synth --model irodori-tts-v5:q5_k --text "おはようございます。" `
+  --ref-wav sample.mp4 --extract-voice --out outputs/clone_video.wav
 
 # Continuation
 .\irodori-rust.exe synth --model irodori-tts-v5:q5_k --text "明日も晴れるといいですね。" `
@@ -178,7 +182,7 @@ Start/stop from **Settings → Local HTTP API** in the GUI (optional auto-start 
 | `model` | `irodori-tts-v5:q5_k` | One of the 9 model IDs including F16 such as `irodori-tts-v5:f16` (case-insensitive; aliases: `f16` / `fp16` → standard F16, `pdd-4`, `pdd_4`, `v5-mf`, `Q5_K`, `q8`, ...) |
 | `voice` / `voice_id` | none | Registered voice name or ID (uses its reference audio and style) |
 | `reference_audio` / `ref_wav` | none | Path to a reference audio or video file (video audio track is extracted; relative to project root or absolute, max 1) |
-| `extract_voice` | none (auto by file type) | `true` runs vocal separation to remove music/BGM from `reference_audio` before cloning (default `true` for video files, `false` for audio files) |
+| `extract_voice` | none (auto by file type) | When cloning directly with `reference_audio` (without a registered `voice`/`voice_id` override), runs vocal separation to remove music/BGM before cloning; default when omitted is `true` for video files and `false` for audio files |
 | `voice_caption` | none | Voice design from a caption (cannot be combined with reference audio; not supported by v5-MF) |
 | `style_caption` / `instructions` | none | Style caption |
 | `continuation_wav` + `original_text` | none | Continuation synthesis |
@@ -205,13 +209,13 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 curl.exe -sS -X POST http://127.0.0.1:9880/v1/audio/speech `
   -H "Content-Type: application/json" `
   -d '{"model":"irodori-tts-v5:q5_k","input":"おはようございます。","voice":"<registered voice name>","instructions":"明るく","response_format":"wav"}' `
+  -o speech.wav
 
 # MP3 output (CBR 192 kbps, resampled to 44.1 kHz)
 curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
   -H "Content-Type: application/json" `
   -d '{"text":"こんにちは。","response_format":"mp3","mp3_mode":"cbr","mp3_bitrate_kbps":192,"mp3_sample_rate":44100}' `
   -o out.mp3
-  -o speech.wav
 ```
 
 ### Streaming
@@ -220,7 +224,7 @@ With `"stream": true`, the text is split into phrases (`。！？!?；;`, newlin
 
 - `response_format: "wav"` (default): `Transfer-Encoding: chunked`. The first chunk carries a 44-byte RIFF header (for multiple phrases the RIFF/data size fields are `0xFFFFFFFF`); subsequent chunks are raw PCM24 frames.
 - `response_format: "pcm"`: every chunk is raw PCM24.
-- `X-TTS-Segments` reports the number of phrases; `X-Sample-Rate: 48000`.
+- `X-TTS-Segments` reports the number of phrases; `X-Sample-Rate` reports the output sample rate (48,000 Hz by default).
 - At most 128 phrases. Combining `seconds` or `continuation_wav` with multiple phrases requires non-streaming (returns an error).
 - `"response_format": "mp3"` is **not supported with `"stream": true`** (returns HTTP 400 `response_format 'mp3' is not supported with stream=true.`). Invalid `response_format` values return HTTP 400 `response_format must be 'wav', 'pcm' or 'mp3'.`
 - If synthesis of a later phrase fails, the stream ends early (first-phrase failures are returned as JSON errors).
@@ -477,14 +481,14 @@ The `generation` argument is a JSON object in which you pass **only the fields y
 | `cfg_min_t_voice` | number | 0–1 | `0.7` |
 | `cfg_min_t_style` | number | 0–1 | `0.7` |
 | `cfg_min_t_tag` | number | 0–1 | `0.7` |
-
- ⚠️ speech.cpp requires the matching condition to be non-empty: `cfg_scale_speaker` needs reference audio, `cfg_scale_voice` needs `voice_caption`, and `cfg_scale_style` needs a non-empty Style Caption (e.g. `style_caption`). Setting one of them to a non-default value (`> 0`) while its condition is empty fails synthesis with `a request without ... has nothing for ... to guide by` (or `no speaker condition`).
 | `sway_coeff` | number | -1 to 1.5 | `-1.0` |
 | `seconds` | number | 0.5–60 | omitted (`null` internally) → automatic length |
 | `speaker_kv_scale` | number | 0.01–10 | omitted → model default |
 | `truncation_factor` | number | 0.01–10 | omitted → model default |
 | `rescale_k` | number | 0.01–100 | omitted → disabled |
 | `rescale_sigma` | number | 0.01–100 | omitted → disabled |
+
+ ⚠️ speech.cpp requires the matching condition to be non-empty: `cfg_scale_speaker` needs reference audio, `cfg_scale_voice` needs `voice_caption`, and `cfg_scale_style` needs a non-empty Style Caption (e.g. `style_caption`). Setting one of them to a non-default value (`> 0`) while its condition is empty fails synthesis with `a request without ... has nothing for ... to guide by` (or `no speaker condition`).
 
 Additional validation rules (`Generation::validate()` after schema checks):
 
@@ -683,7 +687,7 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
     - `generation` (optional, `generation` object from 5.3. **There are no top-level `steps` or `seed` arguments on this tool** — pass them inside `generation`, e.g. `{"steps": 4, "seed": 42}`)
   - **Returns**: `ok` (`true`), `model` (canonical ID), `voice_caption`, `style_caption`, `candidates` (array of `{index: 1-based, path, relative_path, seed, sample_rate, duration_seconds, device}`), `hint` (English hint string).
   - **Notes and constraints**:
-    - Reads a **fixed built-in Japanese sample sentence** (~50 chars); the sample text cannot be customized via an argument. WAVs are saved under `outputs/internal/<run_id>/voice_XX.wav`.
+    - Reads a **fixed built-in Japanese sample sentence** (`REGISTRATION_SAMPLE_TEXT`, 74 Japanese characters); the sample text cannot be customized via an argument. WAVs are saved under `outputs/internal/<run_id>/voice_XX.wav`.
     - Seeds: when `generation.seed` is set, candidate `i` (0-based) uses `generation.seed + i * 100000`; otherwise random seeds are used (returned in each candidate's `seed`).
     - **Returned WAVs are not voices yet.** To keep a candidate, pass its `relative_path` (or `path`) as `audio_path` to `register_voice`.
     - Automatically downloads the model first if not yet downloaded.
@@ -1081,6 +1085,7 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 - CLI help and CLI-only messages are Japanese only (the GUI supports 6 UI languages)
 - Chinese UI depends on Windows CJK fonts (Microsoft YaHei / Microsoft JhengHei); if they are unavailable, the app falls back to Zen Maru Gothic and some Chinese glyphs may not render
 - The built-in MCP server uses stdio transport only (newline-delimited JSON-RPC) and handles tool calls sequentially
+- Vocal separation (removing music/BGM from clone references) requires FFmpeg and, on first use, downloads the vocal-separation model (~316 MB) and ONNX Runtime into `models/vocal-extract/`; each separation takes tens of seconds
 
 ## Credits & License
 
@@ -1090,6 +1095,7 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 - Font: **Zen Maru Gothic** (SIL Open Font License 1.1); Chinese UI and icons use Windows system fonts (Microsoft YaHei / Microsoft JhengHei / Segoe UI Symbol) loaded at runtime (not bundled)
 - Audio processing: **FFmpeg** (LGPL build used from the system)
 - Tag suggestions: **Aratako / Irodori-TTS** `docs/tags.csv` (MIT)
+- Vocal separation: **HT-Demucs FT vocals ONNX model** (`StemSplitio/htdemucs-ft-vocals-onnx`, MIT) running on **ONNX Runtime** (`Microsoft.ML.OnnxRuntime` 1.23.2, MIT), downloaded separately at first use
 
 See `licenses/THIRD-PARTY-NOTICES.md` for details.
 

@@ -21,7 +21,7 @@ Irodori-Rust-GUI is licensed under the MIT License (see `../LICENSE`).
 ## Used at runtime (not bundled)
 
 ### FFmpeg
-- Used for tempo changes (`atempo`) and non-WAV audio conversion when present on `PATH` or at `runtime/ffmpeg/bin/ffmpeg.exe`
+- Used for tempo changes (`atempo`), pitch shifting (`rubberband`), non-WAV audio and video audio-track extraction, vocal-extraction decoding and MP3 encoding (`libmp3lame`) when present on `PATH`, at `runtime/ffmpeg/bin/ffmpeg.exe` or via `IRODORI_FFMPEG`
 - License: LGPL build (full text: `LICENSE-FFmpeg-LGPL.txt`)
 
 ### Models (downloaded separately into `models/`)
@@ -37,6 +37,14 @@ Irodori-Rust-GUI is licensed under the MIT License (see `../LICENSE`).
   - https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-MF-GGUF
   - https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-4step-GGUF
   - https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-2step-GGUF
+
+### Vocal separation model and runtime (downloaded at first use of vocal extraction into `models/vocal-extract/`)
+- HT-Demucs FT vocals ONNX model (`StemSplitio/htdemucs-ft-vocals-onnx`) — MIT License
+  - Files: `models/vocal-extract/htdemucs_ft_vocals.onnx`
+  - Repository: https://huggingface.co/StemSplitio/htdemucs-ft-vocals-onnx
+- ONNX Runtime 1.23.2 (`Microsoft.ML.OnnxRuntime`) — MIT License
+  - Files: `models/vocal-extract/ort/onnxruntime.dll`, `models/vocal-extract/ort/onnxruntime_providers_shared.dll`
+  - Package: https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.23.2
 
 ## Rust dependencies
 
