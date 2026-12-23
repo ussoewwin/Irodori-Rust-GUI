@@ -241,6 +241,42 @@ mod tests {
             assert!(s.size_label.starts_with("約 2.7") || s.size_label.starts_with("約 2.8"));
         }
     }
+
+    #[test]
+    fn local_refresh_updates_fetched_and_partial_without_subprocess() {
+        use crate::models::{ModelStatus, MODELS, partial_path, refresh_local_files};
+        let dir = std::env::temp_dir().join(format!("irodori_model_poll_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("model.gguf");
+        let expected_len = 16_u64;
+
+        let mut statuses = vec![ModelStatus {
+            spec: &MODELS[0],
+            fetched: false,
+            partial_bytes: 0,
+            size_bytes: expected_len,
+            path: target.clone(),
+            error: None,
+        }];
+        refresh_local_files(&mut statuses);
+        assert!(!statuses[0].fetched && statuses[0].partial_bytes == 0);
+
+        let partial = partial_path(&target);
+        std::fs::write(&partial, vec![0_u8; 6]).unwrap();
+        refresh_local_files(&mut statuses);
+        assert!(!statuses[0].fetched && statuses[0].partial_bytes == 6);
+
+        std::fs::write(&target, vec![0_u8; expected_len as usize]).unwrap();
+        std::fs::remove_file(&partial).unwrap();
+        refresh_local_files(&mut statuses);
+        assert!(statuses[0].fetched && statuses[0].partial_bytes == 0);
+
+        std::fs::remove_file(&target).unwrap();
+        refresh_local_files(&mut statuses);
+        assert!(!statuses[0].fetched);
+
+        std::fs::remove_dir(&dir).unwrap();
+    }
 }
 
 pub fn default_model() -> &'static ModelSpec {
@@ -352,6 +388,33 @@ pub fn resolve_source(
             .unwrap_or("")
             .to_string(),
     })
+}
+
+/// Update `fetched` and `partial_bytes` directly from local files (no subprocess, no network).
+/// Uses the already-resolved `path` and expected `size_bytes` of each status; statuses whose
+/// path has not been resolved yet are left unchanged.
+pub fn refresh_local_files(statuses: &mut [ModelStatus]) {
+    for status in statuses.iter_mut() {
+        if status.path.as_os_str().is_empty() {
+            continue;
+        }
+        let len = std::fs::metadata(&status.path).map(|m| m.len()).ok();
+        let fetched = match (len, status.size_bytes) {
+            (Some(actual), expected) if expected > 0 => actual == expected,
+            (Some(actual), _) => actual > 0,
+            (None, _) => false,
+        };
+        status.fetched = fetched;
+        if fetched {
+            status.partial_bytes = 0;
+            if let Some(actual) = len {
+                status.size_bytes = actual;
+            }
+        } else {
+            let partial = partial_path(&status.path);
+            status.partial_bytes = std::fs::metadata(&partial).map(|m| m.len()).unwrap_or(0);
+        }
+    }
 }
 
 pub fn all_statuses(root: &Path) -> (Vec<ModelStatus>, Option<String>) {

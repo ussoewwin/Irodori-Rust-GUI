@@ -49,6 +49,7 @@ pub struct App {
     project_json: String,
     models: Vec<ModelStatus>,
     models_error: Option<String>,
+    last_model_poll: Instant,
     tab: Tab,
     tx: Sender<JobMsg>,
     rx: Receiver<JobMsg>,
@@ -148,6 +149,7 @@ impl App {
             outcomes: HashMap::new(),
             last_input,
             last_edit_at: Instant::now(),
+            last_model_poll: Instant::now(),
             avatar_textures: HashMap::new(),
             server_cancel: None,
             server_bound: None,
@@ -393,7 +395,7 @@ impl App {
                 }
                 ui.separator();
                 ui.label(trf!("話者: {} 件", self.voices.len()));
-                ui.label(trf!("モデル: {} 種", self.models.len()));
+                ui.label(trf!("モデル: {} / {} 種", self.models.iter().filter(|m| m.fetched).count(), self.models.len()));
                 if let Some(status) = self.error_message.lines().next() {
                     ui.colored_label(egui::Color32::from_rgb(190, 40, 40), status);
                 }
@@ -2430,6 +2432,10 @@ impl eframe::App for App {
             ctx.set_zoom_factor(self.settings.ui_scale);
         }
         self.pump_messages();
+        if self.last_model_poll.elapsed() >= Duration::from_millis(500) {
+            models::refresh_local_files(&mut self.models);
+            self.last_model_poll = Instant::now();
+        }
         self.apply_theme(&ctx);
         self.ensure_logo(&ctx);
         if !ctx.egui_wants_keyboard_input() {
@@ -2458,9 +2464,11 @@ impl eframe::App for App {
             Tab::Settings => self.settings_tab(ui),
             Tab::About => self.about_tab(ui),
         });
-        if self.busy.is_some() {
-            ctx.request_repaint_after(Duration::from_millis(100));
-        }
+        ctx.request_repaint_after(if self.busy.is_some() {
+            Duration::from_millis(100)
+        } else {
+            Duration::from_millis(500)
+        });
         self.detect_input_change();
         // Save settings when edited from the top bar or settings tab.
         if serde_json::to_string(&self.settings).unwrap_or_default() != self.settings_snapshot {

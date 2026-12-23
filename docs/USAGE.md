@@ -73,7 +73,7 @@ The window consists of **six regions** from top to bottom and left to right:
 | # | Region | What is shown in the screenshot above | Role |
 |---|---|---|---|
 | 1 | **Top bar** | Rabbit icon, `Irodori-Rust v1.0.0`, `Device: [Auto (GPU first) ▼]`, `Idle` | Always visible on every tab. While a job (generation, download, voice design) is running it shows a spinner, the task label, a **Stop** button and a progress bar with %. Errors and completion messages appear directly under this bar (red for errors, gray otherwise). |
-| 2 | **Left navigation menu** | Six tab buttons, `Open output folder`, `Voices: 3`, `Models: 9`, and the rabbit logo at the bottom | Switches the main panel. Shows the registered voice count and the number of curated models (now **9**). Opens the export folder (`outputs/exports` by default) in Windows Explorer. The rabbit logo appears when enough vertical space remains. |
+| 2 | **Left navigation menu** | Six tab buttons, `Open output folder`, `Voices: N`, `Models: X / 9`, and the rabbit logo at the bottom | Switches the main panel. Shows the registered voice count and `Models: X / 9` (`X` = currently downloaded models, `9` = total supported models). `X` updates in real time (checked every 0.5 s without launching external tools) when models are added or removed via the GUI, MCP, CLI, or file explorer. Opens the export folder (`outputs/exports` by default) in Windows Explorer. The rabbit logo appears when enough vertical space remains. |
 | 3 | **Script toolbar (row 1 & 2)** | `Script name:`, `New script`, `Save`, `↶ Undo`, `↷ Redo` / `Save input data…`, `Load input data…`, `Save combined WAV…`, `Save combined MP3…`, `Save combined ZIP…`, `■ Stop playback` | Script-level operations (see 6.1 for each button). Only shown on the **Audio** tab. |
 | 4 | **Line selector & edit buttons** | `Lines: 1. ...`, `2. ...`, `3. ...` / `+ Add`, `↑ Up`, `↓ Down`, `Duplicate`, `Delete`, `Auto-split long text` | Switch the active card or add/reorder/duplicate/delete/split cards. Only shown on the **Audio** tab. |
 | 5 | **Voice effects panel** | `Voice effects (volume, pitch, intonation, pauses, emotion)` with 8 vertical sliders | Top of the card's scrollable area (open by default). Moves up when you scroll down. Detailed in **6.7**. |
@@ -120,7 +120,7 @@ The window consists of **six regions** from top to bottom and left to right:
 <img src="images/en/04-models.png" alt="Models tab in English UI" width="500">
 
 **What you see in the screenshot:**
-- Heading `Models (9 Irodori-TTS v5 models, all MIT)` with **Refresh** on its right, and left-menu counts `Voices: 3`, `Models: 9`.
+- Heading `Models (9 Irodori-TTS v5 models, all MIT)` with **Refresh** on its right, and left-menu counts `Voices: N` and `Models: X / 9` (the bottom-left model count updates immediately on download, delete, or Refresh, and also within 0.5 s for external changes).
 - Each family is ordered by precision (F16 → Q8_0 → Q5_K). The **top card in this screenshot is `Standard v5 (full-size, F16)`** (`[F16 / approx. 2.75 GB]` `Default 40 steps`, description `Non-quantized FP16 full-size GGUF...`), showing green **Downloaded** and **Delete** because F16 is downloaded.
 - Below it are **`Standard v5 (high quality, Q8_0)`** (shown here as `Not downloaded (1581.5 MB)` with **Download**), **`Standard v5 (standard, Q5_K, recommended)`** (`Downloaded`), and at the bottom edge **`Official fast v5-MF (4 steps, F16)`**. Scroll down to see the remaining cards (v5-MF Q8_0, PDD-4 F16 / Q8_0, PDD-2 F16 / Q8_0).
 
