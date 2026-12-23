@@ -732,6 +732,11 @@ pub fn save_project(root: &Path, project: &Project) -> Result<(), String> {
 
 /// Save a named copy of the script into `root/outputs/text/<safe name>.json` (workspace-relative only)
 /// and return its path. The standard `projects/<id>.json` is saved separately by `save_project`.
+/// Workspace-relative folder used for saving and loading scripts / input data dialogs.
+pub fn text_folder(root: &Path) -> PathBuf {
+    root.join("outputs").join("text")
+}
+
 pub fn save_project_to_text_folder(root: &Path, project: &Project) -> Result<PathBuf, String> {
     let raw_name = if project.name.trim().is_empty() {
         t("無題の台本")
@@ -742,7 +747,7 @@ pub fn save_project_to_text_folder(root: &Path, project: &Project) -> Result<Pat
     if stem.chars().all(|c| c == '.') {
         stem = safe_name(&t("無題の台本"));
     }
-    let dest = root.join("outputs").join("text").join(format!("{stem}.json"));
+    let dest = text_folder(root).join(format!("{stem}.json"));
     atomic_write_json(&dest, project)?;
     Ok(dest)
 }

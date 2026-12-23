@@ -2025,9 +2025,15 @@ impl App {
 
     fn save_input_data_dialog(&mut self) {
         let date = store::today_yyyymmdd();
-        let Some(path) = rfd::FileDialog::new()
+        let dir = store::text_folder(&self.root);
+        let dir_ok = fs::create_dir_all(&dir).is_ok() || dir.is_dir();
+        let mut dialog = rfd::FileDialog::new()
             .add_filter(t("入力データ JSON"), &["json"])
-            .set_file_name(format!("入力データ_{date}.json"))
+            .set_file_name(format!("入力データ_{date}.json"));
+        if dir_ok {
+            dialog = dialog.set_directory(&dir);
+        }
+        let Some(path) = dialog
             .save_file()
         else {
             return;
@@ -2053,10 +2059,13 @@ impl App {
             self.set_error(t("音声の作成が終わってから呼び出してください。"));
             return;
         }
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter(t("入力データ JSON"), &["json"])
-            .pick_file()
-        else {
+        let dir = store::text_folder(&self.root);
+        let dir_ok = fs::create_dir_all(&dir).is_ok() || dir.is_dir();
+        let mut dialog = rfd::FileDialog::new().add_filter(t("入力データ JSON"), &["json"]);
+        if dir_ok {
+            dialog = dialog.set_directory(&dir);
+        }
+        let Some(path) = dialog.pick_file() else {
             return;
         };
         let meta = match fs::metadata(&path) {
