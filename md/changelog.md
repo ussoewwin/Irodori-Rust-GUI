@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.0.3
+
+Three-pane studio editor, keyboard-driven dictionary editing, scoped-tag toggle/replace/remove controls, an authenticated loopback HTTP API, and a CUDA speech runtime with FlashAttention on NVIDIA GPUs.
+
+- Reworked the editor into a three-pane studio layout: the left navigation stays, the center lists every script card with inline text editing, status, play, per-card "Generate this line" / "Split, generate & join" buttons and the estimated length, and a resizable right tools panel ("Selected: line N") edits the selected line's voice, speed, trailing silence, Style Caption with the official examples, continuation, performance tags with the official tag examples, audio effects, and the generation settings shared by all cards.
+- Added a "Split, generate & join" toggle next to "Generate all": a line uses the model-limit split path only when its per-card split button is pressed, the toggle is on, or the line exceeds the model limits (which turns the toggle on automatically); otherwise it is synthesized in one pass. The right-panel generation settings no longer overflow: long combo boxes and fields take the full panel width and stack vertically, and the line label plus model-info/chunking messages have all 6 UI translations.
+- Reading dictionary: Enter in the Word field moves to Reading (or registers immediately when both are filled); Enter in Reading registers, clears both fields and returns focus to Word; Enter during IME conversion is ignored. Clicking an entry in the list loads it into the fields for editing. Entries are validated as single-line (word up to 100 characters, reading up to 200 characters).
+- Scoped tags: with the cursor inside a scoped tag, pressing the same tag button removes the tag and pressing another replaces it while keeping the inner text; buttons highlight the enclosing tag. Added a "Remove tag" button that strips the tag at the cursor or all scoped and `[...]` tags in the selection, with 6-language strings and unit tests.
+- Hardened the local HTTP API: every request needs a random 64-character hex token generated with BCryptGenRandom at each server start (sent as `Authorization: Bearer <token>` or `X-Irodori-Token: <token>`, compared in constant time); missing or invalid tokens return 401. Host must be a loopback host and Origin, when present, must be a local `http://` origin, otherwise the request returns 403. The token is shown in Settings → Local HTTP API with a Copy button and printed by `irodori-rust serve`, and is not stored in settings.
+- Bundled a CUDA speech runtime in `runtime/speech-cuda/` (speech.cpp v0.19.0 CUDA build). On NVIDIA GPUs where CUDA 13 runtime DLLs are found (via `CUDA_PATH` or `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64`), the app probes `speech.exe devices` and automatically uses `runtime/speech-cuda/` with `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16`; AMD/Intel machines and machines without those DLLs keep using `runtime/speech/` (Vulkan/CPU). `IRODORI_SPEECH_DIR` still overrides the runtime folder.
+- Enabled FlashAttention in the bundled CUDA runtime by selecting `Attention::Flash` (`ggml_flash_attn_ext`) on CUDA instead of the two-matrix-product path: measured 6–29% faster end to end and about 698 MiB less peak VRAM on a 60-second input. Output waveforms differ numerically from the matrix-product path and listening quality was not evaluated; the measured differences are recorded in the report.
+- Added the English and Japanese "Vulkan vs CUDA" benchmark report (`docs/vulkan-vs-cuda.md` / `docs/vulkan-vs-cuda.ja.md`) with methodology, per-stage timings, VRAM measurements and the FlashAttention addendum; updated the README / USAGE guides for the CUDA runtime and HTTP authentication.
+- Version bumped to 1.0.3: `Cargo.toml` and `Cargo.lock` are `1.0.3`; the GUI top-bar badge, CLI `--version`, HTTP and MCP version reporting follow `CARGO_PKG_VERSION`; README / USAGE guides updated for v1.0.3.
+
+- **Release notes:** [v1.0.3 Release Notes (GitHub)](https://github.com/ussoewwin/Irodori-Rust-GUI/releases/tag/v1.0.3)
+
 ## v1.0.2
 
 Model-limit long-text splitting with sequential synthesis and joined output, plus version bump, docs and screenshots.
