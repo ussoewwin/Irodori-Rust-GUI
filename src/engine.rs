@@ -529,6 +529,8 @@ pub struct GenerateCardJob {
     pub codec_decoder: String,
     pub max_seconds: f64,
     pub signature: String,
+    /// When true, split the text at model limits, synthesize chunks in order and join them.
+    pub split_long: bool,
 }
 
 pub fn spawn_generate(
@@ -602,18 +604,27 @@ pub fn spawn_generate(
                 max_seconds: req.max_seconds,
             };
 
-            let result = synthesize_card_with_auto_split(
-                &root,
-                &engine,
-                &req.card_text,
-                &job,
-                &settings,
-                &tx,
-                &label,
-                offset,
-                span,
-                cancel.clone(),
-            );
+            let result = if req.split_long {
+                synthesize_card_with_auto_split(
+                    &root,
+                    &engine,
+                    &req.card_text,
+                    &job,
+                    &settings,
+                    &tx,
+                    &label,
+                    offset,
+                    span,
+                    cancel.clone(),
+                )
+            } else {
+                match engine.lock() {
+                    Ok(mut guard) => guard
+                        .synthesize(&root, &job, Some(&tx), &label, offset, span, cancel.clone())
+                        .map(|out| (out, 1)),
+                    Err(e) => Err(trf!("エンジンのロックに失敗しました: {}", e)),
+                }
+            };
 
             match result {
                 Ok((out, chunks_generated)) => {

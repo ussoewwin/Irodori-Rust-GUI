@@ -171,6 +171,8 @@ pub struct Settings {
     pub pattern: String,
     pub txt: bool,
     pub bundle_gap_seconds: f32,
+    /// Per-line long-text split/generate/join is enabled for generation.
+    pub long_split_enabled: bool,
     pub last_project: String,
     pub http_api_enabled: bool,
     pub http_api_port: u16,
@@ -204,6 +206,7 @@ impl Default for Settings {
             pattern: "$連番$_$話者名$_$日付$".to_string(),
             txt: false,
             bundle_gap_seconds: 0.0,
+            long_split_enabled: false,
             last_project: String::new(),
             http_api_enabled: false,
             http_api_port: 9880,

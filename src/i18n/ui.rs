@@ -2526,5 +2526,29 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "・Voice Caption = 「誰在說」（年齡、性別、音高、共鳴、質感）。Style Caption = 「怎麼說」（情感、態度、速度、音量、語調、清晰度）。不要混寫。日文或英文皆可，1～2 句。",
         "- Voice Caption = qui parle (âge, genre, hauteur, résonance, texture). Style Caption = comment le texte est dit (émotion, attitude, débit, volume, intonation, articulation). Ne les mélangez pas. En anglais ou en japonais, en une ou deux phrases.",
         "- Voice Caption = quién habla (edad, género, tono, resonancia, textura). Style Caption = cómo se dice el texto (emoción, actitud, velocidad, volumen, entonación, articulación). No las mezcles. En inglés o en japonés, en una o dos frases."
+    ),
+    e!(
+        "選択中：セリフ {}",
+        "Selected: line {}",
+        "已选中：第 {} 句",
+        "已選取：第 {} 句",
+        "Sélection : réplique {}",
+        "Seleccionado: línea {}"
+    ),
+    e!(
+        "演出タグ",
+        "Performance tags",
+        "演出标签",
+        "演出標籤",
+        "Balises de jeu",
+        "Etiquetas de interpretación"
+    ),
+    e!(
+        "台詞ごとに長文を分割・生成・結合する機能を有効にします（すべて生成にも適用・長い台詞は自動で有効）",
+        "Enable per-line split, generate & join for long text (also applies to Generate all; enabled automatically for long lines).",
+        "为每句台词启用“长文分割、生成并合并”功能（同样适用于全部生成；长台词会自动启用）。",
+        "為每句台詞啟用「長文分割、生成並合併」功能（同樣適用於全部生成；長台詞會自動啟用）。",
+        "Active la fonction « diviser, générer et assembler » pour chaque réplique longue (s'applique aussi à Tout générer ; activée automatiquement pour les répliques longues).",
+        "Activa la función de dividir, generar y unir textos largos por cada línea (también se aplica a Generar todo; se activa automáticamente para líneas largas)."
     )
 ];

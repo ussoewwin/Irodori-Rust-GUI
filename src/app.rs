@@ -425,7 +425,7 @@ impl App {
     fn editor_tab(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.label(t("台本名:"));
-            ui.add(egui::TextEdit::singleline(&mut self.project.name).desired_width(260.0));
+            ui.add(egui::TextEdit::singleline(&mut self.project.name).desired_width(220.0));
             if ui.button(t("新規台本")).clicked() {
                 if let Err(e) = store::save_project(&self.root, &self.project) {
                     self.set_error(e);
@@ -500,34 +500,6 @@ impl App {
                 self.set_status(t("再生を停止しました。"));
             }
         });
-        ui.separator();
-
-        // Card list
-        ui.horizontal_wrapped(|ui| {
-            ui.label(t("セリフ:"));
-            let n = self.project.cards.len();
-            for idx in 0..n {
-                let selected = self.project.cards[idx].id == self.project.selected;
-                let preview = {
-                    let raw = &self.project.cards[idx].text;
-                    let mut s: String = raw.chars().take(18).collect();
-                    if raw.chars().count() > 18 {
-                        s.push('…');
-                    }
-                    if s.trim().is_empty() {
-                        t("(空欄)").to_string()
-                    } else {
-                        s
-                    }
-                };
-                if ui
-                    .selectable_label(selected, format!("{}. {}", idx + 1, preview))
-                    .clicked()
-                {
-                    self.project.selected = self.project.cards[idx].id.clone();
-                }
-            }
-        });
         ui.horizontal_wrapped(|ui| {
             if ui.button(t("＋ 追加")).clicked() {
                 let mut c = Card::new();
@@ -560,457 +532,583 @@ impl App {
                 self.project.cards.remove(idx);
                 self.project.selected = self.project.cards[idx.min(self.project.cards.len() - 1)].id.clone();
             }
+            ui.separator();
+            let busy = self.busy.is_some();
+            if ui
+                .add_enabled(!busy, egui::Button::new(t("すべて生成")).min_size(egui::vec2(150.0, 32.0)))
+                .clicked()
+            {
+                self.start_generate(true, false);
+            }
+            ui.checkbox(
+                &mut self.settings.long_split_enabled,
+                t("長文を分割・生成・結合"),
+            )
+            .on_hover_text(t("台詞ごとに長文を分割・生成・結合する機能を有効にします（すべて生成にも適用・長い台詞は自動で有効）"));
+            if busy {
+                ui.small(t("生成中です。完了するか「停止」を押してください。"));
+            }
         });
         ui.separator();
 
-        // Selected card controls (edit a clone, then write back)
-        let idx = self.project.selected_index();
-        let mut card = self.project.cards[idx].clone();
         let voices = self.voices.clone();
         let dictionary = self.dictionary.clone();
         let dict_enabled = self.project.dictionary_enabled;
+        let duration_scale = self.project.generation.duration_scale;
+        let busy = self.busy.is_some();
+        let mut pending_generate: Option<String> = None;
+        let mut pending_split: Option<String> = None;
 
-        let mut started_generation = false;
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                egui::CollapsingHeader::new(t("音声効果（音量・高さ・抑揚・ポーズ・感情）"))
-                    .default_open(true)
-                    .show(ui, |ui| {
-                        let gap = 6.0;
-                        let group_extra = 20.0;
-                        let col_w = ((ui.available_width() - 7.0 * gap - 2.0 * group_extra) / 8.0)
-                            .clamp(56.0, 108.0);
-                        let row_w = 8.0 * col_w + 7.0 * gap + 2.0 * group_extra;
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = gap;
-                            let pad = ((ui.available_width() - row_w) / 2.0).max(0.0);
-                            if pad > 0.0 {
-                                ui.add_space(pad);
-                            }
-                            effect_slider_vertical(ui, t("音量"), &mut card.effects.volume, 0.0..=2.0, 0.01, 2, t(" 倍"), col_w);
-                            effect_slider_vertical(ui, t("高さ"), &mut card.effects.pitch, 0.5..=2.0, 0.01, 2, t(" 倍"), col_w);
-                            effect_slider_vertical(ui, t("抑揚"), &mut card.effects.intonation, 0.0..=2.0, 0.01, 2, t(" 倍"), col_w);
-                            ui.add_space(group_extra);
-                            effect_slider_vertical(ui, t("短ポーズ"), &mut card.effects.short_pause_ms, 0.0..=500.0, 5.0, 0, " ms", col_w);
-                            effect_slider_vertical(ui, t("長ポーズ"), &mut card.effects.long_pause_ms, 80.0..=2000.0, 10.0, 0, " ms", col_w);
-                            ui.add_space(group_extra);
-                            effect_slider_vertical(ui, t("喜び"), &mut card.effects.joy, 0.0..=1.0, 0.01, 2, "", col_w);
-                            effect_slider_vertical(ui, t("怒り"), &mut card.effects.anger, 0.0..=1.0, 0.01, 2, "", col_w);
-                            effect_slider_vertical(ui, t("悲しみ"), &mut card.effects.sadness, 0.0..=1.0, 0.01, 2, "", col_w);
-                        });
-                        ui.add_space(10.0);
-                        ui.horizontal(|ui| {
-                            if ui.button(t("初期値に戻す")).clicked() {
-                                card.effects = VoiceEffects::default();
-                            }
-                        });
-                        ui.add_space(4.0);
-                        ui.small(t("※ 喜び/怒り/悲しみ/抑揚は Style Caption 指示＋音声処理、高さはピッチ変換（rubberband）、音量・ポーズは波形処理。ポーズ初期値(150/370ms)では自然な間を維持。"));
-                    });
-                ui.separator();
-                ui.label(t("読み上げ文章（タグ可）:"));
-                let text_edit_id = ui.make_persistent_id("card_text_edit");
-                let completion = egui::CompletionPopup::new(text_edit_id)
-                    .word_boundary(|c| matches!(c, '[' | ']' | ',' | '<' | '>' | '\n' | '\r'))
-                    .show(
-                        ui,
-                        egui::TextEdit::multiline(&mut card.text)
-                            .desired_rows(4)
-                            .desired_width(f32::INFINITY)
-                            .hint_text(t("[calm, measured narration]こんにちは。")),
-                        |query| {
-                            store::tag_suggestions(
-                                query.text,
-                                query.word_range.start.0,
-                                query.word_range.end.0,
-                                store::TAG_SUGGESTION_LIMIT,
-                            )
-                            .into_iter()
-                            .map(|sug| {
-                                let mut item = egui::Suggestion::new(sug.insert).content(sug.label);
-                                if let Some(tier) = sug.tier {
-                                    let label = match tier {
-                                        1 => t("とてもよく使われる"),
-                                        2 => t("よく使われる"),
-                                        _ => t("やや少ない"),
-                                    };
-                                    item = item.description(label);
-                                }
-                                item
-                            })
-                            .collect()
-                        },
-                    );
-                if let Some(accepted) = &completion.accepted {
-                    let close_len = accepted
-                        .insert
-                        .rfind("</")
-                        .map(|i| accepted.insert[i..].chars().count())
-                        .unwrap_or(0);
-                    let back = if close_len > 0 {
-                        close_len
-                    } else if accepted.insert.ends_with(']') {
-                        1
-                    } else {
-                        0
-                    };
-                    if back > 0 {
-                        if let Some(mut st) = egui::text_edit::TextEditState::load(ui.ctx(), text_edit_id) {
-                            if let Some(range) = st.cursor.char_range() {
-                                let pos = range.primary.index.0.saturating_sub(back);
-                                st.cursor.set_char_range(Some(egui::text_selection::CCursorRange::one(
-                                    egui::epaint::text::cursor::CCursor::new(pos),
-                                )));
-                                st.store(ui.ctx(), text_edit_id);
-                            }
-                        }
-                    }
-                }
-                // Remember the selection while the text box owns focus (or the pointer is over it).
-                // Moving the pointer to a tag button or clicking that button otherwise collapses
-                // TextEditState's selection before `clicked()` runs, which would insert an empty tag
-                // instead of wrapping the words the user selected.
-                let live_selection = egui::text_edit::TextEditState::load(ui.ctx(), text_edit_id)
-                    .and_then(|st| st.cursor.char_range())
-                    .map(|range| {
-                        let [a, b] = range.sorted_cursors();
-                        (a.index.0.min(b.index.0), a.index.0.max(b.index.0))
-                    });
-                let sel_memory_id = ui.make_persistent_id("card_text_tag_selection");
-                let pointer_over_text = ui.ctx().pointer_latest_pos().map(|p| completion.text_edit.response.rect.contains(p)).unwrap_or(false);
-                if ui.ctx().memory(|m| m.has_focus(text_edit_id)) || pointer_over_text {
-                    if let Some(sel) = live_selection {
-                        ui.data_mut(|d| d.insert_temp(sel_memory_id, (card.id.clone(), sel)));
-                    }
-                }
-                let selection = ui
-                    .data_mut(|d| d.get_temp::<(String, (usize, usize))>(sel_memory_id))
-                    .filter(|(cid, _)| cid == &card.id)
-                    .map(|(_, sel)| sel)
-                    .or(live_selection);
-                let mut new_cursor: Option<usize> = None;
-                ui.horizontal_wrapped(|ui| {
-                    for (tag, hint_key) in [
-                        ("whisper", "ささやくように（ささやき声）"),
-                        ("emphasis", "単語・短い句を強調"),
-                        ("soft", "やわらかく穏やかな、静かな声（ささやきではない）"),
-                        ("fast", "速く話す"),
-                        ("slow", "ゆっくり、引き伸ばして話す"),
-                        ("stress", "単語に強い強勢を置く"),
-                        ("forceful", "力強く、大きく、響かせて"),
-                    ] {
-                        if ui
-                            .small_button(format!("<{tag}>"))
-                            .on_hover_text(t(hint_key))
-                            .clicked()
-                        {
-                            let (text, cursor) =
-                                store::wrap_selection_with_tag(&card.text, selection, tag);
-                            card.text = text;
-                            new_cursor = Some(cursor);
-                        }
-                    }
-                    if ui
-                        .small_button("[...]")
-                        .on_hover_text(t("[...] 自由記述タグ（英語）: delivery タグ（後続の話し方）や event タグ（その位置の音）を書く"))
-                        .clicked()
-                    {
-                        let (text, cursor) =
-                            store::wrap_selection_with_pair(&card.text, selection, "[", "]");
-                        card.text = text;
-                        new_cursor = Some(cursor);
-                    }
-                });
-                ui.horizontal_wrapped(|ui| {
-                    ui.small(t("公式のタグ付き例文:"));
-                    let mut chosen_ex: Option<&'static str> = None;
-                    egui::ComboBox::from_id_salt("card_official_tag_text_examples")
-                        .width(480.0)
-                        .selected_text(t("例文を選んで挿入…"))
-                        .show_ui(ui, |ui| {
-                            for &ex in store::OFFICIAL_TAG_TEXT_EXAMPLES.iter() {
-                                let label: String = {
-                                    let count = ex.chars().count();
-                                    if count > 64 {
-                                        format!("{}…", ex.chars().take(61).collect::<String>())
-                                    } else {
-                                        ex.to_string()
-                                    }
-                                };
-                                if ui.selectable_label(false, label).on_hover_text(ex).clicked() {
-                                    chosen_ex = Some(ex);
-                                }
-                            }
-                        });
-                    if let Some(ex) = chosen_ex {
-                        let chars_now: Vec<char> = card.text.chars().collect();
-                        let (a, b) = match selection {
-                            Some((a, b)) if a <= chars_now.len() && b <= chars_now.len() => (a, b),
-                            _ => (chars_now.len(), chars_now.len()),
-                        };
-                        let (a, b) = if a <= b { (a, b) } else { (b, a) };
-                        let mut next_text: String = chars_now[..a].iter().collect();
-                        next_text.push_str(ex);
-                        next_text.extend(chars_now[b..].iter());
-                        let cursor_after = a + ex.chars().count();
-                        card.text = next_text;
-                        new_cursor = Some(cursor_after);
-                    }
-                });
-                ui.small(t("タグボタンは選択中の文字を囲みます（選択がなければカーソル位置に空の対を挿入します）。テキスト欄で [ または < を入力するとタグ候補が出ます（↑↓で選択、Enter または Tab で確定、Esc で閉じる）。候補のラベルは学習データでの使用頻度（とてもよく使われる／よく使われる／やや少ない）で、よく使われるものほど確実です。<whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> は閉じタグまで適用され、[...] には [soft breathy giggle] のような英語の自由記述を入れます。"));
-                if let Some(pos) = new_cursor {
-                    if let Some(mut st) = egui::text_edit::TextEditState::load(ui.ctx(), text_edit_id) {
-                        st.cursor.set_char_range(Some(egui::text_selection::CCursorRange::one(
-                            egui::epaint::text::cursor::CCursor::new(pos),
-                        )));
-                        st.store(ui.ctx(), text_edit_id);
-                        ui.ctx().memory_mut(|m| m.request_focus(text_edit_id));
-                    }
-                }
-                let tag_problems = store::tag_issues(&card.text);
-                for issue in &tag_problems {
-                    let msg = match issue {
-                        store::TagIssue::UnknownScoped(tok) => trf!(
-                            "未対応のタグ {} です（範囲タグは公式の 7 種 <whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> のみ）。",
-                            tok
-                        ),
-                        store::TagIssue::Unclosed(name) => trf!(
-                            "<{}> が閉じられていません（公式仕様: 閉じタグのない範囲タグは残りの全文に適用されます）。",
-                            name
-                        ),
-                        store::TagIssue::UnexpectedClose(name) => trf!(
-                            "</{}> に対応する開始タグ <{}> がありません。",
-                            name,
-                            name
-                        ),
-                        store::TagIssue::MismatchedClose { open, found } => trf!(
-                            "<{}> の内側で </{}> が閉じられています（正しい入れ子にしてください）。",
-                            open,
-                            found
-                        ),
-                    };
-                    ui.colored_label(egui::Color32::from_rgb(180, 110, 0), msg);
-                }
-                if tag_problems.is_empty() && !card.text.trim().is_empty() && !store::has_any_tag(&card.text) {
-                    ui.small(t("タグがありません。タグなしの文章は、Style Caption で感情を指定しても平坦になりやすいです。表現を付けたいときは冒頭に [calm, measured narration] などの delivery タグを置いてください（中立の朗読ならタグなしでも可）。"));
-                }
-                let applied = if dict_enabled {
-                    apply_dictionary_preserving_tags(&card.text, &dictionary)
-                } else {
-                    card.text.clone()
-                };
-                if applied.trim() != card.text.trim() && !card.text.trim().is_empty() {
-                    ui.small(trf!("読み辞書適用後: {}", applied));
-                    let empty_dict = Dictionary::new();
-                    let est_dict = if dict_enabled { &dictionary } else { &empty_dict };
-                    let est = estimate_seconds(&card.text, est_dict, self.project.generation.duration_scale);
-                    ui.small(trf!(
-                        "推定長: {} 秒 ／ タグ除外文字数: {} （モデル上限 {} 秒）",
-                        format!("{:.1}", est),
-                        plain_length(&card.text),
-                        format!("{:.0}", MODEL_MAX_SECONDS)
-                    ));
-                }
-
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(t("話者:"));
-                    let current_name = voices
-                        .iter()
-                        .find(|v| v.id == card.voice_id)
-                        .map(|v| trf!("{}（{}）", v.name, model_short(&v.model)))
-                        .unwrap_or_else(|| t("（未選択）").to_string());
-                    egui::ComboBox::from_id_salt("card_voice")
-                        .selected_text(current_name)
-                        .width(300.0)
-                        .show_ui(ui, |ui| {
-                            if voices.is_empty() {
-                                ui.label(t("先に「声の登録・管理」で声を登録してください。"));
-                            }
-                            for v in &voices {
-                                ui.selectable_value(
-                                    &mut card.voice_id,
-                                    v.id.clone(),
-                                    trf!("{}（{}）", v.name, model_short(&v.model)),
-                                );
-                            }
-                        });
-                });
-                if card.voice_id.is_empty() && !card.missing_voice_name.is_empty() {
-                    ui.small(trf!(
-                        "※ 未登録の話者「{}」です。話者を選び直してください。",
-                        card.missing_voice_name
-                    ));
-                }
-                ui.label(t("話し方（Style Caption・空なら話者の設定を使用）:"));
-                ui.add(
-                    egui::TextEdit::multiline(&mut card.style_caption)
-                        .desired_rows(2)
-                        .desired_width(f32::INFINITY)
-                        .hint_text(t("落ち着いたナレーション。一定のペースで、明瞭に語る。")),
-                );
-                ui.horizontal_wrapped(|ui| {
-                    ui.small(t("公式の Style Caption 例文:"));
-                    let mut chosen: Option<&'static str> = None;
-                    let (apply, labels) = store::style_caption_examples_for_lang(i18n::lang_index(&self.settings.language));
-                    debug_assert_eq!(apply.len(), labels.len());
-                    egui::ComboBox::from_id_salt("card_style_examples")
-                        .width(480.0)
-                        .selected_text(t("例文を選んで追記…"))
-                        .show_ui(ui, |ui| {
-                            for i in 0..labels.len() {
-                                if ui.selectable_label(false, labels[i]).clicked() {
-                                    chosen = Some(apply[i]);
-                                }
-                            }
-                        });
-                    if let Some(ex) = chosen {
-                        store::append_style_sentence(&mut card.style_caption, ex);
-                    }
-                });
-                egui::CollapsingHeader::new(t("タグとキャプションの書き方（公式仕様）")).show(ui, |ui| {
-                    ui.small(t("・タグは英語の小文字で書き、読み上げられません（音声になりません）。"));
-                    ui.small(t("・自由記述タグ [...] は2種類: delivery タグ（後続の話し方を指定。2〜3語をカンマ区切りで、冒頭や話し方が変わる位置に置く。例: [calm, measured narration] [shy, breathy] [cheerful and animated]）と event タグ（その位置で鳴る音。例: [soft inhalation] [pause] [sharp gasp] [soft breathy giggle]）。"));
-                    ui.small(t("・範囲タグ（公式の7種）: <whisper> ささやき声 / <emphasis> 単語・句の強調 / <soft> やわらかく穏やかな静かな声（ささやきではない） / <fast> 速く / <slow> ゆっくり引き伸ばして（fast と slow は予測長さも変える） / <stress> 単語への強い強勢（最も少ない） / <forceful> 力強く大きく響かせて。入れ子にでき、[...] を内側に書けます。"));
-                    ui.small(t("・範囲タグは必ず閉じる。閉じタグのない開始タグは、公式仕様では残りの全文に適用されます。"));
-                    ui.small(t("・タグのない文章は平坦になりやすい（Style Caption で感情を指定しても）。表現を付けたいときは冒頭に delivery タグを置く。中立の朗読ならタグなしでも可。"));
-                    ui.small(t("・Voice Caption = 「誰が話すか」（年齢・性別・声の高さ・響き・質感）。Style Caption = 「どう話すか」（感情・態度・速さ・音量・抑揚・明瞭さ）。混ぜない。日本語・英語どちらも可、1〜2文。"));
-                });
-                ui.horizontal(|ui| {
-                    let can_cont = idx > 0;
-                    let resp = ui.add_enabled(can_cont, egui::Checkbox::new(&mut card.continuation, t("前のセリフの続きとして生成")));
-                    if !can_cont && card.continuation {
-                        card.continuation = false;
-                    }
-                    let _ = resp;
-                    if card.continuation && idx > 0 {
-                        let prev_ready = self.project.cards[idx - 1]
-                            .result
-                            .as_ref()
-                            .map(|r| !r.raw_path.is_empty() && Path::new(&r.raw_path).is_file())
-                            .unwrap_or(false);
-                        if !prev_ready && self.busy.is_none() {
-                            ui.colored_label(egui::Color32::from_rgb(180, 110, 0), t("（前のセリフを先に生成してください）"));
-                        }
-                    }
-                });
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(t("話速:"));
-                    ui.add(egui::Slider::new(&mut card.speed, 0.75..=1.5).step_by(0.01).text(t("倍（0.75〜1.50）")));
-                    ui.separator();
-                    ui.label(t("終了無音:"));
-                    ui.add(egui::Slider::new(&mut card.silence, 0.0..=10.0).step_by(0.1).text(t("秒（0〜10）")));
-                });
-                ui.separator();
-                if !card.status.is_empty() {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(trf!("状態: {}", status_label(&card.status)));
-                        if let Some(r) = &card.result {
-                            ui.small(format!("seed={}", r.seed));
-                            ui.small(shorten(&r.path, 46)).on_hover_text(&r.path);
-                            if Path::new(&r.path).is_file() {
-                                let play_path = PathBuf::from(&r.path);
-                                if ui.button(t("▶ 再生")).clicked() {
-                                    match audio::play_audio(&play_path) {
-                                        Ok(()) => self.set_status(t("音声を再生中…（■ 再生停止で停止）")),
-                                        Err(e) => self.set_error(e),
-                                    }
-                                }
-                            }
-                            if let Some(exp) = &r.exported {
-                                ui.small(trf!("書き出し: {}", shorten(exp, 46))).on_hover_text(exp);
-                            }
-                        }
-                    });
-                }
-                if !card.error.is_empty() {
-                    ui.colored_label(egui::Color32::from_rgb(190, 40, 40), &card.error);
-                }
-                ui.add_space(6.0);
-
-                // Generation settings
                 egui::CollapsingHeader::new(t("生成設定（全カード共通）")).show(ui, |ui| {
-                    let g = &mut self.project.generation;
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label("duration_scale:");
-                        ui.add(egui::DragValue::new(&mut g.duration_scale).range(0.5..=1.5).speed(0.01));
-                        ui.separator();
-                        optional_i64(ui, t("計算回数 steps"), &mut g.steps, 1, 120, 40);
-                        ui.separator();
-                        optional_i64(ui, t("シード seed"), &mut g.seed, 0, store::MAX_SEED, 0);
-                        ui.separator();
-                        optional_f64(ui, t("長さ秒 seconds"), &mut g.seconds, 0.5, 60.0, 10.0);
-                    });
-                    ui.collapsing(t("CFG（標準 v5 のみ有効・MF/PDD では無視）"), |ui| {
-                        egui::Grid::new("cfg_grid").num_columns(4).show(ui, |ui| {
-                            ui.label("cfg_scale_text"); ui.add(egui::DragValue::new(&mut g.cfg_scale_text).range(0.0..=10.0).speed(0.05));
-                            ui.label("cfg_scale_speaker"); ui.add(egui::DragValue::new(&mut g.cfg_scale_speaker).range(0.0..=10.0).speed(0.05)); ui.end_row();
-                            ui.label("cfg_scale_voice"); ui.add(egui::DragValue::new(&mut g.cfg_scale_voice).range(0.0..=10.0).speed(0.05));
-                            ui.label("cfg_scale_style"); ui.add(egui::DragValue::new(&mut g.cfg_scale_style).range(0.0..=10.0).speed(0.05)); ui.end_row();
-                            ui.label("cfg_scale_tag"); ui.add(egui::DragValue::new(&mut g.cfg_scale_tag).range(0.0..=10.0).speed(0.05));
-                            ui.label("cfg_guidance_mode");
-                            egui::ComboBox::from_id_salt("cfg_mode")
-                                .selected_text(g.cfg_guidance_mode.clone())
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut g.cfg_guidance_mode, "independent".to_string(), "independent");
-                                    ui.selectable_value(&mut g.cfg_guidance_mode, "alternating".to_string(), "alternating");
-                                });
-                            ui.end_row();
-                            ui.label("cfg_min_t"); ui.add(egui::DragValue::new(&mut g.cfg_min_t).range(0.0..=1.0).speed(0.01));
-                            ui.label("cfg_max_t"); ui.add(egui::DragValue::new(&mut g.cfg_max_t).range(0.0..=1.0).speed(0.01)); ui.end_row();
-                            ui.label("cfg_min_t_voice"); ui.add(egui::DragValue::new(&mut g.cfg_min_t_voice).range(0.0..=1.0).speed(0.01));
-                            ui.label("cfg_min_t_style"); ui.add(egui::DragValue::new(&mut g.cfg_min_t_style).range(0.0..=1.0).speed(0.01)); ui.end_row();
-                            ui.label("cfg_min_t_tag"); ui.add(egui::DragValue::new(&mut g.cfg_min_t_tag).range(0.0..=1.0).speed(0.01));
-                            ui.label("sway_coeff"); ui.add(egui::DragValue::new(&mut g.sway_coeff).range(-1.0..=1.5).speed(0.05)); ui.end_row();
-                        });
-                        ui.horizontal(|ui| {
-                            optional_f64(ui, "speaker_kv_scale", &mut g.speaker_kv_scale, 0.01, 10.0, 1.0);
-                            optional_f64(ui, "truncation_factor", &mut g.truncation_factor, 0.01, 10.0, 0.9);
-                        });
-                        ui.horizontal(|ui| {
-                            optional_f64(ui, "rescale_k", &mut g.rescale_k, 0.01, 100.0, 1.0);
-                            optional_f64(ui, "rescale_sigma", &mut g.rescale_sigma, 0.01, 100.0, 1.0);
-                        });
-                    });
+                    self.generation_settings_ui(ui);
                 });
-                ui.add_space(6.0);
+                ui.add_space(4.0);
 
-                let busy = self.busy.is_some();
-                ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .add_enabled(!busy && !card.text.trim().is_empty(), egui::Button::new(t("このセリフを生成")).min_size(egui::vec2(200.0, 40.0)))
-                        .clicked()
-                    {
-                        self.project.cards[idx] = card.clone();
-                        self.start_generate(false);
-                        started_generation = true;
+                let empty_dict = Dictionary::new();
+                let est_dict = if dict_enabled { &dictionary } else { &empty_dict };
+                let ids: Vec<String> = self.project.cards.iter().map(|c| c.id.clone()).collect();
+                for (i, cid) in ids.iter().enumerate() {
+                    let Some(pos) = self.project.cards.iter().position(|c| &c.id == cid) else {
+                        continue;
+                    };
+                    let mut card = self.project.cards[pos].clone();
+                    let selected = self.project.selected == *cid;
+                    let mut select_this = false;
+                    let stroke = if selected {
+                        egui::Stroke::new(1.5, ui.visuals().selection.stroke.color)
+                    } else {
+                        ui.visuals().widgets.noninteractive.bg_stroke
+                    };
+                    let fill = if selected {
+                        ui.visuals().faint_bg_color
+                    } else {
+                        ui.visuals().panel_fill
+                    };
+                    egui::Frame::new()
+                        .fill(fill)
+                        .stroke(stroke)
+                        .corner_radius(8.0)
+                        .inner_margin(10.0)
+                        .show(ui, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                let title = trf!("セリフ {}", i + 1);
+                                if ui
+                                    .selectable_label(selected, egui::RichText::new(title).strong())
+                                    .clicked()
+                                {
+                                    select_this = true;
+                                }
+                                let voice_label = voices
+                                    .iter()
+                                    .find(|v| v.id == card.voice_id)
+                                    .map(|v| trf!("{}（{}）", v.name, model_short(&v.model)))
+                                    .unwrap_or_else(|| t("（未選択）").to_string());
+                                ui.small(trf!("{} {}", t("話者:"), voice_label));
+                                let status_text = trf!("状態: {}", status_label(&card.status));
+                                match card.status.as_str() {
+                                    "完了" => ui.colored_label(egui::Color32::from_rgb(31, 122, 88), status_text),
+                                    "失敗" => ui.colored_label(egui::Color32::from_rgb(190, 40, 40), status_text),
+                                    _ => ui.small(status_text),
+                                };
+                                if let Some(r) = &card.result {
+                                    ui.small(format!("seed={}", r.seed));
+                                    if !r.path.is_empty() && Path::new(&r.path).is_file() {
+                                        let play_path = PathBuf::from(&r.path);
+                                        if ui.button(t("▶ 再生")).clicked() {
+                                            match audio::play_audio(&play_path) {
+                                                Ok(()) => self.set_status(t("音声を再生中…（■ 再生停止で停止）")),
+                                                Err(e) => self.set_error(e),
+                                            }
+                                        }
+                                    }
+                                }
+                            });
+                            if card.voice_id.is_empty() && !card.missing_voice_name.is_empty() {
+                                ui.small(trf!(
+                                    "※ 未登録の話者「{}」です。話者を選び直してください。",
+                                    card.missing_voice_name
+                                ));
+                            }
+                            ui.add_space(2.0);
+
+                            let edit_id = card_text_edit_id(&card.id);
+                            let completion = egui::CompletionPopup::new(edit_id)
+                                .word_boundary(|c| matches!(c, '[' | ']' | ',' | '<' | '>' | '\n' | '\r'))
+                                .show(
+                                    ui,
+                                    egui::TextEdit::multiline(&mut card.text)
+                                        .desired_rows(3)
+                                        .desired_width(f32::INFINITY)
+                                        .hint_text(t("[calm, measured narration]こんにちは。")),
+                                    |query| {
+                                        store::tag_suggestions(
+                                            query.text,
+                                            query.word_range.start.0,
+                                            query.word_range.end.0,
+                                            store::TAG_SUGGESTION_LIMIT,
+                                        )
+                                        .into_iter()
+                                        .map(|sug| {
+                                            let mut item = egui::Suggestion::new(sug.insert).content(sug.label);
+                                            if let Some(tier) = sug.tier {
+                                                let label = match tier {
+                                                    1 => t("とてもよく使われる"),
+                                                    2 => t("よく使われる"),
+                                                    _ => t("やや少ない"),
+                                                };
+                                                item = item.description(label);
+                                            }
+                                            item
+                                        })
+                                        .collect()
+                                    },
+                                );
+                            if let Some(accepted) = &completion.accepted {
+                                let close_len = accepted
+                                    .insert
+                                    .rfind("</")
+                                    .map(|i| accepted.insert[i..].chars().count())
+                                    .unwrap_or(0);
+                                let back = if close_len > 0 {
+                                    close_len
+                                } else if accepted.insert.ends_with(']') {
+                                    1
+                                } else {
+                                    0
+                                };
+                                if back > 0 {
+                                    if let Some(mut st) = egui::text_edit::TextEditState::load(ui.ctx(), edit_id) {
+                                        if let Some(range) = st.cursor.char_range() {
+                                            let pos = range.primary.index.0.saturating_sub(back);
+                                            st.cursor.set_char_range(Some(egui::text_selection::CCursorRange::one(
+                                                egui::epaint::text::cursor::CCursor::new(pos),
+                                            )));
+                                            st.store(ui.ctx(), edit_id);
+                                        }
+                                    }
+                                }
+                            }
+                            if completion.text_edit.response.gained_focus() {
+                                select_this = true;
+                            }
+                            let live_selection = egui::text_edit::TextEditState::load(ui.ctx(), edit_id)
+                                .and_then(|st| st.cursor.char_range())
+                                .map(|range| {
+                                    let [a, b] = range.sorted_cursors();
+                                    (a.index.0.min(b.index.0), a.index.0.max(b.index.0))
+                                });
+                            let pointer_over_text = ui
+                                .ctx()
+                                .pointer_latest_pos()
+                                .map(|p| completion.text_edit.response.rect.contains(p))
+                                .unwrap_or(false);
+                            if ui.ctx().memory(|m| m.has_focus(edit_id)) || pointer_over_text {
+                                if let Some(sel) = live_selection {
+                                    ui.data_mut(|d| {
+                                        d.insert_temp(tag_selection_memory_id(), (card.id.clone(), sel));
+                                    });
+                                }
+                            }
+
+                            let est = estimate_seconds(&card.text, est_dict, duration_scale);
+                            ui.small(trf!(
+                                "推定長: {} 秒 ／ タグ除外文字数: {} （モデル上限 {} 秒）",
+                                format!("{:.1}", est),
+                                plain_length(&card.text),
+                                format!("{:.0}", MODEL_MAX_SECONDS)
+                            ));
+                            if let Some(r) = &card.result {
+                                if let Some(exp) = &r.exported {
+                                    ui.small(trf!("書き出し: {}", shorten(exp, 46))).on_hover_text(exp);
+                                }
+                            }
+                            if !card.error.is_empty() {
+                                ui.colored_label(egui::Color32::from_rgb(190, 40, 40), &card.error);
+                            }
+                            ui.horizontal_wrapped(|ui| {
+                                if ui
+                                    .add_enabled(
+                                        !busy && !card.text.trim().is_empty(),
+                                        egui::Button::new(t("このセリフを生成")).min_size(egui::vec2(170.0, 30.0)),
+                                    )
+                                    .clicked()
+                                {
+                                    pending_generate = Some(card.id.clone());
+                                }
+                                if ui
+                                    .add_enabled(
+                                        !busy && !card.text.trim().is_empty(),
+                                        egui::Button::new(t("長文を分割・生成・結合")).min_size(egui::vec2(200.0, 30.0)),
+                                    )
+                                    .on_hover_text(t("モデルの上限を超える場合のみ分割し、順番に生成して1つの音声に結合します。"))
+                                    .clicked()
+                                {
+                                    pending_split = Some(card.id.clone());
+                                }
+                            });
+                        });
+                    self.project.cards[pos] = card;
+                    if select_this {
+                        self.project.selected = cid.clone();
                     }
-                    if ui
-                        .add_enabled(!busy, egui::Button::new(t("すべて生成")).min_size(egui::vec2(170.0, 40.0)))
-                        .clicked()
-                    {
-                        self.project.cards[idx] = card.clone();
-                        self.start_generate(true);
-                        started_generation = true;
-                    }
-                    if ui
-                        .add_enabled(!busy && !card.text.trim().is_empty(), egui::Button::new(t("長文を分割・生成・結合")).min_size(egui::vec2(220.0, 40.0)))
-                        .on_hover_text(t("モデルの上限を超える場合のみ分割し、順番に生成して1つの音声に結合します。"))
-                        .clicked()
-                    {
-                        self.project.cards[idx] = card.clone();
-                        self.start_generate_split_joined();
-                        started_generation = true;
-                    }
-                });
-                if self.busy.is_some() {
-                    ui.small(t("生成中です。完了するか「停止」を押してください。"));
                 }
             });
 
-        if !started_generation {
-            self.project.cards[idx] = card;
+        if let Some(cid) = pending_split {
+            if self.project.cards.iter().any(|c| c.id == cid) {
+                self.project.selected = cid;
+                self.start_generate_split_joined();
+            }
+        } else if let Some(cid) = pending_generate {
+            if self.project.cards.iter().any(|c| c.id == cid) {
+                self.project.selected = cid;
+                self.start_generate(false, false);
+            }
         }
+    }
+
+    // ------------------------------------------------------------------ editor right tools panel
+
+    fn editor_tools_panel(&mut self, ui: &mut egui::Ui) {
+        if self.project.cards.is_empty() {
+            return;
+        }
+        egui::Panel::right("editor_tools")
+            .resizable(true)
+            .default_size(400.0)
+            .min_size(320.0)
+            .max_size(560.0)
+            .show(ui, |ui| {
+                let idx = self.project.selected_index();
+                let mut card = self.project.cards[idx].clone();
+                let card_id = card.id.clone();
+                let voices = self.voices.clone();
+                let dictionary = self.dictionary.clone();
+                let dict_enabled = self.project.dictionary_enabled;
+                let duration_scale = self.project.generation.duration_scale;
+
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.heading(trf!("選択中：セリフ {}", idx + 1));
+                        ui.add_space(2.0);
+                        ui.separator();
+
+                        ui.label(t("話者:"));
+                        let current_name = voices
+                            .iter()
+                            .find(|v| v.id == card.voice_id)
+                            .map(|v| trf!("{}（{}）", v.name, model_short(&v.model)))
+                            .unwrap_or_else(|| t("（未選択）").to_string());
+                        egui::ComboBox::from_id_salt("card_voice")
+                            .selected_text(current_name)
+                            .width(ui.available_width())
+                            .show_ui(ui, |ui| {
+                                if voices.is_empty() {
+                                    ui.label(t("先に「声の登録・管理」で声を登録してください。"));
+                                }
+                                for v in &voices {
+                                    ui.selectable_value(
+                                        &mut card.voice_id,
+                                        v.id.clone(),
+                                        trf!("{}（{}）", v.name, model_short(&v.model)),
+                                    );
+                                }
+                            });
+                        if card.voice_id.is_empty() && !card.missing_voice_name.is_empty() {
+                            ui.small(trf!(
+                                "※ 未登録の話者「{}」です。話者を選び直してください。",
+                                card.missing_voice_name
+                            ));
+                        }
+
+                        ui.add_space(4.0);
+                        ui.label(t("話速:"));
+                        ui.add(egui::Slider::new(&mut card.speed, 0.75..=1.5).step_by(0.01).text(t("倍（0.75〜1.50）")));
+                        ui.label(t("終了無音:"));
+                        ui.add(egui::Slider::new(&mut card.silence, 0.0..=10.0).step_by(0.1).text(t("秒（0〜10）")));
+
+                        ui.add_space(4.0);
+                        ui.label(t("話し方（Style Caption・空なら話者の設定を使用）:"));
+                        ui.add(
+                            egui::TextEdit::multiline(&mut card.style_caption)
+                                .desired_rows(2)
+                                .desired_width(f32::INFINITY)
+                                .hint_text(t("落ち着いたナレーション。一定のペースで、明瞭に語る。")),
+                        );
+                        ui.horizontal_wrapped(|ui| {
+                            ui.small(t("公式の Style Caption 例文:"));
+                            let mut chosen: Option<&'static str> = None;
+                            let (apply, labels) = store::style_caption_examples_for_lang(i18n::lang_index(&self.settings.language));
+                            debug_assert_eq!(apply.len(), labels.len());
+                            egui::ComboBox::from_id_salt("card_style_examples")
+                                .width((ui.available_width() - 4.0).max(160.0))
+                                .selected_text(t("例文を選んで追記…"))
+                                .show_ui(ui, |ui| {
+                                    for i in 0..labels.len() {
+                                        if ui.selectable_label(false, labels[i]).clicked() {
+                                            chosen = Some(apply[i]);
+                                        }
+                                    }
+                                });
+                            if let Some(ex) = chosen {
+                                store::append_style_sentence(&mut card.style_caption, ex);
+                            }
+                        });
+
+                        ui.add_space(2.0);
+                        let can_cont = idx > 0;
+                        let _ = ui.add_enabled(
+                            can_cont,
+                            egui::Checkbox::new(&mut card.continuation, t("前のセリフの続きとして生成")),
+                        );
+                        if !can_cont && card.continuation {
+                            card.continuation = false;
+                        }
+                        if card.continuation && idx > 0 {
+                            let prev_ready = self.project.cards[idx - 1]
+                                .result
+                                .as_ref()
+                                .map(|r| !r.raw_path.is_empty() && Path::new(&r.raw_path).is_file())
+                                .unwrap_or(false);
+                            if !prev_ready && self.busy.is_none() {
+                                ui.colored_label(egui::Color32::from_rgb(180, 110, 0), t("（前のセリフを先に生成してください）"));
+                            }
+                        }
+
+                        ui.separator();
+                        egui::CollapsingHeader::new(t("音声効果（音量・高さ・抑揚・ポーズ・感情）"))
+                            .default_open(true)
+                            .show(ui, |ui| {
+                                let gap = 6.0;
+                                let col_w = ((ui.available_width() - 3.0 * gap) / 4.0).clamp(56.0, 100.0);
+                                ui.spacing_mut().item_spacing.x = gap;
+                                ui.horizontal(|ui| {
+                                    effect_slider_vertical(ui, t("音量"), &mut card.effects.volume, 0.0..=2.0, 0.01, 2, t(" 倍"), col_w);
+                                    effect_slider_vertical(ui, t("高さ"), &mut card.effects.pitch, 0.5..=2.0, 0.01, 2, t(" 倍"), col_w);
+                                    effect_slider_vertical(ui, t("抑揚"), &mut card.effects.intonation, 0.0..=2.0, 0.01, 2, t(" 倍"), col_w);
+                                    effect_slider_vertical(ui, t("短ポーズ"), &mut card.effects.short_pause_ms, 0.0..=500.0, 5.0, 0, " ms", col_w);
+                                });
+                                ui.horizontal(|ui| {
+                                    effect_slider_vertical(ui, t("長ポーズ"), &mut card.effects.long_pause_ms, 80.0..=2000.0, 10.0, 0, " ms", col_w);
+                                    effect_slider_vertical(ui, t("喜び"), &mut card.effects.joy, 0.0..=1.0, 0.01, 2, "", col_w);
+                                    effect_slider_vertical(ui, t("怒り"), &mut card.effects.anger, 0.0..=1.0, 0.01, 2, "", col_w);
+                                    effect_slider_vertical(ui, t("悲しみ"), &mut card.effects.sadness, 0.0..=1.0, 0.01, 2, "", col_w);
+                                });
+                                ui.add_space(8.0);
+                                if ui.button(t("初期値に戻す")).clicked() {
+                                    card.effects = VoiceEffects::default();
+                                }
+                                ui.add_space(2.0);
+                                ui.small(t("※ 喜び/怒り/悲しみ/抑揚は Style Caption 指示＋音声処理、高さはピッチ変換（rubberband）、音量・ポーズは波形処理。ポーズ初期値(150/370ms)では自然な間を維持。"));
+                            });
+
+                        ui.separator();
+                        ui.strong(t("演出タグ"));
+                        let edit_id = card_text_edit_id(&card.id);
+                        let live_selection = egui::text_edit::TextEditState::load(ui.ctx(), edit_id)
+                            .and_then(|st| st.cursor.char_range())
+                            .map(|range| {
+                                let [a, b] = range.sorted_cursors();
+                                (a.index.0.min(b.index.0), a.index.0.max(b.index.0))
+                            });
+                        let selection = ui
+                            .data_mut(|d| d.get_temp::<(String, (usize, usize))>(tag_selection_memory_id()))
+                            .filter(|(cid, _)| cid == &card.id)
+                            .map(|(_, sel)| sel)
+                            .or(live_selection);
+                        let mut new_cursor: Option<usize> = None;
+                        ui.horizontal_wrapped(|ui| {
+                            for (tag, hint_key) in [
+                                ("whisper", "ささやくように（ささやき声）"),
+                                ("emphasis", "単語・短い句を強調"),
+                                ("soft", "やわらかく穏やかな、静かな声（ささやきではない）"),
+                                ("fast", "速く話す"),
+                                ("slow", "ゆっくり、引き伸ばして話す"),
+                                ("stress", "単語に強い強勢を置く"),
+                                ("forceful", "力強く、大きく、響かせて"),
+                            ] {
+                                if ui
+                                    .small_button(format!("<{tag}>"))
+                                    .on_hover_text(t(hint_key))
+                                    .clicked()
+                                {
+                                    let (text, cursor) =
+                                        store::wrap_selection_with_tag(&card.text, selection, tag);
+                                    card.text = text;
+                                    new_cursor = Some(cursor);
+                                }
+                            }
+                            if ui
+                                .small_button("[...]")
+                                .on_hover_text(t("[...] 自由記述タグ（英語）: delivery タグ（後続の話し方）や event タグ（その位置の音）を書く"))
+                                .clicked()
+                            {
+                                let (text, cursor) =
+                                    store::wrap_selection_with_pair(&card.text, selection, "[", "]");
+                                card.text = text;
+                                new_cursor = Some(cursor);
+                            }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            ui.small(t("公式のタグ付き例文:"));
+                            let mut chosen_ex: Option<&'static str> = None;
+                            egui::ComboBox::from_id_salt("card_official_tag_text_examples")
+                                .width((ui.available_width() - 4.0).max(160.0))
+                                .selected_text(t("例文を選んで挿入…"))
+                                .show_ui(ui, |ui| {
+                                    for &ex in store::OFFICIAL_TAG_TEXT_EXAMPLES.iter() {
+                                        let label: String = {
+                                            let count = ex.chars().count();
+                                            if count > 64 {
+                                                format!("{}…", ex.chars().take(61).collect::<String>())
+                                            } else {
+                                                ex.to_string()
+                                            }
+                                        };
+                                        if ui.selectable_label(false, label).on_hover_text(ex).clicked() {
+                                            chosen_ex = Some(ex);
+                                        }
+                                    }
+                                });
+                            if let Some(ex) = chosen_ex {
+                                let chars_now: Vec<char> = card.text.chars().collect();
+                                let (a, b) = match selection {
+                                    Some((a, b)) if a <= chars_now.len() && b <= chars_now.len() => (a, b),
+                                    _ => (chars_now.len(), chars_now.len()),
+                                };
+                                let (a, b) = if a <= b { (a, b) } else { (b, a) };
+                                let mut next_text: String = chars_now[..a].iter().collect();
+                                next_text.push_str(ex);
+                                next_text.extend(chars_now[b..].iter());
+                                let cursor_after = a + ex.chars().count();
+                                card.text = next_text;
+                                new_cursor = Some(cursor_after);
+                            }
+                        });
+                        if let Some(pos) = new_cursor {
+                            if let Some(mut st) = egui::text_edit::TextEditState::load(ui.ctx(), edit_id) {
+                                st.cursor.set_char_range(Some(egui::text_selection::CCursorRange::one(
+                                    egui::epaint::text::cursor::CCursor::new(pos),
+                                )));
+                                st.store(ui.ctx(), edit_id);
+                                ui.ctx().memory_mut(|m| m.request_focus(edit_id));
+                            }
+                        }
+                        ui.small(t("タグボタンは選択中の文字を囲みます（選択がなければカーソル位置に空の対を挿入します）。テキスト欄で [ または < を入力するとタグ候補が出ます（↑↓で選択、Enter または Tab で確定、Esc で閉じる）。候補のラベルは学習データでの使用頻度（とてもよく使われる／よく使われる／やや少ない）で、よく使われるものほど確実です。<whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> は閉じタグまで適用され、[...] には [soft breathy giggle] のような英語の自由記述を入れます。"));
+
+                        let tag_problems = store::tag_issues(&card.text);
+                        for issue in &tag_problems {
+                            let msg = match issue {
+                                store::TagIssue::UnknownScoped(tok) => trf!(
+                                    "未対応のタグ {} です（範囲タグは公式の 7 種 <whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> のみ）。",
+                                    tok
+                                ),
+                                store::TagIssue::Unclosed(name) => trf!(
+                                    "<{}> が閉じられていません（公式仕様: 閉じタグのない範囲タグは残りの全文に適用されます）。",
+                                    name
+                                ),
+                                store::TagIssue::UnexpectedClose(name) => trf!(
+                                    "</{}> に対応する開始タグ <{}> がありません。",
+                                    name,
+                                    name
+                                ),
+                                store::TagIssue::MismatchedClose { open, found } => trf!(
+                                    "<{}> の内側で </{}> が閉じられています（正しい入れ子にしてください）。",
+                                    open,
+                                    found
+                                ),
+                            };
+                            ui.colored_label(egui::Color32::from_rgb(180, 110, 0), msg);
+                        }
+                        if tag_problems.is_empty() && !card.text.trim().is_empty() && !store::has_any_tag(&card.text) {
+                            ui.small(t("タグがありません。タグなしの文章は、Style Caption で感情を指定しても平坦になりやすいです。表現を付けたいときは冒頭に [calm, measured narration] などの delivery タグを置いてください（中立の朗読ならタグなしでも可）。"));
+                        }
+                        egui::CollapsingHeader::new(t("タグとキャプションの書き方（公式仕様）")).show(ui, |ui| {
+                            ui.small(t("・タグは英語の小文字で書き、読み上げられません（音声になりません）。"));
+                            ui.small(t("・自由記述タグ [...] は2種類: delivery タグ（後続の話し方を指定。2〜3語をカンマ区切りで、冒頭や話し方が変わる位置に置く。例: [calm, measured narration] [shy, breathy] [cheerful and animated]）と event タグ（その位置で鳴る音。例: [soft inhalation] [pause] [sharp gasp] [soft breathy giggle]）。"));
+                            ui.small(t("・範囲タグ（公式の7種）: <whisper> ささやき声 / <emphasis> 単語・句の強調 / <soft> やわらかく穏やかな静かな声（ささやきではない） / <fast> 速く / <slow> ゆっくり引き伸ばして（fast と slow は予測長さも変える） / <stress> 単語への強い強勢（最も少ない） / <forceful> 力強く大きく響かせて。入れ子にでき、[...] を内側に書けます。"));
+                            ui.small(t("・範囲タグは必ず閉じる。閉じタグのない開始タグは、公式仕様では残りの全文に適用されます。"));
+                            ui.small(t("・タグのない文章は平坦になりやすい（Style Caption で感情を指定しても）。表現を付けたいときは冒頭に delivery タグを置く。中立の朗読ならタグなしでも可。"));
+                            ui.small(t("・Voice Caption = 「誰が話すか」（年齢・性別・声の高さ・響き・質感）。Style Caption = 「どう話すか」（感情・態度・速さ・音量・抑揚・明瞭さ）。混ぜない。日本語・英語どちらも可、1〜2文。"));
+                        });
+
+                        let applied = if dict_enabled {
+                            apply_dictionary_preserving_tags(&card.text, &dictionary)
+                        } else {
+                            card.text.clone()
+                        };
+                        let empty_dict = Dictionary::new();
+                        let est_dict = if dict_enabled { &dictionary } else { &empty_dict };
+                        if applied.trim() != card.text.trim() && !card.text.trim().is_empty() {
+                            ui.small(trf!("読み辞書適用後: {}", applied));
+                        }
+                        let est = estimate_seconds(&card.text, est_dict, duration_scale);
+                        ui.small(trf!(
+                            "推定長: {} 秒 ／ タグ除外文字数: {} （モデル上限 {} 秒）",
+                            format!("{:.1}", est),
+                            plain_length(&card.text),
+                            format!("{:.0}", MODEL_MAX_SECONDS)
+                        ));
+
+                        ui.separator();
+                        egui::CollapsingHeader::new(t("生成設定（全カード共通）")).show(ui, |ui| {
+                            self.generation_settings_ui(ui);
+                        });
+                    });
+
+                if let Some(pos) = self.project.cards.iter().position(|c| c.id == card_id) {
+                    self.project.cards[pos] = card;
+                }
+            });
+    }
+
+    fn generation_settings_ui(&mut self, ui: &mut egui::Ui) {
+        let g = &mut self.project.generation;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("duration_scale:");
+            ui.add(egui::DragValue::new(&mut g.duration_scale).range(0.5..=1.5).speed(0.01));
+            ui.separator();
+            optional_i64(ui, t("計算回数 steps"), &mut g.steps, 1, 120, 40);
+            ui.separator();
+            optional_i64(ui, t("シード seed"), &mut g.seed, 0, store::MAX_SEED, 0);
+            ui.separator();
+            optional_f64(ui, t("長さ秒 seconds"), &mut g.seconds, 0.5, 60.0, 10.0);
+        });
+        ui.collapsing(t("CFG（標準 v5 のみ有効・MF/PDD では無視）"), |ui| {
+            egui::Grid::new("cfg_grid").num_columns(2).show(ui, |ui| {
+                ui.label("cfg_scale_text"); ui.add(egui::DragValue::new(&mut g.cfg_scale_text).range(0.0..=10.0).speed(0.05)); ui.end_row();
+                ui.label("cfg_scale_speaker"); ui.add(egui::DragValue::new(&mut g.cfg_scale_speaker).range(0.0..=10.0).speed(0.05)); ui.end_row();
+                ui.label("cfg_scale_voice"); ui.add(egui::DragValue::new(&mut g.cfg_scale_voice).range(0.0..=10.0).speed(0.05)); ui.end_row();
+                ui.label("cfg_scale_style"); ui.add(egui::DragValue::new(&mut g.cfg_scale_style).range(0.0..=10.0).speed(0.05)); ui.end_row();
+                ui.label("cfg_scale_tag"); ui.add(egui::DragValue::new(&mut g.cfg_scale_tag).range(0.0..=10.0).speed(0.05)); ui.end_row();
+                ui.label("cfg_guidance_mode");
+                egui::ComboBox::from_id_salt("cfg_mode")
+                    .selected_text(g.cfg_guidance_mode.clone())
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut g.cfg_guidance_mode, "independent".to_string(), "independent");
+                        ui.selectable_value(&mut g.cfg_guidance_mode, "alternating".to_string(), "alternating");
+                    });
+                ui.end_row();
+                ui.label("cfg_min_t"); ui.add(egui::DragValue::new(&mut g.cfg_min_t).range(0.0..=1.0).speed(0.01)); ui.end_row();
+                ui.label("cfg_max_t"); ui.add(egui::DragValue::new(&mut g.cfg_max_t).range(0.0..=1.0).speed(0.01)); ui.end_row();
+                ui.label("cfg_min_t_voice"); ui.add(egui::DragValue::new(&mut g.cfg_min_t_voice).range(0.0..=1.0).speed(0.01)); ui.end_row();
+                ui.label("cfg_min_t_style"); ui.add(egui::DragValue::new(&mut g.cfg_min_t_style).range(0.0..=1.0).speed(0.01)); ui.end_row();
+                ui.label("cfg_min_t_tag"); ui.add(egui::DragValue::new(&mut g.cfg_min_t_tag).range(0.0..=1.0).speed(0.01)); ui.end_row();
+                ui.label("sway_coeff"); ui.add(egui::DragValue::new(&mut g.sway_coeff).range(-1.0..=1.5).speed(0.05)); ui.end_row();
+            });
+            ui.horizontal(|ui| {
+                optional_f64(ui, "speaker_kv_scale", &mut g.speaker_kv_scale, 0.01, 10.0, 1.0);
+                optional_f64(ui, "truncation_factor", &mut g.truncation_factor, 0.01, 10.0, 0.9);
+            });
+            ui.horizontal(|ui| {
+                optional_f64(ui, "rescale_k", &mut g.rescale_k, 0.01, 100.0, 1.0);
+                optional_f64(ui, "rescale_sigma", &mut g.rescale_sigma, 0.01, 100.0, 1.0);
+            });
+        });
     }
 
     fn start_generate_split_joined(&mut self) {
@@ -1022,10 +1120,10 @@ impl App {
         }
         // Generation checks model limits: splits only on overflow, synthesizes each chunk
         // in order and joins everything into one audio file.
-        self.start_generate(false);
+        self.start_generate(false, true);
     }
 
-    fn start_generate(&mut self, all: bool) {
+    fn start_generate(&mut self, all: bool, force_split: bool) {
         if self.busy.is_some() {
             return;
         }
@@ -1041,6 +1139,15 @@ impl App {
         } else {
             Dictionary::new()
         };
+        let any_long = self
+            .project
+            .cards
+            .iter()
+            .any(|c| card_text_is_long(&c.text, &dict, generation.duration_scale));
+        if any_long && !self.settings.long_split_enabled {
+            self.settings.long_split_enabled = true;
+            self.persist_settings();
+        }
         let selected_id = self.project.selected.clone();
         let indices: Vec<usize> = if all {
             (0..self.project.cards.len())
@@ -1139,6 +1246,9 @@ impl App {
                 }
                 style_caption.push_str(&fx_instruction);
             }
+            let split_long = force_split
+                || self.settings.long_split_enabled
+                || card_text_is_long(&card.text, &dict, generation.duration_scale);
             requests.push(GenerateCardJob {
                 card_id: card.id.clone(),
                 ordinal,
@@ -1158,6 +1268,7 @@ impl App {
                 generation: generation.clone(),
                 codec_decoder: self.settings.codec_decoder.clone(),
                 max_seconds: spec.max_seconds,
+                split_long,
                 signature: crate::features::card_signature(
                     &self.project,
                     idx,
@@ -2561,6 +2672,22 @@ fn model_combo(ui: &mut egui::Ui, id: &str, value: &mut String) {
         });
 }
 
+/// True when one card's text is long enough to require the per-line split/generate/join path.
+fn card_text_is_long(text: &str, dictionary: &Dictionary, duration_scale: f64) -> bool {
+    if text.trim().is_empty() {
+        return false;
+    }
+    estimate_seconds(text, dictionary, duration_scale) > MODEL_MAX_SECONDS || plain_length(text) > 360
+}
+
+fn card_text_edit_id(card_id: &str) -> egui::Id {
+    egui::Id::unique(("irodori_card_text_edit", card_id))
+}
+
+fn tag_selection_memory_id() -> egui::Id {
+    egui::Id::unique("irodori_card_text_tag_selection")
+}
+
 /// Vertical slider column (label on top, vertical rail, numeric value below), laid out
 /// side by side like a mixing console.
 fn effect_slider_vertical(
@@ -2682,6 +2809,9 @@ impl eframe::App for App {
         }
         self.top_bar(ui);
         self.nav_panel(ui);
+        if self.tab == Tab::Editor {
+            self.editor_tools_panel(ui);
+        }
         egui::CentralPanel::default().show(ui, |ui| match self.tab {
             Tab::Editor => self.editor_tab(ui),
             Tab::Voices => self.voices_tab(ui),
