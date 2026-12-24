@@ -1711,6 +1711,210 @@ pub fn wrap_selection_with_tag(text: &str, sel: Option<(usize, usize)>, tag: &st
     wrap_selection_with_pair(text, sel, &format!("<{tag}>"), &format!("</{tag}>"))
 }
 
+/// A matched scoped-tag pair (`<name>...</name>`) in character-index space.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScopedTagSpan {
+    pub name: String,
+    pub open_start: usize,
+    pub open_end: usize,
+    pub close_start: usize,
+    pub close_end: usize,
+}
+
+fn scoped_tag_spans(text: &str) -> Vec<ScopedTagSpan> {
+    let mut stack: Vec<(String, usize, usize)> = Vec::new();
+    let mut spans = Vec::new();
+    let mut i = 0usize;
+    let mut char_i = 0usize;
+    while i < text.len() {
+        if let Some(end) = tag_end_at(text, i) {
+            let tok = &text[i..end];
+            let tok_chars = tok.chars().count();
+            if let Some(inner) = tok.strip_prefix('<').and_then(|t| t.strip_suffix('>')) {
+                if let Some(closing) = inner.strip_prefix('/') {
+                    if SCOPED_TAGS.contains(&closing) {
+                        if let Some(pos) = stack.iter().rposition(|(n, _, _)| n == closing) {
+                            let (name, open_start, open_end) = stack.remove(pos);
+                            spans.push(ScopedTagSpan {
+                                name,
+                                open_start,
+                                open_end,
+                                close_start: char_i,
+                                close_end: char_i + tok_chars,
+                            });
+                        }
+                    }
+                } else if SCOPED_TAGS.contains(&inner) {
+                    stack.push((inner.to_string(), char_i, char_i + tok_chars));
+                }
+            }
+            i = end;
+            char_i += tok_chars;
+        } else {
+            let ch = text[i..].chars().next().unwrap();
+            i += ch.len_utf8();
+            char_i += 1;
+        }
+    }
+    spans
+}
+
+/// The innermost scoped tag spanning `start..=end` (character indices), if any.
+pub fn enclosing_scoped_tag(text: &str, start: usize, end: usize) -> Option<ScopedTagSpan> {
+    let (start, end) = if start <= end { (start, end) } else { (end, start) };
+    scoped_tag_spans(text)
+        .into_iter()
+        .filter(|sp| sp.open_start <= start && end <= sp.close_end)
+        .min_by_key(|sp| sp.close_end - sp.open_start)
+}
+
+/// Scoped-tag button behavior: inside an enclosing scoped tag, the same tag removes it and a
+/// different tag replaces it (keeping the content); otherwise wrap the selection/insert an empty pair.
+pub fn toggle_or_replace_scoped_tag(text: &str, sel: Option<(usize, usize)>, tag: &str) -> (String, usize) {
+    let chars: Vec<char> = text.chars().collect();
+    let char_count = chars.len();
+    let (start, end) = match sel {
+        Some((a, b)) => {
+            let (a, b) = if a <= b { (a, b) } else { (b, a) };
+            (a.min(char_count), b.min(char_count))
+        }
+        None => (char_count, char_count),
+    };
+    if let Some(enc) = enclosing_scoped_tag(text, start, end) {
+        let covers_span = start == end || (start <= enc.open_end && end >= enc.close_start);
+        if covers_span {
+            let inner_len = enc.close_start.saturating_sub(enc.open_end);
+            let old_open_len = enc.open_end.saturating_sub(enc.open_start);
+            if enc.name == tag {
+                let mut out = String::new();
+                out.extend(&chars[..enc.open_start]);
+                out.extend(&chars[enc.open_end..enc.close_start]);
+                out.extend(&chars[enc.close_end..]);
+                let cursor = if start == end {
+                    start
+                        .saturating_sub(old_open_len)
+                        .max(enc.open_start)
+                        .min(enc.open_start + inner_len)
+                } else {
+                    enc.open_start + inner_len
+                };
+                return (out, cursor);
+            }
+            let new_open = format!("<{tag}>");
+            let new_close = format!("</{tag}>");
+            let new_open_len = new_open.chars().count();
+            let mut out = String::with_capacity(text.len() + new_open.len() + new_close.len());
+            out.extend(&chars[..enc.open_start]);
+            out.push_str(&new_open);
+            out.extend(&chars[enc.open_end..enc.close_start]);
+            out.push_str(&new_close);
+            out.extend(&chars[enc.close_end..]);
+            let cursor = if start == end {
+                let delta = new_open_len as isize - old_open_len as isize;
+                let shifted = (start as isize + delta).max(0) as usize;
+                shifted
+                    .max(enc.open_start + new_open_len)
+                    .min(enc.open_start + new_open_len + inner_len)
+            } else {
+                enc.open_start + new_open_len + inner_len
+            };
+            return (out, cursor);
+        }
+    }
+    wrap_selection_with_tag(text, Some((start, end)), tag)
+}
+
+fn strip_scoped_and_free_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0usize;
+    while i < s.len() {
+        if let Some(end) = tag_end_at(s, i) {
+            let tok = &s[i..end];
+            let remove = if tok.starts_with('[') {
+                true
+            } else if let Some(inner) = tok.strip_prefix('<').and_then(|t| t.strip_suffix('>')) {
+                if let Some(name) = inner.strip_prefix('/') {
+                    SCOPED_TAGS.contains(&name)
+                } else {
+                    SCOPED_TAGS.contains(&inner)
+                }
+            } else {
+                false
+            };
+            if remove {
+                i = end;
+                continue;
+            }
+        }
+        let ch = s[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// "Remove tag": strip scoped tags and `[...]` tags from the selection, or unwrap the enclosing
+/// scoped tag / remove the `[...]` tag at the cursor when the selection is collapsed.
+pub fn strip_tags_at(text: &str, sel: Option<(usize, usize)>) -> Option<(String, usize)> {
+    let chars: Vec<char> = text.chars().collect();
+    let char_count = chars.len();
+    let (start, end) = match sel {
+        Some((a, b)) => {
+            let (a, b) = if a <= b { (a, b) } else { (b, a) };
+            (a.min(char_count), b.min(char_count))
+        }
+        None => return None,
+    };
+    if start < end {
+        let selected: String = chars[start..end].iter().collect();
+        let cleaned = strip_scoped_and_free_tags(&selected);
+        if cleaned != selected {
+            let mut out = String::new();
+            out.extend(&chars[..start]);
+            out.push_str(&cleaned);
+            out.extend(&chars[end..]);
+            return Some((out, start + cleaned.chars().count()));
+        }
+    }
+    if let Some(enc) = enclosing_scoped_tag(text, start, end) {
+        let inner_len = enc.close_start.saturating_sub(enc.open_end);
+        let old_open_len = enc.open_end.saturating_sub(enc.open_start);
+        let mut out = String::new();
+        out.extend(&chars[..enc.open_start]);
+        out.extend(&chars[enc.open_end..enc.close_start]);
+        out.extend(&chars[enc.close_end..]);
+        let cursor = if start == end {
+            start
+                .saturating_sub(old_open_len)
+                .max(enc.open_start)
+                .min(enc.open_start + inner_len)
+        } else {
+            enc.open_start
+        };
+        return Some((out, cursor));
+    }
+    let mut i = 0usize;
+    while i < text.len() {
+        if let Some(end_b) = tag_end_at(text, i) {
+            let tok = &text[i..end_b];
+            if tok.starts_with('[') {
+                let cstart = text[..i].chars().count();
+                let cend = cstart + tok.chars().count();
+                if cstart <= start && start <= cend {
+                    let mut out = String::new();
+                    out.push_str(&text[..i]);
+                    out.push_str(&text[end_b..]);
+                    return Some((out, cstart));
+                }
+            }
+            i = end_b;
+        } else {
+            i += text[i..].chars().next().unwrap().len_utf8();
+        }
+    }
+    None
+}
+
 /// Append a style sentence, separating with `。` only when the existing text does not already end
 /// with sentence punctuation.
 pub fn append_style_sentence(current: &mut String, extra: &str) {
@@ -2657,5 +2861,60 @@ mod tests {
         for needle in ["男性の声。", "女性の声。", "少年の声。", "落ち着いた低めの声の男性"] {
             assert!(VOICE_CAPTION_EXAMPLES_JA.contains(&needle), "missing Voice example: {needle}");
         }
+    }
+}
+
+#[cfg(test)]
+mod scoped_tag_ui_tests {
+    use super::{enclosing_scoped_tag, strip_tags_at, toggle_or_replace_scoped_tag};
+
+    #[test]
+    fn scoped_tag_toggle_replace_and_strip() {
+        let t = "<soft>やさしく</soft>続き";
+        // cursor inside <soft> (char index 6, right after the open tag)
+        let (out, cursor) = toggle_or_replace_scoped_tag(t, Some((6, 6)), "soft");
+        assert_eq!(out, "やさしく続き");
+        assert_eq!(cursor, 0);
+        let (out, cursor) = toggle_or_replace_scoped_tag(t, Some((6, 6)), "fast");
+        assert_eq!(out, "<fast>やさしく</fast>続き");
+        assert_eq!(cursor, 6);
+        // selection covering the inner text triggers the tag button too
+        let (out, cursor) = toggle_or_replace_scoped_tag(t, Some((6, 10)), "soft");
+        assert_eq!(out, "やさしく続き");
+        assert_eq!(cursor, 4);
+        // partial selection inside the inner text wraps it (no toggle)
+        let (out, _) = toggle_or_replace_scoped_tag(t, Some((6, 8)), "whisper");
+        assert_eq!(out, "<soft><whisper>やさ</whisper>しく</soft>続き");
+
+        // nested: innermost tag is toggled/replaced
+        let n = "<soft><fast>x</fast></soft>";
+        let (out, _) = toggle_or_replace_scoped_tag(n, Some((12, 12)), "fast");
+        assert_eq!(out, "<soft>x</soft>");
+        let (out, _) = toggle_or_replace_scoped_tag(n, Some((12, 12)), "stress");
+        assert_eq!(out, "<soft><stress>x</stress></soft>");
+        assert_eq!(enclosing_scoped_tag(n, 12, 12).unwrap().name, "fast");
+
+        // outside any scoped tag: wrap/insert as before
+        let (out, cursor) = toggle_or_replace_scoped_tag("abc", Some((1, 1)), "soft");
+        assert_eq!(out, "a<soft></soft>bc");
+        assert_eq!(cursor, 7);
+
+        // strip: selection removes scoped + [...] tags without touching plain text
+        let s = "<soft>[pause]あ</soft>い";
+        let (out, cursor) = strip_tags_at(s, Some((0, s.chars().count()))).unwrap();
+        assert_eq!(out, "あい");
+        assert_eq!(cursor, 2);
+        // strip: collapsed cursor inside a scoped tag unwraps it
+        let s = "<soft>あい</soft>";
+        let (out, cursor) = strip_tags_at(s, Some((7, 7))).unwrap();
+        assert_eq!(out, "あい");
+        assert_eq!(cursor, 1);
+        // strip: collapsed cursor inside a [...] tag removes that tag
+        let s = "あ[soft breathy giggle]い";
+        let (out, cursor) = strip_tags_at(s, Some((2, 2))).unwrap();
+        assert_eq!(out, "あい");
+        assert_eq!(cursor, 1);
+        // nothing to strip
+        assert!(strip_tags_at("ふつうの文章", Some((2, 2))).is_none());
     }
 }

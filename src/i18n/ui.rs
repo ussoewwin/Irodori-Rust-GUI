@@ -2598,5 +2598,45 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "區塊取樣率不一致（{} Hz 與 {} Hz）。",
         "Les taux d'échantillonnage des blocs ne correspondent pas ({} Hz vs {} Hz).",
         "Las tasas de muestreo de los bloques no coinciden ({} Hz vs {} Hz)."
+    ),
+    e!(
+        "表記欄で Enter → 読み方欄へ（両方入力済みならそのまま登録）。読み方欄で Enter → 登録して次の入力へ。一覧の語をクリックすると読み込んで編集できます。",
+        "Enter in Word → move to Reading (or register right away if both are filled). Enter in Reading → register and continue with the next entry. Click a word in the list to load it for editing.",
+        "在“表记”栏按 Enter → 移到“读音”栏（两栏都已填写则直接注册）。在“读音”栏按 Enter → 注册并继续输入下一项。点击列表中的词可载入编辑。",
+        "在「表記」欄按 Enter → 移到「讀音」欄（兩欄都已填寫則直接註冊）。在「讀音」欄按 Enter → 註冊並繼續輸入下一項。點擊清單中的詞可載入編輯。",
+        "Entrée dans Mot → passe à Lecture (ou enregistre si les deux sont remplis). Entrée dans Lecture → enregistre et passe à la saisie suivante. Cliquez un mot de la liste pour le charger et le modifier.",
+        "Intro en Término → pasa a Lectura (o registra si ambos están completos). Intro en Lectura → registra y continúa con la siguiente entrada. Haz clic en una palabra de la lista para cargarla y editarla."
+    ),
+    e!(
+        "タグを外す",
+        "Remove tag",
+        "移除标签",
+        "移除標籤",
+        "Retirer la balise",
+        "Quitar etiqueta"
+    ),
+    e!(
+        "カーソル位置のタグ、または選択範囲内のタグを外します",
+        "Remove the tag at the cursor or the tags in the selection.",
+        "移除光标位置的标签或选中范围内的标签。",
+        "移除游標位置的標籤或選取範圍內的標籤。",
+        "Retire la balise au curseur ou les balises de la sélection.",
+        "Quita la etiqueta del cursor o las etiquetas de la selección."
+    ),
+    e!(
+        "カーソル位置または選択範囲に外せるタグがありません。",
+        "No removable tag at the cursor or in the selection.",
+        "光标位置或选中范围内没有可移除的标签。",
+        "游標位置或選取範圍內沒有可移除的標籤。",
+        "Aucune balise retirable au curseur ou dans la sélection.",
+        "No hay ninguna etiqueta que se pueda quitar en el cursor o en la selección."
+    ),
+    e!(
+        "区間タグは中にカーソルを置いて同じタグを押すと解除、別のタグを押すと置き換え、「タグを外す」でカーソル位置または選択範囲のタグをまとめて削除できます。",
+        "With the cursor inside a scoped tag, press the same tag to remove it or another tag to replace it. \"Remove tag\" removes the tag at the cursor or all tags in the selection.",
+        "将光标放在区间标签内，按相同标签可解除，按其他标签可替换；按「移除标签」可移除光标位置或选中范围内的标签。",
+        "將游標放在區間標籤內，按相同標籤可解除，按其他標籤可替換；按「移除標籤」可移除游標位置或選取範圍內的標籤。",
+        "Avec le curseur dans une balise de portée, appuyez sur la même balise pour la retirer ou sur une autre pour la remplacer ; « Retirer la balise » retire celle au curseur ou toutes celles de la sélection.",
+        "Con el cursor dentro de una etiqueta de rango, pulsa la misma etiqueta para quitarla u otra para reemplazarla; «Quitar etiqueta» quita la del cursor o todas las de la selección."
     )
 ];

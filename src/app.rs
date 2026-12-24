@@ -95,6 +95,7 @@ pub struct App {
     // dictionary tab
     dict_word: String,
     dict_reading: String,
+    dict_ime_composing: bool,
 
     // settings tab
     settings_message: String,
@@ -171,6 +172,7 @@ impl App {
             design_paths: Vec::new(),
             dict_word: String::new(),
             dict_reading: String::new(),
+            dict_ime_composing: false,
             settings_message: String::new(),
             settings_snapshot,
             font_lang,
@@ -918,7 +920,11 @@ impl App {
                             .filter(|(cid, _)| cid == &card.id)
                             .map(|(_, sel)| sel)
                             .or(live_selection);
+                        let active_tag = selection
+                            .and_then(|(a, b)| store::enclosing_scoped_tag(&card.text, a, b))
+                            .map(|sp| sp.name);
                         let mut new_cursor: Option<usize> = None;
+                        let mut strip_no_tag = false;
                         ui.horizontal_wrapped(|ui| {
                             for (tag, hint_key) in [
                                 ("whisper", "ささやくように（ささやき声）"),
@@ -929,13 +935,14 @@ impl App {
                                 ("stress", "単語に強い強勢を置く"),
                                 ("forceful", "力強く、大きく、響かせて"),
                             ] {
+                                let active = active_tag.as_deref() == Some(tag);
                                 if ui
-                                    .small_button(format!("<{tag}>"))
+                                    .add(egui::Button::new(format!("<{tag}>")).small().selected(active))
                                     .on_hover_text(t(hint_key))
                                     .clicked()
                                 {
                                     let (text, cursor) =
-                                        store::wrap_selection_with_tag(&card.text, selection, tag);
+                                        store::toggle_or_replace_scoped_tag(&card.text, selection, tag);
                                     card.text = text;
                                     new_cursor = Some(cursor);
                                 }
@@ -950,7 +957,22 @@ impl App {
                                 card.text = text;
                                 new_cursor = Some(cursor);
                             }
+                            if ui
+                                .small_button(t("タグを外す"))
+                                .on_hover_text(t("カーソル位置のタグ、または選択範囲内のタグを外します"))
+                                .clicked()
+                            {
+                                if let Some((text, cursor)) = store::strip_tags_at(&card.text, selection) {
+                                    card.text = text;
+                                    new_cursor = Some(cursor);
+                                } else {
+                                    strip_no_tag = true;
+                                }
+                            }
                         });
+                        if strip_no_tag {
+                            self.set_status(t("カーソル位置または選択範囲に外せるタグがありません。"));
+                        }
                         ui.small(t("公式のタグ付き例文:"));
                         let mut chosen_ex: Option<&'static str> = None;
                         egui::ComboBox::from_id_salt("card_official_tag_text_examples")
@@ -995,6 +1017,7 @@ impl App {
                             }
                         }
                         ui.small(t("タグボタンは選択中の文字を囲みます（選択がなければカーソル位置に空の対を挿入します）。テキスト欄で [ または < を入力するとタグ候補が出ます（↑↓で選択、Enter または Tab で確定、Esc で閉じる）。候補のラベルは学習データでの使用頻度（とてもよく使われる／よく使われる／やや少ない）で、よく使われるものほど確実です。<whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> は閉じタグまで適用され、[...] には [soft breathy giggle] のような英語の自由記述を入れます。"));
+                        ui.small(t("区間タグは中にカーソルを置いて同じタグを押すと解除、別のタグを押すと置き換え、「タグを外す」でカーソル位置または選択範囲のタグをまとめて削除できます。"));
 
                         let tag_problems = store::tag_issues(&card.text);
                         for issue in &tag_problems {
@@ -1838,47 +1861,126 @@ impl App {
 
     // -------------------------------------------------------------- dictionary tab
 
+    fn save_dictionary_entry(&mut self) -> bool {
+        let word = self.dict_word.trim().to_string();
+        let reading = self.dict_reading.trim().to_string();
+        if word.is_empty() || reading.is_empty() {
+            self.set_error(t("「表記」と「読み方」の両方を入力してください。"));
+            return false;
+        }
+        if word.chars().count() > 100 || reading.chars().count() > 200 || word.contains('\n') || reading.contains('\n') {
+            self.set_error(t("1行で入力してください。表記は100文字、読み方は200文字までです。"));
+            return false;
+        }
+        let updated = self.dictionary.contains_key(&word);
+        self.dictionary.insert(word, reading);
+        match store::save_dictionary(&self.root, &self.dictionary) {
+            Ok(()) => {
+                self.dict_word.clear();
+                self.dict_reading.clear();
+                self.set_status(if updated { t("読み方を更新しました。") } else { t("読み方を登録しました。") });
+                true
+            }
+            Err(e) => {
+                self.set_error(e);
+                false
+            }
+        }
+    }
+
     fn dictionary_tab(&mut self, ui: &mut egui::Ui) {
+        let word_id = egui::Id::unique("irodori_dict_word_input");
+        let reading_id = egui::Id::unique("irodori_dict_reading_input");
+        let (ime_state, ime_event_this_frame) = ui.input(|i| {
+            let mut state: Option<bool> = None;
+            let mut had_event = false;
+            for ev in &i.events {
+                if let egui::Event::Ime(ime) = ev {
+                    had_event = true;
+                    match ime {
+                        egui::ImeEvent::Preedit { text, .. } => state = Some(!text.is_empty()),
+                        egui::ImeEvent::Commit(_) => state = Some(false),
+                        _ => {}
+                    }
+                }
+            }
+            (state, had_event)
+        });
+        if let Some(state) = ime_state {
+            self.dict_ime_composing = state;
+        }
+
         ui.heading(t("読み辞書"));
         ui.label(t("表記 → 読み方の置換。タグ表記（[...] や <soft> など）は壊さず、本文に適用されます（<soft>…</soft> 内の本文も置換対象）。元の文章は変更しません。"));
+        ui.small(t("表記欄で Enter → 読み方欄へ（両方入力済みならそのまま登録）。読み方欄で Enter → 登録して次の入力へ。一覧の語をクリックすると読み込んで編集できます。"));
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             ui.label(t("表記:"));
-            ui.add(egui::TextEdit::singleline(&mut self.dict_word).desired_width(140.0));
+            let word_resp = ui.add(
+                egui::TextEdit::singleline(&mut self.dict_word)
+                    .id(word_id)
+                    .desired_width(140.0)
+                    .return_key(None::<egui::KeyboardShortcut>),
+            );
             ui.label(t("読み方:"));
-            ui.add(egui::TextEdit::singleline(&mut self.dict_reading).desired_width(180.0));
-            if ui.button(t("登録 / 更新")).clicked() {
-                let word = self.dict_word.trim().to_string();
-                let reading = self.dict_reading.trim().to_string();
-                if word.is_empty() || reading.is_empty() {
-                    self.set_error(t("「表記」と「読み方」の両方を入力してください。"));
-                } else if word.chars().count() > 100 || reading.chars().count() > 200 || word.contains('\n') || reading.contains('\n') {
-                    self.set_error(t("1行で入力してください。表記は100文字、読み方は200文字までです。"));
-                } else {
-                    let updated = self.dictionary.contains_key(&word);
-                    self.dictionary.insert(word, reading);
-                    match store::save_dictionary(&self.root, &self.dictionary) {
-                        Ok(()) => {
-                            self.dict_word.clear();
-                            self.dict_reading.clear();
-                            self.set_status(if updated { t("読み方を更新しました。") } else { t("読み方を登録しました。") });
-                        }
-                        Err(e) => self.set_error(e),
-                    }
+            let reading_resp = ui.add(
+                egui::TextEdit::singleline(&mut self.dict_reading)
+                    .id(reading_id)
+                    .desired_width(180.0)
+                    .return_key(None::<egui::KeyboardShortcut>),
+            );
+            let button_resp = ui.button(t("登録 / 更新"));
+
+            let word_focused = word_resp.has_focus();
+            let reading_focused = reading_resp.has_focus();
+            let enter_pressed = ui.input(|i| i.key_pressed(egui::Key::Enter))
+                && !self.dict_ime_composing
+                && !ime_event_this_frame;
+            let mut focus_target: Option<egui::Id> = None;
+            if button_resp.clicked() {
+                if self.save_dictionary_entry() {
+                    focus_target = Some(word_id);
                 }
+            } else if enter_pressed {
+                match dict_enter_action(word_focused, reading_focused, &self.dict_word, &self.dict_reading) {
+                    DictEnterAction::FocusReading => focus_target = Some(reading_id),
+                    DictEnterAction::Save => {
+                        if self.save_dictionary_entry() {
+                            focus_target = Some(word_id);
+                        }
+                    }
+                    DictEnterAction::None => {}
+                }
+            }
+            if let Some(id) = focus_target {
+                ui.ctx().memory_mut(|m| m.request_focus(id));
             }
         });
         ui.separator();
         let entries: Vec<(String, String)> = self.dictionary.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         let mut remove_key: Option<String> = None;
+        let mut load_entry: Option<(String, String)> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             if entries.is_empty() {
                 ui.label(t("登録はありません。"));
             }
             egui::Grid::new("dict_grid").num_columns(3).striped(true).show(ui, |ui| {
                 for (word, reading) in &entries {
-                    ui.label(shorten(word, 32)).on_hover_text(word);
-                    ui.label(shorten(reading, 44)).on_hover_text(reading);
+                    let loaded = self.dict_word == word.as_str() && self.dict_reading == reading.as_str();
+                    if ui
+                        .selectable_label(loaded, shorten(word, 32))
+                        .on_hover_text(word)
+                        .clicked()
+                    {
+                        load_entry = Some((word.clone(), reading.clone()));
+                    }
+                    if ui
+                        .selectable_label(loaded, shorten(reading, 44))
+                        .on_hover_text(reading)
+                        .clicked()
+                    {
+                        load_entry = Some((word.clone(), reading.clone()));
+                    }
                     if ui.button(t("削除")).clicked() {
                         remove_key = Some(word.clone());
                     }
@@ -1886,6 +1988,11 @@ impl App {
                 }
             });
         });
+        if let Some((word, reading)) = load_entry {
+            self.dict_word = word;
+            self.dict_reading = reading;
+            ui.ctx().memory_mut(|m| m.request_focus(reading_id));
+        }
         if let Some(key) = remove_key {
             if self.dictionary.remove(&key).is_some() {
                 match store::save_dictionary(&self.root, &self.dictionary) {
@@ -2669,6 +2776,27 @@ fn card_text_is_long(text: &str, dictionary: &Dictionary, duration_scale: f64) -
     estimate_seconds(text, dictionary, duration_scale) > MODEL_MAX_SECONDS || plain_length(text) > 360
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DictEnterAction {
+    None,
+    FocusReading,
+    Save,
+}
+
+fn dict_enter_action(word_focused: bool, reading_focused: bool, word: &str, reading: &str) -> DictEnterAction {
+    if word_focused {
+        if !word.trim().is_empty() && !reading.trim().is_empty() {
+            DictEnterAction::Save
+        } else {
+            DictEnterAction::FocusReading
+        }
+    } else if reading_focused {
+        DictEnterAction::Save
+    } else {
+        DictEnterAction::None
+    }
+}
+
 fn card_text_edit_id(card_id: &str) -> egui::Id {
     egui::Id::unique(("irodori_card_text_edit", card_id))
 }
@@ -3098,4 +3226,19 @@ fn spawn_voice_replace_job(
             }
         }
     });
+}
+
+#[cfg(test)]
+mod dictionary_ui_tests {
+    use super::{dict_enter_action, DictEnterAction};
+
+    #[test]
+    fn dictionary_enter_key_routing() {
+        assert_eq!(dict_enter_action(true, false, "", ""), DictEnterAction::FocusReading);
+        assert_eq!(dict_enter_action(true, false, "表記", ""), DictEnterAction::FocusReading);
+        assert_eq!(dict_enter_action(true, false, "表記", "よみ"), DictEnterAction::Save);
+        assert_eq!(dict_enter_action(false, true, "表記", "よみ"), DictEnterAction::Save);
+        assert_eq!(dict_enter_action(false, true, "", ""), DictEnterAction::Save);
+        assert_eq!(dict_enter_action(false, false, "表記", "よみ"), DictEnterAction::None);
+    }
 }
