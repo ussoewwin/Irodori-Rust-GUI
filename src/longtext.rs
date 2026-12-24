@@ -102,7 +102,7 @@ pub fn plan_condition_chunks(
                     let parts = if generation.seconds.is_some() {
                         parts
                     } else {
-                        refine_parts(parts, &empty_dict, max_sec, max_tok, &counter, 0)?
+                        refine_parts(parts, &empty_dict, max_sec, max_tok, &counter, 0, generation.duration_scale)?
                     };
                     Ok((parts, limits))
                 });
@@ -121,7 +121,7 @@ pub fn plan_condition_chunks(
         None,
     )?;
     let counter = |_: &str| Ok(0usize);
-    let parts = refine_parts(parts, &empty_dict, fallback.max_seconds, 0, &counter, 0)?;
+    let parts = refine_parts(parts, &empty_dict, fallback.max_seconds, 0, &counter, 0, generation.duration_scale)?;
     Ok((parts, fallback, false))
 }
 
@@ -131,6 +131,7 @@ fn chunk_fits(
     max_seconds: f64,
     max_tokens: usize,
     counter: &dyn Fn(&str) -> Result<usize, String>,
+    scale: f64,
 ) -> bool {
     if max_tokens > 0 {
         match counter(chunk) {
@@ -139,7 +140,7 @@ fn chunk_fits(
         }
     }
     let reading = store::apply_dictionary_preserving_tags(chunk, dict);
-    store::estimate_seconds(&reading, dict, 1.0) <= max_seconds + 1e-6
+    store::estimate_seconds(&reading, dict, scale) <= max_seconds + 1e-6
 }
 
 fn strip_outer_scoped(text: &str) -> (String, &str, String) {
@@ -163,6 +164,7 @@ fn refine_parts(
     max_tokens: usize,
     counter: &dyn Fn(&str) -> Result<usize, String>,
     depth: usize,
+    scale: f64,
 ) -> Result<Vec<String>, String> {
     if chunks.len() > MAX_LONG_TEXT_CHUNKS {
         return Err(trf!(
@@ -172,12 +174,12 @@ fn refine_parts(
     }
     let mut out = Vec::new();
     for chunk in chunks {
-        if chunk_fits(&chunk, dict, max_seconds, max_tokens, counter) || depth >= 10 {
+        if chunk_fits(&chunk, dict, max_seconds, max_tokens, counter, scale) || depth >= 10 {
             out.push(chunk);
             continue;
         }
         let (prefix, inner, suffix) = strip_outer_scoped(&chunk);
-        let sub = store::split_for_model_limits(inner, dict, 1.0, max_tokens, max_seconds, None)?;
+        let sub = store::split_for_model_limits(inner, dict, scale, max_tokens, max_seconds, None)?;
         let candidates: Vec<String> = if sub.len() > 1 {
             sub.into_iter().map(|p| format!("{prefix}{p}{suffix}")).collect()
         } else {
@@ -215,7 +217,7 @@ fn refine_parts(
                 continue;
             }
             progressed = true;
-            out.extend(refine_parts(vec![cand], dict, max_seconds, max_tokens, counter, depth + 1)?);
+            out.extend(refine_parts(vec![cand], dict, max_seconds, max_tokens, counter, depth + 1, scale)?);
         }
         if !progressed {
             out.push(chunk);
@@ -307,7 +309,7 @@ pub fn synthesize_auto_joined(
             voice_caption: base_job.voice_caption.clone(),
             style_caption: base_job.style_caption.clone(),
             reference_wav: base_job.reference_wav.clone(),
-            extract_ref_voice: i == 0 && base_job.extract_ref_voice,
+            extract_ref_voice: base_job.extract_ref_voice,
             continuation_wav: cont_wav.clone(),
             original_text: orig_text.clone(),
             generation: generation.clone(),
@@ -412,7 +414,7 @@ mod tests {
         assert!(parts.len() > 1);
         assert_eq!(parts.concat(), text);
         let counter = |s: &str| Ok(s.chars().count());
-        let refined = refine_parts(parts.clone(), &dict, 5.0, 0, &counter, 0).unwrap();
+        let refined = refine_parts(parts.clone(), &dict, 5.0, 0, &counter, 0, 1.0).unwrap();
         assert_eq!(refined.concat(), text, "refine_parts must keep whitespace");
     }
 
