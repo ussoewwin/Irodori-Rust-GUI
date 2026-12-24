@@ -2352,28 +2352,28 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "Ejemplos oficiales de Style Caption:"
     ),
     e!(
+        "公式のタグ付き例文:",
+        "Official tagged text examples:",
+        "官方标签例文：",
+        "官方標籤例文：",
+        "Exemples de texte à balises officiels :",
+        "Ejemplos de texto con etiquetas oficiales:"
+    ),
+    e!(
+        "例文を選んで挿入…",
+        "Choose an example to insert…",
+        "选择例句并插入…",
+        "選擇例句並插入…",
+        "Choisir un exemple à insérer…",
+        "Elegir un ejemplo para insertar…"
+    ),
+    e!(
         "例文を選んで追記…",
         "Choose an example to append…",
         "选择例句并追加…",
         "選擇例句並追加…",
         "Choisir un exemple à ajouter…",
         "Elegir un ejemplo para añadir…"
-    ),
-    e!(
-        "日本語の例文",
-        "Japanese examples",
-        "日文例句",
-        "日文例句",
-        "Exemples en japonais",
-        "Ejemplos en japonés"
-    ),
-    e!(
-        "英語の例文",
-        "English examples",
-        "英文例句",
-        "英文例句",
-        "Exemples en anglais",
-        "Ejemplos en inglés"
     ),
     e!(
         "公式の Voice Caption 例文:",

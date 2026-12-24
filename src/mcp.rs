@@ -372,7 +372,7 @@ fn scoped_tag_list() -> String {
         .join(" ")
 }
 
-/// Official Style caption examples (Japanese and English, from Irodori-TTS `docs/inference.md`).
+/// Official Style caption examples for MCP instructions (Japanese and English from Irodori-TTS official docs: `docs/inference.md`, `skills/irodori-tts/` etc.; GUI dropdowns filter by UI language).
 fn style_example_list() -> String {
     let mut parts: Vec<&str> = Vec::new();
     parts.extend(store::STYLE_CAPTION_EXAMPLES_JA.iter());

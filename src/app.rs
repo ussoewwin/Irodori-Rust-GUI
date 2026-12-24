@@ -726,6 +726,42 @@ impl App {
                         new_cursor = Some(cursor);
                     }
                 });
+                ui.horizontal_wrapped(|ui| {
+                    ui.small(t("公式のタグ付き例文:"));
+                    let mut chosen_ex: Option<&'static str> = None;
+                    egui::ComboBox::from_id_salt("card_official_tag_text_examples")
+                        .width(480.0)
+                        .selected_text(t("例文を選んで挿入…"))
+                        .show_ui(ui, |ui| {
+                            for &ex in store::OFFICIAL_TAG_TEXT_EXAMPLES.iter() {
+                                let label: String = {
+                                    let count = ex.chars().count();
+                                    if count > 64 {
+                                        format!("{}…", ex.chars().take(61).collect::<String>())
+                                    } else {
+                                        ex.to_string()
+                                    }
+                                };
+                                if ui.selectable_label(false, label).on_hover_text(ex).clicked() {
+                                    chosen_ex = Some(ex);
+                                }
+                            }
+                        });
+                    if let Some(ex) = chosen_ex {
+                        let chars_now: Vec<char> = card.text.chars().collect();
+                        let (a, b) = match selection {
+                            Some((a, b)) if a <= chars_now.len() && b <= chars_now.len() => (a, b),
+                            _ => (chars_now.len(), chars_now.len()),
+                        };
+                        let (a, b) = if a <= b { (a, b) } else { (b, a) };
+                        let mut next_text: String = chars_now[..a].iter().collect();
+                        next_text.push_str(ex);
+                        next_text.extend(chars_now[b..].iter());
+                        let cursor_after = a + ex.chars().count();
+                        card.text = next_text;
+                        new_cursor = Some(cursor_after);
+                    }
+                });
                 ui.small(t("タグボタンは選択中の文字を囲みます（選択がなければカーソル位置に空の対を挿入します）。テキスト欄で [ または < を入力するとタグ候補が出ます（↑↓で選択、Enter または Tab で確定、Esc で閉じる）。候補のラベルは学習データでの使用頻度（とてもよく使われる／よく使われる／やや少ない）で、よく使われるものほど確実です。<whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> は閉じタグまで適用され、[...] には [soft breathy giggle] のような英語の自由記述を入れます。"));
                 if let Some(pos) = new_cursor {
                     if let Some(mut st) = egui::text_edit::TextEditState::load(ui.ctx(), text_edit_id) {
@@ -821,19 +857,12 @@ impl App {
                 ui.horizontal_wrapped(|ui| {
                     ui.small(t("公式の Style Caption 例文:"));
                     let mut chosen: Option<&'static str> = None;
+                    let examples = store::style_caption_examples_for_lang(i18n::lang_index(&self.settings.language));
                     egui::ComboBox::from_id_salt("card_style_examples")
-                        .width(360.0)
+                        .width(480.0)
                         .selected_text(t("例文を選んで追記…"))
                         .show_ui(ui, |ui| {
-                            ui.label(t("日本語の例文"));
-                            for ex in store::STYLE_CAPTION_EXAMPLES_JA {
-                                if ui.selectable_label(false, ex).clicked() {
-                                    chosen = Some(ex);
-                                }
-                            }
-                            ui.separator();
-                            ui.label(t("英語の例文"));
-                            for ex in store::STYLE_CAPTION_EXAMPLES_EN {
+                            for &ex in examples {
                                 if ui.selectable_label(false, ex).clicked() {
                                     chosen = Some(ex);
                                 }
@@ -1368,19 +1397,12 @@ impl App {
                 ui.horizontal_wrapped(|ui| {
                     ui.small(t("公式の Voice Caption 例文:"));
                     let mut chosen: Option<&'static str> = None;
+                    let examples = store::voice_caption_examples_for_lang(i18n::lang_index(&self.settings.language));
                     egui::ComboBox::from_id_salt("voice_caption_examples")
-                        .width(360.0)
+                        .width(480.0)
                         .selected_text(t("例文を選んで置き換え…"))
                         .show_ui(ui, |ui| {
-                            ui.label(t("日本語の例文"));
-                            for ex in store::VOICE_CAPTION_EXAMPLES_JA {
-                                if ui.selectable_label(false, ex).clicked() {
-                                    chosen = Some(ex);
-                                }
-                            }
-                            ui.separator();
-                            ui.label(t("英語の例文"));
-                            for ex in store::VOICE_CAPTION_EXAMPLES_EN {
+                            for &ex in examples {
                                 if ui.selectable_label(false, ex).clicked() {
                                     chosen = Some(ex);
                                 }

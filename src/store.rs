@@ -875,7 +875,7 @@ pub const TAG_STARTERS: [&str; 12] = [
 /// Maximum number of autocomplete suggestions shown at once (official UI limit).
 pub const TAG_SUGGESTION_LIMIT: usize = 12;
 
-/// Official Voice caption examples (English) from Irodori-TTS `docs/inference.md`.
+/// Official Voice caption examples (English) from Irodori-TTS docs/inference.md (`### Voice caption` block).
 pub const VOICE_CAPTION_EXAMPLES_EN: [&str; 6] = [
     "A high-pitched, youthful feminine voice with a bright, clear resonance and a smooth texture.",
     "A deep, low-pitched adult masculine voice with chest resonance and a slightly raspy texture.",
@@ -885,18 +885,26 @@ pub const VOICE_CAPTION_EXAMPLES_EN: [&str; 6] = [
     "You hear a young man's voice in a lower-mid register that sounds warm and focused; it comes across as smooth and clean.",
 ];
 
-/// Official Voice caption examples (Japanese) from Irodori-TTS `docs/inference.md`.
-pub const VOICE_CAPTION_EXAMPLES_JA: [&str; 6] = [
+/// Official Voice caption examples (Japanese) from Irodori-TTS docs/inference.md, README.md, voice.md, training.md and running.md (command, API and inline caption examples).
+pub const VOICE_CAPTION_EXAMPLES_JA: [&str; 14] = [
     "明るく澄んだ響きを持つ、高めの若い女性の声。濁りのない、なめらかでクリアな質感。",
     "低めの音域を持つ成人男性の声。響きは重厚で温かみがあり、かすかな掠れが混じっている。",
     "若い女性、中高音、柔らかくエアリーな響き、なめらかで息漏れのある声質",
     "（成人男性、低音。深く胸に響く声、わずかなかすれ）",
     "落ち着いた低めの大人の女性の声でお願いします。温かみのある響きで、なめらかな質感に。",
     "耳に届くのは、明るく軽やかな響きを持った高音の若い女性の声。透明感があり、かすかに息が混じっている。",
+    "落ち着いた低めの声の男性",
+    "明るい声の若い女性",
+    "温かみのある響きと、滑らかで澄んだ低めの音域を持つ大人の男性の声。",
+    "落ち着いた低めの男性の声",
+    "落ち着いた低めの女性の声。",
+    "少年の声。",
+    "男性の声。",
+    "女性の声。",
 ];
 
-/// Official Style caption examples (English) from Irodori-TTS `docs/inference.md`.
-pub const STYLE_CAPTION_EXAMPLES_EN: [&str; 7] = [
+/// Official Style caption examples (English) from Irodori-TTS docs/inference.md (`### Style caption` block) and skills/irodori-tts/references/captions.md table.
+pub const STYLE_CAPTION_EXAMPLES_EN: [&str; 10] = [
     "A calm, composed narrative performance delivered at a steady moderate pace with crisp articulation and natural phrasing.",
     "An animated, cheerful, friendly conversational delivery with a bouncy rhythm and expressive pitch variation.",
     "A slow, hushed, tender delivery with a brief pause after the first word, ending on a gentle, questioning rise.",
@@ -904,10 +912,13 @@ pub const STYLE_CAPTION_EXAMPLES_EN: [&str; 7] = [
     "(matter-of-fact, calm; steady, even delivery at a moderate pace, clear articulation, falling finish)",
     "Deliver this with bright, cheerful energy. Keep the pace lively and the rhythm bouncy, with clear articulation.",
     "Can you make it sound really tired and resigned? Keep it slow and soft, and let it trail off with a sigh at the end.",
+    "calm narration, steady pace",
+    "bright, bouncy, expressive pitch",
+    "slow, hushed, tender, close",
 ];
 
-/// Official Style caption examples (Japanese) from Irodori-TTS `docs/inference.md`.
-pub const STYLE_CAPTION_EXAMPLES_JA: [&str; 7] = [
+/// Official Style caption examples (Japanese) from Irodori-TTS docs/inference.md, skills/irodori-tts/references/tags.md, README.md, AGENTS.md, training.md and running.md.
+pub const STYLE_CAPTION_EXAMPLES_JA: [&str; 14] = [
     "落ち着いた、淡々としたナレーション。中程度の速度と音量を保ち、明瞭に、一定のリズムで語る。",
     "明るく親しみやすい、快活な話し方。弾むようなリズムで抑揚を豊かに使い、最後は丁寧に結ぶ。",
     "控えめで内気な様子が伝わる、静かな語り口。ためらいがちなリズムで、最後は消え入るように音量を落とす。",
@@ -915,7 +926,173 @@ pub const STYLE_CAPTION_EXAMPLES_JA: [&str; 7] = [
     "（明るく快活に。弾むような抑揚で、テンポよく。最後の単語は誇らしげに長く引き伸ばして）",
     "自信たっぷりに、相手をからかうような芝居がかった口調で演じてください。言葉をはっきりと、大げさに。",
     "すごく優しくて、どこか切ない雰囲気でお願い。ささやくような静かなトーンで、ゆっくり、間を大切にしながら話してほしいな。",
+    "鼻声で、少しかすれた、力のない話し方",
+    "明るく元気に話す",
+    "穏やかに、ゆっくりと話す",
+    "明るく元気な話し方。テンポはやや速めで、はきはきと発音する。",
+    "落ち着いたナレーション。一定のペースで、明瞭に、淡々と語る。",
+    "親しげに、少し声をひそめて話す",
+    "丁寧で穏やかな話し方。",
 ];
+
+/// Official tagged text examples (Japanese text with official tags) from Irodori-TTS docs/tag_examples.md (all 98 entries) plus tagged examples in inference.md, SKILL.md, references/tags.md, references/adult.md, references/running.md, README.md and voice.md (deduplicated; abstract patterns and negative examples excluded).
+pub const OFFICIAL_TAG_TEXT_EXAMPLES: [&str; 137] = [
+    "[calm, matter-of-fact]手続きは以上です。[pause][gentle, reassuring]何かあれば、いつでも聞いてくださいね。",
+    "[hesitant, shy]あの……[soft inhale]これ、受け取ってもらえますか。",
+    "[stern, commanding]全員、持ち場に戻れ。[low, tense]時間がない。",
+    "[soft breathy chuckle]まったく、君にはかなわないな。",
+    "ええと、[brief pause]たしか三丁目の角を、[soft inhalation]右に曲がったところです。",
+    "[sharp gasp]うそ、もうこんな時間!?",
+    "今日は本当に疲れた……[long breathy sigh]",
+    "<soft>[gentle, breathy]おやすみなさい。また明日ね。</soft>",
+    "これは<emphasis>絶対に</emphasis>誰にも言わないでください。",
+    "[alarmed, urgent shouting]<forceful><fast>早く逃げて!</fast></forceful>",
+    "<whisper>ここだけの話なんだけど、</whisper>[playful, teasing]実はもう知ってたんだ。",
+    "[drawn-out, realizing]<slow>へえ、そうなんだ。</slow>[quick gasp]<fast>あ、いけない、もう行かなきゃ。</fast>",
+    "[soft breathy giggle]そんなこと、<whisper>誰にも言わないでね</whisper>。",
+    "[cheerful, animated]おはようございます！今日も一日、よろしくお願いします。",
+    "[calm, measured narration]その夜、町には静かに雪が降りはじめた。",
+    "[calm, reflective]あの日のことは、今でもよく覚えています。",
+    "[pause]駅のホームで、[soft inhalation]彼女は何も言わずに手を振っていました。",
+    "[calm, matter-of-fact]明日の会議は、十時からに変更になりました。",
+    "[cheerful and animated]おはようございます!今日も一日、よろしくお願いします。",
+    "駅のホームで、[soft inhalation]彼女は何も言わずに手を振っていました。",
+    "<soft>[gentle, breathy]おやすみなさい。[soft inhalation]また明日ね。</soft>",
+    "[calm, measured narration]本日は、ご来店ありがとうございます。",
+    "[calm, matter-of-fact]はじめまして。今日はいい天気ですね。これから、よろしくお願いします。",
+    "[gentle, reassuring]大丈夫だよ。[soft inhalation]ゆっくりでいいから、話してみて。",
+    "<soft>[tender, breathy]おかえりなさい。[soft breathy sigh]今日も一日、お疲れさま。</soft>",
+    "[soft breathy giggle][playful, teasing]もう、また寝坊したの?",
+    "[calm, composed]大丈夫、落ち着いて。[sharp gasp][startled, breathy]……待って、今の音、なに?",
+    "[cheerful and enthusiastic]見て見て、<emphasis>ついに</emphasis>完成したんだよ!",
+    "[sharp gasp][startled, breathy]えっ、うそ!?[laughing]あははは![laughing through speech]ちょっと待って、おなか痛い![soft breathy giggle][amused, smiling tone]……はあ、笑った。",
+    "[calm, measured narration]その夜、町には雪が降りはじめた。[pause]誰も、まだ気づいていなかった。",
+    "[serious, dramatic narration]扉の向こうから、足音が近づいてくる。[long pause]一歩、また一歩。[pause]<slow>そして、音は止まった。</slow>",
+    "[calm, measured narration]彼は足を止め、振り返った。[pause][cheerful, animated]「なあ、競争しようぜ!」[pause][calm, measured narration]返事を待たずに、もう走り出していた。",
+    "[thoughtful, conversational]うーん、そうですね、[brief pause]最近はあんまり外食しなくなったんですよ。自分で作るほうが<emphasis>楽しく</emphasis>なってきちゃって。",
+    "[amused, smiling tone]いや、それがね、[breathy chuckle]駅まで行ってから財布を忘れたことに気づいたんですよ。もう笑うしかなくて。",
+    "この前おすすめしてもらった映画、観ましたよ。[audible inhalation]<fast>いやもうほんとに最初の十分で</fast>引き込まれちゃって、<emphasis>めちゃくちゃ</emphasis>良かったです。",
+    "[cheerful, energetic]やったあ!<emphasis>合格</emphasis>だって![breathy giggle]ねえ、信じられる?",
+    "[furious, shouting]<forceful>ふざけるな!</forceful>[sharp inhale][low, menacing]……二度と、その名前を口にするな。",
+    "[tearful, trembling]ごめんね……[shaky inhale]ちゃんと、さよならも言えなくて……[choked sob]",
+    "[flustered, defensive]べ、別にあなたのために作ったわけじゃないんだから![flustered, stammering]あ、余っただけ、なんだからね……",
+    "[stern, commanding]全員、持ち場につけ。[brief pause]<forceful>これは訓練ではない!</forceful>",
+    "[panting][breathless, strained]はあ、はあ……ま、間に合った……[long shaky exhalation]",
+    "<whisper>[hushed, breathy]ここだけの話なんだけど、[soft inhale]あの二人、付き合ってるらしいよ。</whisper>",
+    "<soft>[gentle, breathy]それじゃあ、はじめていきますね。[soft inhalation]<slow>力を抜いて、</slow>楽にしていてください。[soft breathy exhale]</soft>",
+    "[soft breathy exhale]<soft>[teasing, breathy]ふふ、くすぐったい?[soft breathy giggle]動いちゃだめだよ。</soft>",
+    "<soft>[teasing, breathy]ねえ、どこ見てるの?[soft breathy giggle]……いいよ、もっと近くで見ても。</soft>",
+    "<whisper>[teasing, intimate]耳、弱いんだ?[soft inhale]じゃあ、もっとしてあげる。[wet kissing sound]</whisper>",
+    "[sharp gasp][shy, breathy]あ、んっ……[gasp]そこ、だめ……[breathy moan][shaky inhale]声、出ちゃうから……[breathy gasp]",
+    "[panting][breathless, trembling]はあっ、はあっ……[sharp gasp]もう、だめ……[gasp]<emphasis>お願い</emphasis>、[sharp inhale]やめないで……[shaky breathy exhale]",
+    "[wet mouth sound]<soft>[breathy, teasing]んっ……[wet kissing sound]ふふ、キスだけで、こんなになっちゃうんだ。[soft breathy giggle]</soft>",
+    "[sharp gasp][breathy, trembling, overwhelmed]あっ、あっ、[gasp]んんっ……![sharp gasp]だめ、もう、[breathy gasp]<forceful>いっちゃう……っ!</forceful>[high-pitched breathy moan][panting]",
+    "<whisper>[breathy, coaxing]いい子だから、力を抜いて。[soft inhale]<slow>ゆっくり、ね。</slow>[breathy sigh]そう、上手だよ。</whisper>",
+    "<soft>[breathy, exhausted]はあ……はあ……[long breathy exhale]すごかった……[soft breathy giggle]ねえ、もう一回、する?</soft>",
+    "<whisper>[teasing, breathy]ふふ、耳、真っ赤だよ。[soft breathy exhale]舐めてあげるね。[wet mouth sounds]れろ……ちゅっ……[wet sucking and slurping sounds]んっ……[breathy sigh][breathy, coaxing]<slow>動いちゃ、だめ。</slow>[wet mouth and tongue sounds][soft breathy moan]</whisper>",
+    "[calm, reflective narrative tone]祖母の家の縁側には、いつも古い風鈴が下がっていた。[soft inhalation]夏が来るたびに、私はあの音を思い出す。",
+    "[serious, composed narrative tone]事件から三年が過ぎた。[brief pause]だが、真相を知る者は、<emphasis>いまだに一人も</emphasis>現れていない。",
+    "[serious, dramatic narration]扉の向こうから、足音が近づいてくる。[long pause]一歩、また一歩。[tense pause]<slow>そして、音は止まった。</slow>",
+    "<soft>[calm, gentle narrative tone]むかしむかし、山のふもとの小さな村に、一匹の子ぎつねが住んでいました。[pause]子ぎつねは、毎晩お月さまを見上げるのが大好きでした。</soft>",
+    "[calm, somber narrative tone]手紙は、結局出されないまま、引き出しの奥にしまわれた。[soft exhalation]彼がそれを読むことは、もうない。",
+    "[composed, professional newsreading tone]続いて、天気予報です。明日は全国的に晴れますが、[brief pause]北日本では午後から雲が広がる見込みです。",
+    "[warm, smiling tone]この港町では、毎年春になると、<emphasis>色とりどりの</emphasis>旗が通りを飾ります。[soft inhalation]古くから続く、船乗りたちの祭りの合図です。",
+    "[weary, resigned]やれやれ、また面倒なことになった。[soft sighing exhale][calm, measured narration]僕は肩をすくめて、もう一度階段を上りはじめた。",
+    "図書館の三階には、誰も借りたことのない本だけを集めた棚がある。司書はそれを、静かな棚と呼んでいた。",
+    "[amused, smiling tone]いや、それがね、[breathy chuckle]駅まで行ってから財布を忘れたことに気づいたんですよ。[light chuckle]もう笑うしかなくて。",
+    "[casual, conversational]この前おすすめしてもらった映画、観ましたよ。[soft inhalation]<fast>いやもうほんとに最初の十分で</fast>引き込まれちゃって、<emphasis>めちゃくちゃ</emphasis>良かったです。",
+    "[thoughtful, hesitant]それは、えっと、[brief hesitation]なんて言えばいいのかな。[drawn-out thinking hum]うーん、[brief pause]好きというより、落ち着く、に近いかもしれないです。",
+    "[cheerful, polite, smiling tone]本日はお越しいただき、ありがとうございます。お話を伺えるのを<emphasis>とても</emphasis>楽しみにしていました。",
+    "[reflective, casual]まあ、若いころは勢いだけでやってたんですよね。[soft breathy chuckle]今思うと、<emphasis>よく続いたな</emphasis>って。",
+    "[animated, conversational]え、ちょっと待ってください、[laughing]それ本当ですか?[quick breath]<emphasis>全然</emphasis>知らなかった!",
+    "[calm, conversational]じゃあ、次のお便りを読みますね。[lip smack][audible inhalation]「いつも楽しく聴いています」[brief pause]ありがとうございます。",
+    "[cheerful and energetic]やったあ!<emphasis>合格</emphasis>だって![breathy giggle]ねえ、信じられる?",
+    "[sharp gasp][startled, breathy]えっ、うそ……![flustered, stammering]な、なんでここにいるの?",
+    "[shy, hesitant]あの、これ……[soft inhalation]よかったら、受け取ってほしいな、って。",
+    "[fearful, trembling]だ、誰か……いるの?[shaky inhale]<whisper>お願い、返事をして……</whisper>",
+    "[long weary sigh][weary, breathy]<slow>はあ、</slow>今日はもう無理……。一歩も動きたくない。",
+    "[serious, composed]わかった。[brief pause][quietly determined]ここから先は、私ひとりで行く。",
+    "[playfully smug]ふふん、だから言ったでしょ?[soft breathy giggle]私の勝ちだね。",
+    "<soft>[gentle, reassuring]怖かったね。[soft inhalation]もう大丈夫、私がそばにいるから。</soft>",
+    "[wistful, breathy]あのころは、毎日が永遠に続くと思ってた。[soft breathy sigh]……懐かしいな。",
+    "[exasperated]だから、何度言えばわかるの![soft sighing exhale][weary, resigned]……もういい、好きにして。",
+    "[shouting]<forceful>いっけええええ!</forceful>[panting][breathless, strained]はあ、はあ……やった、届いた……!",
+    "[breathy scoff]ふん、[confident, theatrical]面白い。ならば見せてみろ、<forceful>お前の覚悟とやらを!</forceful>",
+    "[calm, measured narration]彼は足を止め、振り返った。[pause][cheerful and animated]「なあ、競争しようぜ!」[pause][calm, measured narration]返事を待たずに、もう走り出していた。",
+    "[casual, conversational]で、その書類なんだけど、[sharp gasp][panicked, breathless]<fast>あっ、待って、提出って今日までじゃない?</fast>",
+    "[cheerful and playful]なーんてね、冗談だよ。[pause][serious, hushed tone]……でも、半分は本気。",
+    "[furious, shouting]<forceful>どうして黙ってたの!</forceful>[shaky inhale][tearful, trembling]……心配、したんだから。",
+    "[serious, composed]では、結果を発表します。[brief pause][laughing through speech]……ごめん、だめだ、顔見たら笑っちゃう。",
+    "<whisper>[hushed, breathy]ねえ、起きてる?</whisper>[pause][gentle, breathy]……なんだ、寝ちゃったのか。",
+    "[weary, breathy]もう歩けない……[sharp inhale][cheerful and eager]えっ、アイス買ってくれるの?行く行く!",
+    "[calm, contemplative]確かに、彼の言うことにも一理ある。[soft exhalation][slightly firmer]だが、それでも私は反対だ。",
+    "[calm, composed]では、[soft inhalation]始めましょうか。",
+    "[breathy sigh][weary, resigned]まったく、しょうがないなあ。",
+    "[sharp gasp][startled, breathy]びっくりした……!いつからそこにいたの?",
+    "[cheerful and playful]えへへ、[soft breathy giggle]ばれちゃった?",
+    "[amused, smiling]なるほどね。[soft breathy chuckle]君らしい答えだ。",
+    "[laughing]あははっ、[cheerful and animated]なにそれ、おかしすぎる!",
+    "[sniffle][tearful, trembling]だって……[sobbing gasp]だって、ほんとに嬉しかったんだもん……",
+    "[calm, measured narration]答えは、[long pause]<emphasis>ノー</emphasis>だった。",
+    "[soft thinking hum][thoughtful, casual]そうだなあ、[brief pause]じゃあ、海にしようか。",
+    "[long breathy yawn][sleepy, breathy]ふわあ……おはよう。もう朝?",
+    "[deliberate throat clear][serious, composed]えー、それでは、開会の挨拶を申し上げます。",
+    "[high-pitched startled shriek]きゃあっ![shaky gasp][flustered, breathless]む、虫!虫がいる!",
+    "[tense, hushed]ここが、例の部屋……[audible gulp]本当に、開けるの?",
+    "[coughing][weak, breathy]ごほっ、ごほっ……ごめん、ちょっと風邪気味で。",
+    "[calm, matter-of-fact]締め切りは<emphasis>金曜日</emphasis>です。月曜日ではありません。",
+    "<soft>[gentle, breathy]眠れないの?[soft inhalation]じゃあ、少しだけお話ししようか。</soft>",
+    "[calm, reassuring]いいですか、<slow>ゆっくり、深く、</slow>息を吸ってください。",
+    "[flustered, breathless]<fast>ごめんごめんごめん、今すぐ行くから!</fast>あと五分だけ待ってて!",
+    "[stern, commanding]何度でも言う。<forceful>絶対に、あきらめるな!</forceful>",
+    "[calm, matter-of-fact]私が頼んだのは<stress>赤</stress>で、青じゃないんです。",
+    "[cheerful and reassuring]よく頑張ったね!<soft>……本当に、えらいよ。</soft>",
+    "<soft>[weary, resigned]<slow>全部、もう、</slow>どうでもよくなっちゃった。[soft breathy sigh]<emphasis>ほんの少し</emphasis>だけ、休ませて。</soft>",
+    "[urgent, commanding]<forceful><fast>逃げろ、早く!</fast>橋が<emphasis>落ちる</emphasis>ぞ!</forceful>",
+    "<whisper>[gentle, intimate]こんばんは。[soft inhale]今日も一日、よく頑張りましたね。</whisper>",
+    "<soft>[gentle, breathy]それじゃあ、耳かき、はじめていきますね。[soft inhalation]<slow>力を抜いて、</slow>楽にしていてください。[soft breathy exhale]</soft>",
+    "<whisper>[tender, breathy]<slow>目を閉じて……[long pause]ゆっくり、息を吐いて……</slow>[soft breathy exhalation]そう、上手。</whisper>",
+    "<soft>[affectionate, breathy]お疲れさま。[soft inhale]ほら、こっちにおいで。[breathy sigh]頭、なでてあげる。</soft>",
+    "<whisper>[gentle, soothing]<slow>じゅう……きゅう……はち……</slow>[soft inhale]だんだん、まぶたが重くなってきます。</whisper>",
+    "[soft breathy giggle]<soft>[playful, teasing, breathy]あれ、顔が赤いよ?[soft inhale]もしかして、照れてるの?</soft>",
+    "<soft>[sleepy, breathy]ん……[soft nasal hum]おはよう。[long breathy yawn]あと五分だけ、このままでいさせて……</soft>",
+    "<soft>[tender, breathy]泣いてもいいんだよ。[soft inhalation]<slow>ずっと、</slow>ここにいるから。[soft breathy sigh]</soft>",
+    "<whisper>[breathy, intimate]ねえ、聞こえる?[audible breath]こんなに近くで話すの、はじめてだね。[soft breathy giggle]</whisper>",
+    "[shy, breathy]あ、んっ……[sharp gasp]そこ、だめ……[breathy moan][breathy, pleading]声、出ちゃうから……",
+    "[breathy, flustered]ま、待って……[shaky gasp]まだ、心の準備が……[soft breathy moan]んんっ……",
+    "[breathless, trembling]はあっ、はあっ……[sharp gasp]もう、だめ……[breathy, pleading]<emphasis>お願い</emphasis>、やめないで……[shaky breathy exhale]",
+    "[breathy, trembling, overwhelmed]あっ、あっ、んんっ……![sharp gasp]だめ、もう、<forceful>いっちゃう……っ!</forceful>[high-pitched breathy moan][panting]",
+    "[playful, teasing, breathy]あれ、もう我慢できないの?[soft breathy giggle]<soft>[breathy, intimate]しょうがないなあ……いいよ、おいで。</soft>",
+    "[calm, reflective narrative tone]駅前の時計台は、私が生まれるずっと前から、五分だけ遅れている。[pause]町の人は誰もそれを直そうとしない。待ち合わせには五分遅れて来るのが、この町の礼儀だからだ。[soft inhalation]けれど、あの日だけは違った。[brief pause]<slow>時計は、ぴたりと正しい時刻を指していた。</slow>[long pause][serious, composed narrative tone]そしてその朝、彼女は町からいなくなった。[soft exhalation]鞄ひとつと、<emphasis>書きかけの地図</emphasis>だけを持って。",
+    "[casual, conversational]はい、というわけで今週も始まりました。[soft inhalation]いやあ、急に寒くなりましたね。[breathy chuckle]僕、先週まで半袖で過ごしてたんですけど、さすがに昨日、<emphasis>押し入れの奥から</emphasis>こたつを出しました。[brief pause][thoughtful, conversational]で、こたつって、出した瞬間に生活が変わるじゃないですか。[drawn-out thinking hum]なんていうか、[brief pause]<fast>もう全部こたつの中で済ませたくなる</fast>んですよね。[light chuckle][amused, smiling tone]今日の収録も、実はこたつからお届けしています。",
+    "<soft>[gentle, breathy]今日は、眠れるまでそばにいますね。[soft inhalation]まずは、肩の力を抜いて。[soft breathy exhale]<slow>吸って……[long pause]吐いて……</slow>[soft breathy sigh]そう、とっても上手です。[pause][tender, breathy]今日あったことは、いったん全部、枕の横に置いておきましょう。[soft inhale]明日の朝、また拾えばいいんですから。[soft breathy giggle]<slow>だんだん、体があたたかくなってきます。</slow>[long pause]おやすみなさい。[soft breathy exhalation]</soft>",
+    "[cheerful and animated]ねえ聞いて、今日ね、帰り道で<emphasis>すっごく</emphasis>大きな虹を見たの![quick breath]写真撮ろうと思ったんだけど、[flustered, stammering]あ、あれ、スマホ、どこだっけ……[sharp gasp][panicked, breathless]<fast>うそ、ない、ないない!</fast>[shaky inhale][tearful, trembling]どうしよう、あの中に、おばあちゃんとの写真、全部入ってるのに……[sniffle][pause][hesitant]……え?[brief pause]ポケットの、中?[long breathy exhale][flustered and defensive]し、知ってたし!ちょっと確かめただけだもん!",
+    "[calm, measured narration]老人は、火のそばに腰を下ろすと、ゆっくりと語りはじめた。[pause][weary, breathy]「わしが若いころ、この森には、<emphasis>声を盗む鳥</emphasis>がおってな」[pause][calm, measured narration]子どもたちは顔を見合わせた。[brief pause][curious]「声を盗まれたら、どうなるの?」[pause][serious, hushed tone]<slow>「二度と、自分の名前を呼べなくなる」</slow>[long pause][calm, measured narration]薪がはぜる音だけが、しばらく部屋に残った。[soft exhalation]その夜、誰も、口笛を吹こうとはしなかった。",
+    "[soft exhale][weary, breathy]もう、いいよ。",
+    "<forceful>こっちが<emphasis>どれだけ</emphasis>…</forceful>",
+    "[furious, shouting]<forceful>ふざけるな!</forceful>",
+    "[coughing]ごほっ、ごほっ",
+    "[laughing]あははは!",
+    "[wet kissing sound]ちゅっ",
+];
+
+/// Style caption examples shown in the GUI dropdown: Japanese only in Japanese UI, English only in other UIs (never mixed).
+pub fn style_caption_examples_for_lang(lang: usize) -> &'static [&'static str] {
+    if lang == 0 {
+        &STYLE_CAPTION_EXAMPLES_JA
+    } else {
+        &STYLE_CAPTION_EXAMPLES_EN
+    }
+}
+
+/// Voice caption examples shown in the GUI dropdown: Japanese only in Japanese UI, English only in other UIs (never mixed).
+pub fn voice_caption_examples_for_lang(lang: usize) -> &'static [&'static str] {
+    if lang == 0 {
+        &VOICE_CAPTION_EXAMPLES_JA
+    } else {
+        &VOICE_CAPTION_EXAMPLES_EN
+    }
+}
 
 /// One autocomplete suggestion for the tag helper.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1877,5 +2054,72 @@ mod tests {
         // No tag context: nothing suggested.
         assert!(tag_suggestions("こんにちは", 0, 5, TAG_SUGGESTION_LIMIT).is_empty());
         assert!(tag_suggestions("plain text", 0, 10, TAG_SUGGESTION_LIMIT).is_empty());
+    }
+
+    #[test]
+    fn official_caption_and_tag_examples_complete_and_not_mixed() {
+        assert_eq!(STYLE_CAPTION_EXAMPLES_JA.len(), 14);
+        assert_eq!(STYLE_CAPTION_EXAMPLES_EN.len(), 10);
+        assert_eq!(VOICE_CAPTION_EXAMPLES_JA.len(), 14);
+        assert_eq!(VOICE_CAPTION_EXAMPLES_EN.len(), 6);
+        assert_eq!(OFFICIAL_TAG_TEXT_EXAMPLES.len(), 137);
+
+        let is_ja_text = |s: &str| s.chars().any(|c| ('ぁ'..='ヿ').contains(&c) || ('一'..='龯').contains(&c));
+
+        for (list, expect_ja) in [
+            (&STYLE_CAPTION_EXAMPLES_JA[..], true),
+            (&STYLE_CAPTION_EXAMPLES_EN[..], false),
+            (&VOICE_CAPTION_EXAMPLES_JA[..], true),
+            (&VOICE_CAPTION_EXAMPLES_EN[..], false),
+        ] {
+            for (i, ex) in list.iter().enumerate() {
+                assert!(!ex.trim().is_empty() && *ex != "...");
+                assert_eq!(is_ja_text(ex), expect_ja, "language mismatch in list: {ex}");
+                assert!(!list[..i].contains(ex), "duplicate example: {ex}");
+            }
+        }
+
+        // Language routing never mixes Japanese and English arrays.
+        for lang in 0..6 {
+            let s = style_caption_examples_for_lang(lang);
+            let v = voice_caption_examples_for_lang(lang);
+            if lang == 0 {
+                assert_eq!(s, &STYLE_CAPTION_EXAMPLES_JA[..]);
+                assert_eq!(v, &VOICE_CAPTION_EXAMPLES_JA[..]);
+            } else {
+                assert_eq!(s, &STYLE_CAPTION_EXAMPLES_EN[..]);
+                assert_eq!(v, &VOICE_CAPTION_EXAMPLES_EN[..]);
+            }
+        }
+
+        // Tagged examples have no duplicates, no placeholders, no forbidden Japanese-tag examples.
+        for (i, ex) in OFFICIAL_TAG_TEXT_EXAMPLES.iter().enumerate() {
+            assert!(!ex.trim().is_empty() && *ex != "...");
+            assert!(!ex.contains("[笑い]") && !ex.contains("[怒って]"), "negative example must not be offered: {ex}");
+            assert!(!OFFICIAL_TAG_TEXT_EXAMPLES[..i].contains(ex), "duplicate tagged example: {ex}");
+        }
+        // Spot-check known entries from docs/tag_examples.md and other official files.
+        for needle in [
+            "[calm, matter-of-fact]明日の会議は、十時からに変更になりました。",
+            "[calm, measured narration]その夜、町には雪が降りはじめた。[pause]誰も、まだ気づいていなかった。",
+            "[sharp gasp][startled, breathy]えっ、うそ!?[laughing]あははは![laughing through speech]ちょっと待って、おなか痛い![soft breathy giggle][amused, smiling tone]……はあ、笑った。",
+            "<soft>[teasing, breathy]ねえ、どこ見てるの?[soft breathy giggle]……いいよ、もっと近くで見ても。</soft>",
+            "図書館の三階には、誰も借りたことのない本だけを集めた棚がある。司書はそれを、静かな棚と呼んでいた。",
+        ] {
+            assert!(OFFICIAL_TAG_TEXT_EXAMPLES.contains(&needle), "missing tagged example: {needle}");
+        }
+        for needle in [
+            "鼻声で、少しかすれた、力のない話し方",
+            "穏やかに、ゆっくりと話す",
+            "丁寧で穏やかな話し方。",
+        ] {
+            assert!(STYLE_CAPTION_EXAMPLES_JA.contains(&needle), "missing Style example: {needle}");
+        }
+        for needle in ["calm narration, steady pace", "bright, bouncy, expressive pitch", "slow, hushed, tender, close"] {
+            assert!(STYLE_CAPTION_EXAMPLES_EN.contains(&needle), "missing EN Style example: {needle}");
+        }
+        for needle in ["男性の声。", "女性の声。", "少年の声。", "落ち着いた低めの声の男性"] {
+            assert!(VOICE_CAPTION_EXAMPLES_JA.contains(&needle), "missing Voice example: {needle}");
+        }
     }
 }
