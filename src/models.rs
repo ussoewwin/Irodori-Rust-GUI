@@ -284,10 +284,7 @@ pub fn default_model() -> &'static ModelSpec {
 }
 
 pub fn speech_exe(root: &Path) -> PathBuf {
-    if let Ok(dir) = std::env::var("IRODORI_SPEECH_DIR") {
-        return PathBuf::from(dir).join("speech.exe");
-    }
-    root.join("runtime/speech/speech.exe")
+    crate::store::speech_dir(root).join("speech.exe")
 }
 
 #[derive(Debug, Clone)]

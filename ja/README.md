@@ -64,7 +64,7 @@ cargo build --release
 copy target\release\irodori-rust.exe .\irodori-rust.exe
 ```
 
-ビルド済みの `irodori-rust.exe` をリポジトリ直下に同梱しています。ビルド要件: Rust 1.99+（`x86_64-pc-windows-msvc`）。`runtime/speech` と `assets/fonts`（Zen Maru Gothic）はリポジトリに同梱済みです。FFmpeg は話速変更・高さ変更（`rubberband`）・非 WAV 音声・動画入力（動画の音声トラック抽出）・人声分離の前処理・MP3 出力（`libmp3lame`）のときに使用し、`PATH` 上の `ffmpeg.exe` または `runtime/ffmpeg/bin/ffmpeg.exe` を探します。中国語表示では Windows のシステムフォント（Microsoft YaHei / Microsoft JhengHei）とアイコン用に Segoe UI Symbol を実行時に読み込みます（同梱なし）。
+ビルド済みの `irodori-rust.exe` をリポジトリ直下に同梱しています。ビルド要件: Rust 1.99+（`x86_64-pc-windows-msvc`）。`runtime/speech` と `runtime/speech-cuda`（speech.cpp v0.19.0 の Vulkan/CPU 版と CUDA 版）と `assets/fonts`（Zen Maru Gothic）はリポジトリに同梱済みです。NVIDIA GPU があり CUDA 13 のランタイム DLL（`cudart64_13.dll`・`cublas64_13.dll`・`cublasLt64_13.dll`）を `CUDA_PATH` または `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64` から見つけられる場合、アプリは `runtime/speech-cuda/` を自動選択し `CUDA0` で実行します（`GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16` を未設定時のみ自動設定）。AMD/Intel GPU や CUDA DLL が無い環境は従来どおり `runtime/speech/` の Vulkan/CPU 版を使います。FFmpeg は話速変更・高さ変更（`rubberband`）・非 WAV 音声・動画入力（動画の音声トラック抽出）・人声分離の前処理・MP3 出力（`libmp3lame`）のときに使用し、`PATH` 上の `ffmpeg.exe` または `runtime/ffmpeg/bin/ffmpeg.exe` を探します。中国語表示では Windows のシステムフォント（Microsoft YaHei / Microsoft JhengHei）とアイコン用に Segoe UI Symbol を実行時に読み込みます（同梱なし）。
 
 ## 実行
 
@@ -261,7 +261,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 | 環境変数 | 用途 | 未設定時の既定 |
 |---|---|---|
 | `IRODORI_ROOT` | ワークスペースのルート（`config/`・`voices/`・`projects/`・`models/`・`outputs/` の親）を指定 | exe の場所・カレントディレクトリから上位 5 階層まで `runtime/speech/speech.dll` を探し、見つからなければ exe のあるフォルダ |
-| `IRODORI_SPEECH_DIR` | `speech.dll` / `speech.exe` のあるフォルダを指定 | `<ルート>/runtime/speech` |
+| `IRODORI_SPEECH_DIR` | `speech.dll` / `speech.exe` のあるフォルダを指定 | NVIDIA の CUDA デバイスが利用可能なら `<ルート>/runtime/speech-cuda`、そうでなければ `<ルート>/runtime/speech` |
 
 - モデルの保存先は `<ルート>/models/` です（`speech.exe` のカタログ取得時に環境変数 `SPEECH_MODEL_DIR` へ `<ルート>/models` を渡して解決します）。ダウンロードの実体は `curl.exe` で行います（`C:\Windows\System32\curl.exe` → `C:\Program Files\Git\mingw64\bin\curl.exe` の順に存在確認し、なければ `PATH` 上の `curl.exe` を使います）。
 - 起動前に必ずワークスペースの必要フォルダ（`config`・`voices`・`projects`・`models`・`temp`・`outputs`・`cache` 等）を作成します。ここで失敗すると MCP ループに入る前にエラーを stderr（`エラー: ...`）へ出力して終了コード `1` で終了します。
@@ -1049,7 +1049,8 @@ Irodori-Rust-GUI/
 │   ├── longtext.rs  # モデル上限判定（speech_model_info_open）・チャンク順次生成と結合
 │   └── audio.rs     # WAV I/O・FFmpeg・WASAPI 再生
 ├── docs/            # 使用解説書（日本語: USAGE.ja.md / English: USAGE.md）
-├── runtime/speech/  # speech.cpp v0.19.0 バイナリ（MIT）
+├── runtime/speech/  # speech.cpp v0.19.0 バイナリ（MIT・Vulkan/CPU）
+├── runtime/speech-cuda/  # speech.cpp v0.19.0 バイナリ（MIT・CUDA・CUDA 13 ランタイム DLL が必要）
 ├── assets/fonts/    # Zen Maru Gothic（SIL OFL 1.1）
 ├── licenses/        # 各ライセンス・THIRD-PARTY-NOTICES
 ├── models/          # GGUF モデル（実行時生成・gitignore）

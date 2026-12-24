@@ -12,7 +12,7 @@ Irodori-Rust-GUI は、**Irodori-TTS v5** 系の音声合成モデルをロー�
 
 - **UI**: Rust + egui（UI 言語 6 種: 日本語 / English / 简体中文 / 繁體中文 / Français / Español・Zen Maru Gothic 同梱）
 - **推論エンジン**: speech.cpp v0.19.0（GGML / Vulkan / CPU、MIT License）
-- **同梱物**: `runtime/speech/`（`speech.dll`・`speech.exe`・`ggml*.dll`）、フォント、`assets/tags.csv`（タグ補完用の公式タグ一覧）、各ライセンス
+- **同梱物**: `runtime/speech/`（Vulkan/CPU 版）と `runtime/speech-cuda/`（CUDA 版）の `speech.dll`・`speech.exe`・`ggml*.dll`、フォント、`assets/tags.csv`（タグ補完用の公式タグ一覧）、各ライセンス。NVIDIA GPU 環境で `CUDA_PATH` または `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64` から CUDA 13 ランタイム DLL（`cudart64_13.dll`・`cublas64_13.dll`・`cublasLt64_13.dll`）を見つけられると `runtime/speech-cuda/` を自動選択し `CUDA0` で実行します（`GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16` を未設定時のみ設定）。AMD/Intel や CUDA DLL が無い環境は従来どおり `runtime/speech/`（Vulkan/CPU）を使います。
 - **対応モデル**: 標準 v5（**F16** / Q8_0 / Q5_K・40ステップ）、公式高速 v5-MF（F16 / Q8_0・4ステップ）、DeNA 蒸留 PDD-4 / PDD-2（F16 / Q8_0・4 / 2ステップ）— **すべての系統で Q8_0 ではなく非量子化のフルサイズ F16（最大精度）を選択可能**
 - **動作環境**: Windows 10 / 11（64bit x64）、Vulkan 対応 GPU（NVIDIA / AMD / Intel）または CPU。GPU は自動選択（外付け GPU 優先）
 - **ネットワーク**: TTS モデルの初回ダウンロード時、および人声抽出（BGM 除去）機能を初めて使うときの人声分離モデルと ONNX Runtime の取得時に必要。それ以外はオフラインで動作します
@@ -811,7 +811,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 | 環境変数 | 用途 | 未設定時の既定 |
 |---|---|---|
 | `IRODORI_ROOT` | ワークスペースのルート（`config/`・`voices/`・`projects/`・`models/`・`outputs/` の親）を指定 | exe の場所・カレントディレクトリから上位 5 階層まで `runtime/speech/speech.dll` を探し、見つからなければ exe のあるフォルダ |
-| `IRODORI_SPEECH_DIR` | `speech.dll` / `speech.exe` のあるフォルダを指定 | `<ルート>/runtime/speech` |
+| `IRODORI_SPEECH_DIR` | `speech.dll` / `speech.exe` のあるフォルダを指定 | NVIDIA の CUDA デバイスが利用可能なら `<ルート>/runtime/speech-cuda`、そうでなければ `<ルート>/runtime/speech` |
 
 - モデルの保存先は `<ルート>/models/` です（`speech.exe` のカタログ取得時に環境変数 `SPEECH_MODEL_DIR` へ `<ルート>/models` を渡して解決します）。ダウンロードの実体は `curl.exe` で行います（`C:\Windows\System32\curl.exe` → `C:\Program Files\Git\mingw64\bin\curl.exe` の順に存在確認し、なければ `PATH` 上の `curl.exe` を使います）。
 - 起動前に必ずワークスペースの必要フォルダ（`config`・`voices`・`projects`・`models`・`temp`・`outputs`・`cache` 等）を作成します。ここで失敗すると MCP ループに入る前にエラーを stderr（`エラー: ...`）へ出力して終了コード `1` で終了します。
@@ -1586,7 +1586,8 @@ MCP サーバーは GUI とは独立したプロセスで、**メモリ上の GU
 ```text
 Irodori-Rust-GUI/
 ├── irodori-rust.exe          実行ファイル（同梱）
-├── runtime/speech/           speech.cpp バイナリ（speech.exe / speech.dll / ggml*.dll）
+├── runtime/speech/           speech.cpp バイナリ（speech.exe / speech.dll / ggml*.dll・Vulkan/CPU）
+├── runtime/speech-cuda/      speech.cpp バイナリ（CUDA・CUDA 13 ランタイム DLL を使用）
 ├── assets/
 │   ├── fonts/                Zen Maru Gothic
 │   └── tags.csv              公式タグ一覧（タグ補完用・同梱）
@@ -1618,7 +1619,7 @@ Irodori-Rust-GUI/
 | 変数 | 効果 |
 |---|---|
 | `IRODORI_ROOT` | ワークスペースルート（`runtime/speech`・`models` などの親）を上書き |
-| `IRODORI_SPEECH_DIR` | `speech.dll` / `speech.exe` のあるフォルダを上書き |
+| `IRODORI_SPEECH_DIR` | `speech.dll` / `speech.exe` のあるフォルダを上書き（既定は `runtime/speech-cuda` / `runtime/speech` の自動選択） |
 | `IRODORI_FFMPEG` | 使用する `ffmpeg.exe` のパスを上書き |
 
 環境変数が未設定の場合、実行ファイルの親フォルダから最大 5 階層上まで `runtime/speech/speech.dll` を探索します。

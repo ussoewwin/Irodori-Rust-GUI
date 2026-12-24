@@ -12,7 +12,7 @@ Irodori-Rust-GUI is a native Windows desktop app for running **Irodori-TTS v5** 
 
 - **UI**: Rust + egui (6 UI languages: Japanese / English / Simplified Chinese / Traditional Chinese / French / Spanish; Zen Maru Gothic font bundled, Windows CJK fonts used for Chinese)
 - **Inference engine**: speech.cpp v0.19.0 (GGML / Vulkan / CPU, MIT License)
-- **Bundled**: `runtime/speech/` (`speech.dll`, `speech.exe`, `ggml*.dll`), fonts, `assets/tags.csv` (official tag list for autocomplete), license notices
+- **Bundled**: `runtime/speech/` (Vulkan/CPU) and `runtime/speech-cuda/` (CUDA) — each with `speech.dll`, `speech.exe`, `ggml*.dll` — fonts, `assets/tags.csv` (official tag list for autocomplete), license notices. On an NVIDIA GPU the app selects `runtime/speech-cuda/` (`CUDA0`, `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16`) when CUDA 13 runtime DLLs are found via `CUDA_PATH` or `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64`; AMD/Intel and machines without those DLLs keep using `runtime/speech/` (Vulkan/CPU).
 - **Models**: standard v5 (**F16** / Q8_0 / Q5_K, 40 steps), official fast v5-MF (F16 / Q8_0, 4 steps), DeNA distilled PDD-4 / PDD-2 (F16 / Q8_0, 4 / 2 steps) — every family offers full-size non-quantized **F16** as its maximum-quality selection (not capped at Q8_0)
 - **Requirements**: Windows 10 / 11 (64-bit x64), Vulkan-capable GPU (NVIDIA / AMD / Intel) or CPU. Discrete GPUs are preferred automatically
 - **Network**: needed for the initial TTS model download, and on first use of vocal extraction to fetch the vocal-separation model and ONNX Runtime; otherwise works offline
@@ -799,7 +799,7 @@ Any of these puts the executable into MCP mode (normally the client config passe
 | Variable | Effect | Default when unset |
 |---|---|---|
 | `IRODORI_ROOT` | Workspace root folder (parent of `config/`, `voices/`, `projects/`, `models/`, `outputs/`). | Searches upward up to 5 parent folders of the executable's location and the current working directory for `runtime/speech/speech.dll`; falls back to the executable's folder. |
-| `IRODORI_SPEECH_DIR` | Folder containing `speech.dll` / `speech.exe`. | `<root>/runtime/speech` |
+| `IRODORI_SPEECH_DIR` | Folder containing `speech.dll` / `speech.exe`. | `<root>/runtime/speech-cuda` when an NVIDIA CUDA device is available, otherwise `<root>/runtime/speech` |
 
 - Model files are stored under **`<root>/models/`** (the server passes `<root>/models` to `speech.exe` through the `SPEECH_MODEL_DIR` environment variable when querying the model catalog). Downloads use `curl.exe` (searched in order: `C:\Windows\System32\curl.exe` → `C:\Program Files\Git\mingw64\bin\curl.exe` → `curl.exe` on `PATH`).
 - Before entering the MCP loop, `main()` calls `store::ensure_workspace()` to create the required folders (`config`, `voices`, `projects`, `models`, `temp`, `outputs`, `cache`, ...). If that fails, the program prints an error to stderr (prefixed `エラー: `) and exits with code `1` **before** starting the MCP server.
@@ -1564,7 +1564,8 @@ The MCP server is a **separate process** that reads and writes workspace files d
 ```text
 Irodori-Rust-GUI/
 ├── irodori-rust.exe          Executable (bundled)
-├── runtime/speech/           speech.cpp binaries (speech.exe / speech.dll / ggml*.dll)
+├── runtime/speech/           speech.cpp binaries (speech.exe / speech.dll / ggml*.dll; Vulkan/CPU)
+├── runtime/speech-cuda/      speech.cpp binaries (CUDA; uses CUDA 13 runtime DLLs)
 ├── assets/
 │   ├── fonts/                Zen Maru Gothic
 │   └── tags.csv              Official Irodori-TTS tag list (autocomplete)
@@ -1596,7 +1597,7 @@ Irodori-Rust-GUI/
 | Variable | Effect |
 |---|---|
 | `IRODORI_ROOT` | Override the workspace root (parent of `runtime/speech`, `models`, etc.) |
-| `IRODORI_SPEECH_DIR` | Override the folder containing `speech.dll` / `speech.exe` |
+| `IRODORI_SPEECH_DIR` | Override the folder containing `speech.dll` / `speech.exe` (default: auto-selects `runtime/speech-cuda` or `runtime/speech`) |
 | `IRODORI_FFMPEG` | Override the `ffmpeg.exe` path |
 
 When unset, the app searches up to five parent folders of the executable for `runtime/speech/speech.dll`.

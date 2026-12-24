@@ -64,7 +64,7 @@ cargo build --release
 copy target\release\irodori-rust.exe .\irodori-rust.exe
 ```
 
-A prebuilt `irodori-rust.exe` is included at the repository root. Requirements to build: Rust 1.99+ (`x86_64-pc-windows-msvc`). `runtime/speech` and `assets/fonts` (Zen Maru Gothic) are included in the repository. FFmpeg is required for speed changes, pitch shifting (`rubberband`), non-WAV audio/video input (video audio-track extraction) and vocal-extraction preprocessing, and MP3 export (`libmp3lame`); the app looks for `ffmpeg.exe` on `PATH` or at `runtime/ffmpeg/bin/ffmpeg.exe`. For Chinese UI text the app loads Windows system fonts (Microsoft YaHei / Microsoft JhengHei) and Segoe UI Symbol for icons at runtime; they are not bundled.
+A prebuilt `irodori-rust.exe` is included at the repository root. Requirements to build: Rust 1.99+ (`x86_64-pc-windows-msvc`). `runtime/speech` and `runtime/speech-cuda` (speech.cpp v0.19.0, Vulkan/CPU and CUDA builds) and `assets/fonts` (Zen Maru Gothic) are included in the repository. On an NVIDIA GPU with the CUDA 13 runtime DLLs present (`cudart64_13.dll`, `cublas64_13.dll`, `cublasLt64_13.dll`, found via `CUDA_PATH` or `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64`), the app automatically selects `runtime/speech-cuda/` (`CUDA0`, with `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16` set unless already set). AMD/Intel GPUs and machines without those CUDA DLLs keep using the existing Vulkan/CPU runtime in `runtime/speech/`. FFmpeg is required for speed changes, pitch shifting (`rubberband`), non-WAV audio/video input (video audio-track extraction) and vocal-extraction preprocessing, and MP3 export (`libmp3lame`); the app looks for `ffmpeg.exe` on `PATH` or at `runtime/ffmpeg/bin/ffmpeg.exe`. For Chinese UI text the app loads Windows system fonts (Microsoft YaHei / Microsoft JhengHei) and Segoe UI Symbol for icons at runtime; they are not bundled.
 
 ## Usage
 
@@ -261,7 +261,7 @@ Any of these puts the executable into MCP mode (normally the client config passe
 | Variable | Effect | Default when unset |
 |---|---|---|
 | `IRODORI_ROOT` | Workspace root folder (parent of `config/`, `voices/`, `projects/`, `models/`, `outputs/`). | Searches upward up to 5 parent folders of the executable's location and the current working directory for `runtime/speech/speech.dll`; falls back to the executable's folder. |
-| `IRODORI_SPEECH_DIR` | Folder containing `speech.dll` / `speech.exe`. | `<root>/runtime/speech` |
+| `IRODORI_SPEECH_DIR` | Folder containing `speech.dll` / `speech.exe`. | `<root>/runtime/speech-cuda` when an NVIDIA CUDA device is available, otherwise `<root>/runtime/speech` |
 
 - Model files are stored under **`<root>/models/`** (the server passes `<root>/models` to `speech.exe` through the `SPEECH_MODEL_DIR` environment variable when querying the model catalog). Downloads use `curl.exe` (searched in order: `C:\Windows\System32\curl.exe` → `C:\Program Files\Git\mingw64\bin\curl.exe` → `curl.exe` on `PATH`).
 - Before entering the MCP loop, `main()` calls `store::ensure_workspace()` to create the required folders (`config`, `voices`, `projects`, `models`, `temp`, `outputs`, `cache`, ...). If that fails, the program prints an error to stderr (prefixed `エラー: `) and exits with code `1` **before** starting the MCP server.
@@ -1039,7 +1039,8 @@ Irodori-Rust-GUI/
 │   ├── longtext.rs  # Model-limit check (via speech_model_info_open) + sequential chunk synthesis & join
 │   └── audio.rs     # WAV I/O, FFmpeg, WASAPI playback
 ├── docs/            # Usage guides (English: USAGE.md / Japanese: USAGE.ja.md)
-├── runtime/speech/  # speech.cpp v0.19.0 binaries (MIT)
+├── runtime/speech/  # speech.cpp v0.19.0 binaries (MIT, Vulkan/CPU)
+├── runtime/speech-cuda/  # speech.cpp v0.19.0 binaries (MIT, CUDA; needs CUDA 13 runtime DLLs)
 ├── assets/fonts/    # Zen Maru Gothic (SIL OFL 1.1)
 ├── licenses/        # License notices
 ├── models/          # GGUF models (created at runtime, gitignored)

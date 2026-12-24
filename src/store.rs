@@ -2,10 +2,12 @@
 //! (script cards), reading dictionary, text splitting and export naming.
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -98,12 +100,151 @@ pub fn workspace_root() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// Candidate directories that may hold the CUDA runtime DLLs (cudart / cuBLAS) needed by
+/// `runtime/speech-cuda/ggml-cuda.dll`. Built only from environment variables and the standard
+/// NVIDIA toolkit layout, never from a machine-specific absolute path.
+fn cuda_runtime_dll_dirs(extra_dir: &Path) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Some(cuda_path) = std::env::var_os("CUDA_PATH") {
+        let p = PathBuf::from(cuda_path);
+        if !p.as_os_str().is_empty() {
+            roots.push(p);
+        }
+    }
+    for var in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
+        if let Some(pf) = std::env::var_os(var) {
+            let toolkit = PathBuf::from(pf)
+                .join("NVIDIA GPU Computing Toolkit")
+                .join("CUDA");
+            if let Ok(entries) = fs::read_dir(&toolkit) {
+                let mut versions: Vec<PathBuf> = entries
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.is_dir())
+                    .collect();
+                versions.sort();
+                versions.reverse();
+                roots.extend(versions);
+            }
+        }
+    }
+    let mut out: Vec<PathBuf> = Vec::new();
+    let mut push_if_cuda = |dir: PathBuf| {
+        let has_cuda_dll = fs::read_dir(&dir)
+            .map(|rd| {
+                rd.flatten().any(|e| {
+                    let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+                    name.starts_with("cudart64_") || name.starts_with("cublas64_")
+                })
+            })
+            .unwrap_or(false);
+        if has_cuda_dll && !out.contains(&dir) {
+            out.push(dir);
+        }
+    };
+    push_if_cuda(extra_dir.to_path_buf());
+    for root in roots {
+        push_if_cuda(root.join("bin").join("x64"));
+        push_if_cuda(root.join("bin"));
+    }
+    out
+}
+
+fn prepend_path_dirs(dirs: &[PathBuf]) {
+    if dirs.is_empty() {
+        return;
+    }
+    let current = std::env::var_os("PATH").unwrap_or_default();
+    let mut parts: Vec<OsString> = Vec::new();
+    for dir in dirs {
+        parts.push(dir.as_os_str().to_os_string());
+    }
+    for part in std::env::split_paths(&current) {
+        if !dirs.iter().any(|d| d == &part) {
+            parts.push(part.into_os_string());
+        }
+    }
+    if let Ok(joined) = std::env::join_paths(parts) {
+        std::env::set_var("PATH", joined);
+    }
+}
+
+fn probe_speech_devices(dir: &Path) -> Option<String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    let exe = dir.join("speech.exe");
+    let mut cmd = Command::new(&exe);
+    cmd.arg("devices")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = cmd.spawn().ok()?;
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    return None;
+                }
+                break;
+            }
+            Ok(None) => {
+                if started.elapsed() > Duration::from_secs(8) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => return None,
+        }
+    }
+    let mut out = String::new();
+    if let Some(mut stdout) = child.stdout.take() {
+        let _ = stdout.read_to_string(&mut out);
+    }
+    Some(out)
+}
+
+/// True when `runtime/speech-cuda` is present and its CUDA backend enumerates a CUDA device.
+/// AMD/Intel machines keep using the existing Vulkan/CPU runtime at `runtime/speech`.
+fn cuda_speech_runtime_ready(cuda_dir: &Path) -> bool {
+    for name in ["speech.exe", "speech.dll", "ggml.dll", "ggml-base.dll", "ggml-cuda.dll"] {
+        if !cuda_dir.join(name).is_file() {
+            return false;
+        }
+    }
+    static READY: OnceLock<bool> = OnceLock::new();
+    *READY.get_or_init(|| {
+        let dirs = cuda_runtime_dll_dirs(cuda_dir);
+        prepend_path_dirs(&dirs);
+        // BF16 tensor-core compute type is the fastest cuBLAS path measured for Irodori-TTS v5 F16 on Blackwell.
+        if std::env::var_os("GGML_CUDA_CUBLAS_COMPUTE_TYPE").is_none() {
+            std::env::set_var("GGML_CUDA_CUBLAS_COMPUTE_TYPE", "bf16");
+        }
+        match probe_speech_devices(cuda_dir) {
+            Some(text) => text.to_ascii_lowercase().contains("cuda"),
+            None => false,
+        }
+    })
+}
+
 pub fn speech_dir(root: &Path) -> PathBuf {
     if let Ok(dir) = std::env::var("IRODORI_SPEECH_DIR") {
         let p = PathBuf::from(dir);
         if !p.as_os_str().is_empty() {
             return p;
         }
+    }
+    let cuda_dir = root.join("runtime/speech-cuda");
+    if cuda_speech_runtime_ready(&cuda_dir) {
+        return cuda_dir;
     }
     root.join("runtime/speech")
 }
