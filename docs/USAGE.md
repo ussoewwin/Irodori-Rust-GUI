@@ -275,7 +275,7 @@ Pressing **Split, generate & join** (Japanese UI: **「長文を分割・生成�
 
 - **Splitting criteria (model limits only; the old 50 s / 360-character guide thresholds were removed)** — a split happens only if either limit is exceeded:
   1. The model's text token limit (`max_text_tokens`). It is measured with the model's real tokenizer by opening the local GGUF via `speech_model_info_open` without loading model weights. (If the GGUF is not present locally, only the duration estimate is used.)
-  2. The estimated spoken duration (after `duration_scale`) exceeds the model's one-pass maximum duration (`max_seconds` = 60 s for standard, MF, and PDD).
+  2. The estimated spoken duration (multiplied by `duration_scale` when it is above 1.0; values below 1.0 are treated as 1.0 and do not shorten the estimate) exceeds the model's one-pass maximum duration (`max_seconds` = 60 s for standard, MF, and PDD).
 - Text within both limits is **never split** and is generated in a single pass (even when it exceeds the old 50 s guide but is within 60 s).
 - Cuts prefer punctuation (`。！？!?` → `、，,;；` → whitespace) and never cut inside tag syntax, keeping the chunk count minimal and each chunk within model limits (safety cap: 512 chunks).
 - If a scoped tag such as `<soft>` spans a cut, it is closed at the end of each chunk and reopened at the start of the next.

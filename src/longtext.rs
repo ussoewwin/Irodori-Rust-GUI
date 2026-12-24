@@ -200,12 +200,11 @@ fn refine_parts(
         };
         let mut progressed = false;
         for cand in candidates {
-            let t = cand.trim().to_string();
-            if t.is_empty() || t == chunk {
+            if cand.is_empty() || cand == chunk {
                 continue;
             }
             progressed = true;
-            out.extend(refine_parts(vec![t], dict, max_seconds, max_tokens, counter, depth + 1)?);
+            out.extend(refine_parts(vec![cand], dict, max_seconds, max_tokens, counter, depth + 1)?);
         }
         if !progressed {
             out.push(chunk);
@@ -402,6 +401,18 @@ mod tests {
         for p in &by_sec {
             assert!(store::estimate_seconds(p, &dict, 1.0) <= 30.0 + 1e-6);
         }
+    }
+
+    #[test]
+    fn whitespace_survives_split_and_refine() {
+        let dict = Dictionary::new();
+        let text = "The quick brown fox jumps over the lazy dog. ".repeat(12);
+        let parts = store::split_for_model_limits(&text, &dict, 1.0, 0, 5.0, None).unwrap();
+        assert!(parts.len() > 1);
+        assert_eq!(parts.concat(), text);
+        let counter = |s: &str| Ok(s.chars().count());
+        let refined = refine_parts(parts.clone(), &dict, 5.0, 0, &counter, 0).unwrap();
+        assert_eq!(refined.concat(), text, "refine_parts must keep whitespace");
     }
 
     #[test]

@@ -2004,7 +2004,10 @@ pub fn split_for_model_limits(
             end = start + 1;
         }
         let raw = raw_of(&pieces[start..end]);
-        out.push(wrap(raw.trim(), &mut stack));
+        // Never trim: a boundary can fall right after sentence punctuation leaving a leading
+        // space in the next chunk; trimming it would make the concatenated chunks differ from
+        // the input.
+        out.push(wrap(&raw, &mut stack));
         start = end;
     }
     Ok(out)
@@ -2207,18 +2210,24 @@ mod tests {
 
     #[test]
     fn split_is_lossless_for_plain_text() {
-        let text = "あいうえお。".repeat(40);
-        // ~47.2 s: fits the 60 s model limit, so never split.
-        assert!(estimate_seconds(&text, &Dictionary::new(), 1.0) < 60.0);
-        let parts = split_for_model_limits(&text, &Dictionary::new(), 1.0, 0, 60.0, None).unwrap();
-        assert_eq!(parts, vec![text.clone()]);
-        // Over a 15 s limit: split minimally with each chunk <= 15 s.
-        let parts = split_for_model_limits(&text, &Dictionary::new(), 1.0, 0, 15.0, None).unwrap();
-        assert!(parts.len() > 1);
-        for p in &parts {
-            assert!(estimate_seconds(p, &Dictionary::new(), 1.0) <= 15.0 + 1e-6);
+        for text in [
+            "あいうえお。".repeat(40),
+            // Whitespace (spaces between English sentences/words) must survive splitting.
+            "The quick brown fox jumps over the lazy dog. ".repeat(12),
+            "こんにちは。 Hello world! これは テスト です。".repeat(10),
+        ] {
+            // ~47.2 s: fits the 60 s model limit, so never split.
+            assert!(estimate_seconds(&text, &Dictionary::new(), 1.0) < 60.0);
+            let parts = split_for_model_limits(&text, &Dictionary::new(), 1.0, 0, 60.0, None).unwrap();
+            assert_eq!(parts, vec![text.clone()]);
+            // Over a 15 s limit: split minimally with each chunk <= 15 s.
+            let parts = split_for_model_limits(&text, &Dictionary::new(), 1.0, 0, 15.0, None).unwrap();
+            assert!(parts.len() > 1);
+            for p in &parts {
+                assert!(estimate_seconds(p, &Dictionary::new(), 1.0) <= 15.0 + 1e-6);
+            }
+            assert_eq!(parts.concat(), text);
         }
-        assert_eq!(parts.concat(), text);
     }
 
     #[test]
