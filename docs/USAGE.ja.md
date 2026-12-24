@@ -587,6 +587,7 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 ```
 
 - **ローカル接続専用**: バインド先は `127.0.0.1` / `localhost` / `::1` のみ許可されます。GUI からの開始は常に `127.0.0.1` です。
+- **認証**: すべてのリクエストに、サーバー起動ごとに生成されるトークン（オプション設定のローカル HTTP API 欄に表示・コピー可、`irodori-rust serve` は起動時に出力）が必要です。`Authorization: Bearer <token>`（OpenAI 互換）または `X-Irodori-Token: <token>` を付けてください。無い・不一致は HTTP 401。`Host` はループバック（`127.0.0.1` / `localhost` / `[::1]`・ポート任意）のみ、`Origin` がある場合はローカルの `http://` オリジンのみ許可し、それ以外は HTTP 403。トークンは起動ごとに変わり、設定には保存しません。
 - `Ctrl+C` または GUI の「API サーバーを停止」で停止します。
 - リクエストは GUI の生成とエンジン（モデル）を共有し、直列に処理されます。混雑時は待機します。
 - API 経由の生成は台本・自動書き出し・読み辞書適用を行わず、音声バイト列を直接返します（モデルが未取得の場合は自動ダウンロードを試みます）。
@@ -692,18 +693,21 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 ```powershell
 # ネイティブ API（参照音声・WAV）
 curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
+  -H "Authorization: Bearer <token>" `
   -H "Content-Type: application/json" `
   -d '{"text":"[calm, measured narration]こんにちは。今日はいい天気ですね。","model":"irodori-tts-v5-pdd4:q8_0","reference_audio":"outputs/test_hello.wav","seed":42}' `
   -o out.wav
 
 # 登録話者を名前で指定（OpenAI 互換）
 curl.exe -sS -X POST http://127.0.0.1:9880/v1/audio/speech `
+  -H "Authorization: Bearer <token>" `
   -H "Content-Type: application/json" `
   -d '{"model":"irodori-tts-v5:q5_k","input":"おはようございます。","voice":"落ち着いた男性","instructions":"明るく","response_format":"wav"}' `
   -o speech.wav
 
 # MP3 出力（CBR 192 kbps）
 curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
+  -H "Authorization: Bearer <token>" `
   -H "Content-Type: application/json" `
   -d '{"text":"こんにちは。","response_format":"mp3","mp3_mode":"cbr","mp3_bitrate_kbps":192}' `
   -o out.mp3

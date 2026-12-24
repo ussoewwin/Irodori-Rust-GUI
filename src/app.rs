@@ -73,6 +73,7 @@ pub struct App {
     // local HTTP API server
     server_cancel: Option<Arc<AtomicBool>>,
     server_bound: Option<String>,
+    server_token: Option<String>,
     server_error: Option<String>,
     logo_texture: Option<egui::TextureHandle>,
 
@@ -154,6 +155,7 @@ impl App {
             avatar_textures: HashMap::new(),
             server_cancel: None,
             server_bound: None,
+            server_token: None,
             server_error: None,
             logo_texture: None,
             selected_voice_id: String::new(),
@@ -2266,6 +2268,17 @@ impl App {
                 };
                 ui.label(server_status);
             });
+            if let Some(token) = self.server_token.clone() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(t("認証トークン:"));
+                    ui.add(egui::Label::new(egui::RichText::new(&token).monospace()).selectable(true));
+                    if ui.button(t("コピー")).clicked() {
+                        ui.ctx().copy_text(token.clone());
+                        self.set_status(t("認証トークンをコピーしました。"));
+                    }
+                });
+            }
+            ui.small(t("すべてのリクエストに認証トークン（Authorization: Bearer または X-Irodori-Token）が必要です。Host は 127.0.0.1 / localhost / ::1 のみ、Origin はローカルのみ許可されます。トークンは起動ごとに変わります。"));
             ui.small(t("POST /v1/irodori/synthesize ・ POST /v1/audio/speech ・ stream=true で句単位ストリーミング。詳細は GET / を参照。"));
             ui.separator();
             ui.horizontal(|ui| {
@@ -2688,10 +2701,11 @@ impl App {
             return Ok(());
         }
         let port = self.settings.http_api_port;
-        let (bound, cancel) =
+        let (bound, cancel, token) =
             server::start_server(self.root.clone(), self.engine.clone(), "127.0.0.1", port)?;
         self.server_cancel = Some(cancel);
         self.server_bound = Some(bound.clone());
+        self.server_token = Some(token);
         self.server_error = None;
         self.set_status(trf!("ローカル HTTP API を開始しました: http://{}", bound));
         Ok(())
@@ -2702,6 +2716,7 @@ impl App {
             cancel.store(true, Ordering::Relaxed);
         }
         self.server_bound = None;
+        self.server_token = None;
         self.server_error = None;
     }
 }

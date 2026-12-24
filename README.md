@@ -162,6 +162,8 @@ CLI examples:
 
 Start/stop from **Settings → Local HTTP API** in the GUI (optional auto-start when the GUI launches), or with `irodori-rust serve [--host 127.0.0.1] [--port 9880]`. Binding is restricted to loopback (`127.0.0.1` / `localhost` / `::1`).
 
+Every request requires an authentication token generated at each server start: send `Authorization: Bearer <token>` or `X-Irodori-Token: <token>`. While the server is running, the token is shown in **Settings → Local HTTP API** (with a Copy button); `irodori-rust serve` prints it on startup. Missing or invalid tokens get HTTP 401. The `Host` header must be loopback (`127.0.0.1`, `localhost`, or `[::1]`, optional port) and any `Origin` header must be a local `http://` origin; otherwise the server returns HTTP 403. The token changes on every server start and is not stored in settings.
+
 | Method | Path | Description |
 |---|---|---|
 | GET | `/healthz`, `/health` | Health JSON |
@@ -202,17 +204,20 @@ Start/stop from **Settings → Local HTTP API** in the GUI (optional auto-start 
 
 ```powershell
 curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
+  -H "Authorization: Bearer <token>" `
   -H "Content-Type: application/json" `
   -d '{"text":"こんにちは。","model":"irodori-tts-v5-pdd4:q8_0","seed":42}' `
   -o out.wav
 
 curl.exe -sS -X POST http://127.0.0.1:9880/v1/audio/speech `
+  -H "Authorization: Bearer <token>" `
   -H "Content-Type: application/json" `
   -d '{"model":"irodori-tts-v5:q5_k","input":"おはようございます。","voice":"<registered voice name>","instructions":"明るく","response_format":"wav"}' `
   -o speech.wav
 
 # MP3 output (CBR 192 kbps, resampled to 44.1 kHz)
 curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
+  -H "Authorization: Bearer <token>" `
   -H "Content-Type: application/json" `
   -d '{"text":"こんにちは。","response_format":"mp3","mp3_mode":"cbr","mp3_bitrate_kbps":192,"mp3_sample_rate":44100}' `
   -o out.mp3

@@ -398,8 +398,10 @@ fn run_serve(root: PathBuf, speech_dir: &std::path::Path, args: &[String]) {
     let engine = Engine::new(speech_dir).unwrap_or_else(|e| fail(e));
     let engine = Arc::new(std::sync::Mutex::new(engine));
     match server::start_server(root, engine, &host, port) {
-        Ok((addr, cancel)) => {
+        Ok((addr, cancel, token)) => {
             println!("Irodori-Rust local HTTP API: http://{addr}");
+            println!("  Auth token: {token}");
+            println!("  Send header: Authorization: Bearer {token}  (or X-Irodori-Token: {token})");
             println!("  GET  /healthz  /devices  /v1/models  /v1/voices");
             println!("  POST /v1/irodori/synthesize  /v1/audio/speech  (stream=true で句単位ストリーミング)");
             println!("Ctrl+C で終了します。");

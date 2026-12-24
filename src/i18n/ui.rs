@@ -2638,5 +2638,37 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "將游標放在區間標籤內，按相同標籤可解除，按其他標籤可替換；按「移除標籤」可移除游標位置或選取範圍內的標籤。",
         "Avec le curseur dans une balise de portée, appuyez sur la même balise pour la retirer ou sur une autre pour la remplacer ; « Retirer la balise » retire celle au curseur ou toutes celles de la sélection.",
         "Con el cursor dentro de una etiqueta de rango, pulsa la misma etiqueta para quitarla u otra para reemplazarla; «Quitar etiqueta» quita la del cursor o todas las de la selección."
+    ),
+    e!(
+        "認証トークン:",
+        "Auth token:",
+        "认证令牌：",
+        "認證權杖：",
+        "Jeton d'authentification :",
+        "Token de autenticación:"
+    ),
+    e!(
+        "コピー",
+        "Copy",
+        "复制",
+        "複製",
+        "Copier",
+        "Copiar"
+    ),
+    e!(
+        "認証トークンをコピーしました。",
+        "Copied the authentication token.",
+        "已复制认证令牌。",
+        "已複製認證權杖。",
+        "Jeton d'authentification copié.",
+        "Token de autenticación copiado."
+    ),
+    e!(
+        "すべてのリクエストに認証トークン（Authorization: Bearer または X-Irodori-Token）が必要です。Host は 127.0.0.1 / localhost / ::1 のみ、Origin はローカルのみ許可されます。トークンは起動ごとに変わります。",
+        "Every request requires the authentication token (Authorization: Bearer or X-Irodori-Token). Host must be 127.0.0.1, localhost, or ::1, and Origin must be local. The token changes on every server start.",
+        "所有请求都需要认证令牌（Authorization: Bearer 或 X-Irodori-Token）。Host 仅允许 127.0.0.1、localhost、::1，Origin 仅允许本地来源。令牌每次启动都会变化。",
+        "所有請求都需要認證權杖（Authorization: Bearer 或 X-Irodori-Token）。Host 僅允許 127.0.0.1、localhost、::1，Origin 僅允許本地來源。權杖每次啟動都會變更。",
+        "Chaque requête exige le jeton d'authentification (Authorization: Bearer ou X-Irodori-Token). L'en-tête Host doit être 127.0.0.1, localhost ou ::1, et l'Origin doit être local. Le jeton change à chaque démarrage du serveur.",
+        "Todas las solicitudes requieren el token de autenticación (Authorization: Bearer o X-Irodori-Token). Host debe ser 127.0.0.1, localhost o ::1, y Origin debe ser local. El token cambia en cada inicio del servidor."
     )
 ];

@@ -162,6 +162,8 @@ CLI での例:
 
 GUI の「オプション設定」→「ローカル HTTP API」から開始/停止できます（GUI 起動時の自動開始も設定可能）。CLI では `irodori-rust serve [--host 127.0.0.1] [--port 9880]`。**ループバック（127.0.0.1 / localhost / ::1）のみ**バインド可能です。
 
+すべてのリクエストに、サーバー起動ごとに生成される認証トークンが必要です。`Authorization: Bearer <token>` または `X-Irodori-Token: <token>` を付けて送信してください。サーバー稼働中は **オプション設定 → ローカル HTTP API** にトークンが表示され（コピーボタンあり）、`irodori-rust serve` は起動時にトークンを出力します。トークンが無い・不一致の場合は HTTP 401 を返します。`Host` ヘッダはループバック（`127.0.0.1`・`localhost`・`[::1]`、ポート任意）のみ許可し、`Origin` ヘッダがある場合はローカルの `http://` オリジンのみ許可します（それ以外は HTTP 403）。トークンは起動ごとに変わり、設定ファイルには保存しません。
+
 | メソッド | パス | 内容 |
 |---|---|---|
 | GET | `/healthz` `/health` | ヘルス JSON |
@@ -202,17 +204,20 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 
 ```powershell
 curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
+  -H "Authorization: Bearer <token>" `
   -H "Content-Type: application/json" `
   -d '{"text":"こんにちは。","model":"irodori-tts-v5-pdd4:q8_0","seed":42}' `
   -o out.wav
 
 curl.exe -sS -X POST http://127.0.0.1:9880/v1/audio/speech `
+  -H "Authorization: Bearer <token>" `
   -H "Content-Type: application/json" `
   -d '{"model":"irodori-tts-v5:q5_k","input":"おはようございます。","voice":"<登録話者名>","instructions":"明るく","response_format":"wav"}' `
   -o speech.wav
 
 # MP3 出力（CBR 192 kbps・44.1 kHz へ変換）
 curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
+  -H "Authorization: Bearer <token>" `
   -H "Content-Type: application/json" `
   -d '{"text":"こんにちは。","response_format":"mp3","mp3_mode":"cbr","mp3_bitrate_kbps":192,"mp3_sample_rate":44100}' `
   -o out.mp3

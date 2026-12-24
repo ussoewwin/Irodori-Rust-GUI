@@ -575,6 +575,7 @@ Start/stop from **Settings → Local HTTP API** in the GUI, or run:
 ```
 
 - **Loopback only**: binding is restricted to `127.0.0.1` / `localhost` / `::1`. The GUI always binds `127.0.0.1`.
+- **Authentication**: every request requires the per-start token (shown in **Settings → Local HTTP API** with a Copy button and printed by `irodori-rust serve`). Send `Authorization: Bearer <token>` (OpenAI-style) or `X-Irodori-Token: <token>`. Missing or invalid token → HTTP 401. `Host` must be a loopback host (`127.0.0.1` / `localhost` / `[::1]`, optional port), and `Origin`, when present, must be a local `http://` origin → otherwise HTTP 403. The token is regenerated on every server start and is not stored in settings.
 - Stop with `Ctrl+C` or the GUI's **Stop API server** button.
 - Requests share the model engine with GUI generation and are processed serially (concurrent requests wait).
 - API synthesis does not use scripts, auto-export, or the reading dictionary; it returns audio bytes directly. If a model is missing, the first request attempts an automatic download.
@@ -680,18 +681,21 @@ With `"stream": true`, the text is split into phrases and synthesized/sent one p
 ```powershell
 # Native API (reference audio, WAV)
 curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
+  -H "Authorization: Bearer <token>" `
   -H "Content-Type: application/json" `
   -d '{"text":"[calm, measured narration]こんにちは。今日はいい天気ですね。","model":"irodori-tts-v5-pdd4:q8_0","reference_audio":"outputs/test_hello.wav","seed":42}' `
   -o out.wav
 
 # Registered voice by name (OpenAI-compatible)
 curl.exe -sS -X POST http://127.0.0.1:9880/v1/audio/speech `
+  -H "Authorization: Bearer <token>" `
   -H "Content-Type: application/json" `
   -d '{"model":"irodori-tts-v5:q5_k","input":"おはようございます。","voice":"落ち着いた男性","instructions":"明るく","response_format":"wav"}' `
   -o speech.wav
 
 # MP3 output (CBR 192 kbps)
 curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
+  -H "Authorization: Bearer <token>" `
   -H "Content-Type: application/json" `
   -d '{"text":"こんにちは。","response_format":"mp3","mp3_mode":"cbr","mp3_bitrate_kbps":192}' `
   -o out.mp3

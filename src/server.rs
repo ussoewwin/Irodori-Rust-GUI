@@ -37,6 +37,7 @@ struct ServerState {
     engine: Arc<Mutex<Engine>>,
     speech_version: String,
     devices: Vec<crate::speech::Device>,
+    token: String,
 }
 
 fn hdr(key: &str, value: impl ToString) -> Header {
@@ -48,12 +49,183 @@ fn respond_json(req: Request, status: u16, value: Value) {
     let response = Response::from_string(body)
         .with_status_code(status)
         .with_header(hdr("Content-Type", "application/json; charset=utf-8"))
-        .with_header(hdr("Cache-Control", "no-store"));
+        .with_header(hdr("Cache-Control", "no-store"))
+        .with_header(hdr("X-Content-Type-Options", "nosniff"));
     let _ = req.respond(response);
 }
 
 fn respond_error(req: Request, status: u16, message: impl Into<String>) {
     respond_json(req, status, json!({"error": message.into()}));
+}
+
+fn header_value<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
+    req.headers()
+        .iter()
+        .find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name))
+        .map(|h| h.value.as_str().trim())
+}
+
+fn host_header_allowed(value: &str) -> bool {
+    let value = value.trim();
+    if value.is_empty() {
+        return false;
+    }
+    if value.eq_ignore_ascii_case("::1") || value.eq_ignore_ascii_case("[::1]") {
+        return true;
+    }
+    if let Some(rest) = value.strip_prefix('[') {
+        let Some((host, tail)) = rest.split_once(']') else {
+            return false;
+        };
+        if !host.eq_ignore_ascii_case("::1") {
+            return false;
+        }
+        if tail.is_empty() {
+            return true;
+        }
+        return tail
+            .strip_prefix(':')
+            .map(|port| !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()))
+            .unwrap_or(false);
+    }
+    let (host, port) = match value.rsplit_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (value, None),
+    };
+    if let Some(port) = port {
+        if port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) {
+            return false;
+        }
+    }
+    host.eq_ignore_ascii_case("127.0.0.1") || host.eq_ignore_ascii_case("localhost")
+}
+
+fn origin_allowed(value: &str) -> bool {
+    let value = value.trim();
+    let Some(rest) = value.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split('/').next().unwrap_or("");
+    host_header_allowed(authority)
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn token_candidates(authorization: Option<&str>, x_token: Option<&str>) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(value) = authorization {
+        if let Some((scheme, rest)) = value.trim().split_once(' ') {
+            let token = rest.trim();
+            if scheme.eq_ignore_ascii_case("Bearer") && !token.is_empty() {
+                out.push(token.to_string());
+            }
+        }
+    }
+    if let Some(value) = x_token {
+        let token = value.trim();
+        if !token.is_empty() {
+            out.push(token.to_string());
+        }
+    }
+    out
+}
+
+fn authorized(req: &Request, token: &str) -> bool {
+    let expected = token.as_bytes();
+    let candidates = token_candidates(
+        header_value(req, "Authorization"),
+        header_value(req, "X-Irodori-Token"),
+    );
+    let mut ok = false;
+    for candidate in candidates {
+        if constant_time_eq(candidate.as_bytes(), expected) {
+            ok = true;
+        }
+    }
+    ok
+}
+
+fn validate_origin(req: &Request) -> Result<(), (u16, String)> {
+    match header_value(req, "Host") {
+        Some(host) if host_header_allowed(host) => {}
+        _ => {
+            return Err((
+                403,
+                "Forbidden: Host header must be loopback (127.0.0.1, localhost, or ::1).".to_string(),
+            ))
+        }
+    }
+    if let Some(origin) = header_value(req, "Origin") {
+        if origin.is_empty() || !origin_allowed(origin) {
+            return Err((403, "Forbidden: cross-origin requests are not allowed.".to_string()));
+        }
+    }
+    Ok(())
+}
+
+fn respond_unauthorized(req: Request) {
+    let body = json!({"error": "Unauthorized: send 'Authorization: Bearer <token>' or 'X-Irodori-Token: <token>'."}).to_string();
+    let response = Response::from_string(body)
+        .with_status_code(401)
+        .with_header(hdr("Content-Type", "application/json; charset=utf-8"))
+        .with_header(hdr("Cache-Control", "no-store"))
+        .with_header(hdr("WWW-Authenticate", "Bearer"))
+        .with_header(hdr("X-Content-Type-Options", "nosniff"));
+    let _ = req.respond(response);
+}
+
+#[cfg(windows)]
+fn fill_random(buf: &mut [u8]) -> bool {
+    #[link(name = "bcrypt")]
+    extern "system" {
+        fn BCryptGenRandom(
+            h_algorithm: *mut core::ffi::c_void,
+            pb_buffer: *mut u8,
+            cb_buffer: u32,
+            dw_flags: u32,
+        ) -> i32;
+    }
+    const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x0000_0002;
+    unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            buf.as_mut_ptr(),
+            buf.len() as u32,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        ) == 0
+    }
+}
+
+#[cfg(not(windows))]
+fn fill_random(buf: &mut [u8]) -> bool {
+    use std::io::Read;
+    match std::fs::File::open("/dev/urandom") {
+        Ok(mut file) => file.read_exact(buf).is_ok(),
+        Err(_) => false,
+    }
+}
+
+fn generate_token() -> Result<String, String> {
+    let mut bytes = [0u8; 32];
+    if !fill_random(&mut bytes) {
+        return Err("Failed to generate a secure authentication token.".to_string());
+    }
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut token = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        token.push(HEX[(b >> 4) as usize] as char);
+        token.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    Ok(token)
 }
 
 fn read_body_json(req: &mut Request) -> Result<Value, (u16, String)> {
@@ -546,7 +718,8 @@ fn handle_oneshot(req: Request, state: &ServerState, parsed: ParsedRequest) {
         .with_header(hdr("Content-Type", mime))
         .with_header(hdr("X-Sample-Rate", out_sr))
         .with_header(hdr("X-TTS-Seed", seed))
-        .with_header(hdr("Cache-Control", "no-store"));
+        .with_header(hdr("Cache-Control", "no-store"))
+        .with_header(hdr("X-Content-Type-Options", "nosniff"));
     let _ = req.respond(response);
 }
 
@@ -626,7 +799,7 @@ fn handle_stream(req: Request, state: &ServerState, parsed: ParsedRequest) {
     };
     let mut writer = req.into_writer();
     let header = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nX-Sample-Rate: {sample_rate}\r\nX-TTS-Segments: {total}\r\nX-TTS-Seed: {seed}\r\nCache-Control: no-store\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+        "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nX-Sample-Rate: {sample_rate}\r\nX-TTS-Segments: {total}\r\nX-TTS-Seed: {seed}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
     );
     if writer.write_all(header.as_bytes()).is_err() {
         return;
@@ -685,6 +858,14 @@ fn handle_synth(mut req: Request, state: &ServerState) {
 }
 
 fn handle_request(mut req: Request, state: &ServerState) {
+    if let Err((status, message)) = validate_origin(&req) {
+        respond_error(req, status, message);
+        return;
+    }
+    if !authorized(&req, &state.token) {
+        respond_unauthorized(req);
+        return;
+    }
     let path = req
         .url()
         .split('?')
@@ -697,7 +878,7 @@ fn handle_request(mut req: Request, state: &ServerState) {
     if is_get {
         match path.as_str() {
             "/" => {
-                let info = "Irodori-Rust local HTTP API\n\nGET  /healthz\nGET  /devices\nGET  /v1/models\nGET  /v1/voices\nPOST /v1/irodori/synthesize\nPOST /v1/audio/speech\n\nPOST /v1/irodori/synthesize JSON example:\n{\n  \"text\": \"こんにちは。今日はいい天気ですね。\",\n  \"model\": \"irodori-tts-v5:q5_k\",\n  \"voice\": \"<registered voice name or id>\",\n  \"style_caption\": \"落ち着いたナレーション\",\n  \"seed\": 42,\n  \"response_format\": \"wav\",\n  \"stream\": false\n}\n\nPOST /v1/audio/speech JSON example (OpenAI-compatible):\n{\n  \"model\": \"irodori-tts-v5:q5_k\",\n  \"input\": \"こんにちは。\",\n  \"voice\": \"<registered voice name or id>\",\n  \"instructions\": \"明るく元気に\",\n  \"speed\": 1.0,\n  \"response_format\": \"wav\"\n}\n\nStreaming: \"stream\": true returns chunked WAV (or PCM24 with response_format=pcm). MP3: set response_format=\"mp3\" (stream=false) with optional mp3_mode (vbr/cbr/abr), mp3_bitrate_kbps, mp3_vbr_quality (0-9), mp3_sample_rate (0=source), mp3_channels (1|2), mp3_bit_reservoir, mp3_joint_stereo.\n";
+                let info = "Irodori-Rust local HTTP API\n\nEvery request requires a loopback Host header and the authentication token.\n  Host: 127.0.0.1 / localhost / ::1 (optional port)\n  Authorization: Bearer <token>   (or X-Irodori-Token: <token>)\nThe token is shown in the GUI Settings (Local HTTP API) and printed by `irodori-rust serve`.\n\nGET  /healthz\nGET  /devices\nGET  /v1/models\nGET  /v1/voices\nPOST /v1/irodori/synthesize\nPOST /v1/audio/speech\n\nPOST /v1/irodori/synthesize JSON example:\n{\n  \"text\": \"こんにちは。今日はいい天気ですね。\",\n  \"model\": \"irodori-tts-v5:q5_k\",\n  \"voice\": \"<registered voice name or id>\",\n  \"style_caption\": \"落ち着いたナレーション\",\n  \"seed\": 42,\n  \"response_format\": \"wav\",\n  \"stream\": false\n}\n\nPOST /v1/audio/speech JSON example (OpenAI-compatible):\n{\n  \"model\": \"irodori-tts-v5:q5_k\",\n  \"input\": \"こんにちは。\",\n  \"voice\": \"<registered voice name or id>\",\n  \"instructions\": \"明るく元気に\",\n  \"speed\": 1.0,\n  \"response_format\": \"wav\"\n}\n\nStreaming: \"stream\": true returns chunked WAV (or PCM24 with response_format=pcm). MP3: set response_format=\"mp3\" (stream=false) with optional mp3_mode (vbr/cbr/abr), mp3_bitrate_kbps, mp3_vbr_quality (0-9), mp3_sample_rate (0=source), mp3_channels (1|2), mp3_bit_reservoir, mp3_joint_stereo.\n";
                 let resp = Response::from_string(info)
                     .with_status_code(200)
                     .with_header(hdr("Content-Type", "text/plain; charset=utf-8"));
@@ -785,7 +966,7 @@ pub fn start_server(
     engine: Arc<Mutex<Engine>>,
     host: &str,
     port: u16,
-) -> Result<(String, Arc<AtomicBool>), String> {
+) -> Result<(String, Arc<AtomicBool>, String), String> {
     let host_trim = host.trim();
     if !matches!(host_trim, "127.0.0.1" | "localhost" | "::1") {
         return Err(t("HTTP API はローカル接続専用です（host は 127.0.0.1 / localhost / ::1 のみ）。").to_string());
@@ -793,6 +974,7 @@ pub fn start_server(
     if port == 0 {
         return Err(t("ポート番号を 1～65535 で指定してください。").to_string());
     }
+    let token = generate_token()?;
     let addr = if host_trim.contains(':') {
         format!("[{host_trim}]:{port}")
     } else {
@@ -816,6 +998,7 @@ pub fn start_server(
         engine,
         speech_version,
         devices,
+        token: token.clone(),
     });
     std::thread::spawn(move || {
         while !cancel_bg.load(Ordering::Relaxed) {
@@ -826,7 +1009,7 @@ pub fn start_server(
             }
         }
     });
-    Ok((bound, cancel))
+    Ok((bound, cancel, token))
 }
 
 
@@ -894,5 +1077,65 @@ mod tests {
         .is_err());
         assert!(parse_request(&root, &json!({"text": "x", "continuation_wav": "a.wav"})).is_err());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn security_validation_helpers() {
+        for ok in [
+            "127.0.0.1",
+            "127.0.0.1:9880",
+            "localhost",
+            "LOCALHOST:9880",
+            "[::1]",
+            "[::1]:9880",
+            "::1",
+        ] {
+            assert!(host_header_allowed(ok), "host should be allowed: {ok}");
+        }
+        for bad in [
+            "",
+            "evil.com",
+            "localhost.evil.com",
+            "127.0.0.1.evil.com",
+            "127.0.0.1:abc",
+            "127.0.0.1:",
+            "10.0.0.1:9880",
+            "[2001:db8::1]:9880",
+            "http://localhost",
+        ] {
+            assert!(!host_header_allowed(bad), "host should be rejected: {bad}");
+        }
+        for ok in [
+            "http://127.0.0.1:9880",
+            "http://localhost",
+            "http://localhost:9880",
+            "http://[::1]:9880",
+        ] {
+            assert!(origin_allowed(ok), "origin should be allowed: {ok}");
+        }
+        for bad in [
+            "null",
+            "https://evil.com",
+            "http://localhost.evil.com",
+            "http://127.0.0.1.evil.com:9880",
+            "file://x",
+            "",
+        ] {
+            assert!(!origin_allowed(bad), "origin should be rejected: {bad}");
+        }
+        assert!(constant_time_eq(b"same-token", b"same-token"));
+        assert!(!constant_time_eq(b"short", b"longer-token"));
+        assert!(!constant_time_eq(b"token-a", b"token-b"));
+        assert_eq!(token_candidates(Some("Bearer abc"), None), vec!["abc".to_string()]);
+        assert_eq!(
+            token_candidates(Some("bearer  xyz "), Some("custom-token")),
+            vec!["xyz".to_string(), "custom-token".to_string()]
+        );
+        assert!(token_candidates(Some("Basic abc"), Some("")).is_empty());
+        assert!(token_candidates(Some("Bearer    "), None).is_empty());
+        let token = generate_token().unwrap();
+        assert_eq!(token.len(), 64);
+        assert!(token.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(token, generate_token().unwrap());
     }
 }
