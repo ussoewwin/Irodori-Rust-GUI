@@ -2,7 +2,7 @@
 
 [日本語版](USAGE.ja.md) ｜ [README (English)](../README.md) ｜ [README (日本語)](../ja/README.md)
 
-This manual covers every feature, setting, data format, HTTP API endpoint, CLI command, and troubleshooting step of Irodori-Rust-GUI v1.0.1.
+This manual covers every feature, setting, data format, HTTP API endpoint, CLI command, and troubleshooting step of Irodori-Rust-GUI v1.0.2.
 
 ---
 
@@ -72,7 +72,7 @@ The window consists of **six regions** from top to bottom and left to right:
 
 | # | Region | What is shown in the screenshot above | Role |
 |---|---|---|---|
-| 1 | **Top bar** | Rabbit icon, `Irodori-Rust v1.0.1`, `Device: [Auto (GPU first) ▼]`, `Idle` | Always visible on every tab. While a job (generation, download, voice design) is running it shows a spinner, the task label, a **Stop** button and a progress bar with %. Errors and completion messages appear directly under this bar (red for errors, gray otherwise). |
+| 1 | **Top bar** | Rabbit icon, `Irodori-Rust v1.0.2`, `Device: [Auto (GPU first) ▼]`, `Idle` | Always visible on every tab. While a job (generation, download, voice design) is running it shows a spinner, the task label, a **Stop** button and a progress bar with %. Errors and completion messages appear directly under this bar (red for errors, gray otherwise). |
 | 2 | **Left navigation menu** | Six tab buttons, `Open output folder`, `Voices: N`, `Models: X / 9`, and the rabbit logo at the bottom | Switches the main panel. Shows the registered voice count and `Models: X / 9` (`X` = currently downloaded models, `9` = total supported models). `X` updates in real time (checked every 0.5 s without launching external tools) when models are added or removed via the GUI, MCP, CLI, or file explorer. Opens the export folder (`outputs/exports` by default) in Windows Explorer. The rabbit logo appears when enough vertical space remains. |
 | 3 | **Script toolbar (row 1 & 2)** | `Script name:`, `New script`, `Save`, `↶ Undo`, `↷ Redo` / `Save input data…`, `Load input data…`, `Save combined WAV…`, `Save combined MP3…`, `Save combined ZIP…`, `■ Stop playback` | Script-level operations (see 6.1 for each button). Only shown on the **Audio** tab. |
 | 4 | **Line selector & edit buttons** | `Lines: 1. ...`, `2. ...`, `3. ...` / `+ Add`, `↑ Up`, `↓ Down`, `Duplicate`, `Delete`, `Auto-split long text` | Switch the active card or add/reorder/duplicate/delete cards, or run long-text auto-split generation. Only shown on the **Audio** tab. |
@@ -124,7 +124,7 @@ The window consists of **six regions** from top to bottom and left to right:
 **What you see in the screenshot:**
 - Heading `Models (9 Irodori-TTS v5 models, all MIT)` with **Refresh** on its right, and left-menu counts `Voices: N` and `Models: X / 9` (the bottom-left model count updates immediately on download, delete, or Refresh, and also within 0.5 s for external changes).
 - Each family is ordered by precision (F16 → Q8_0 → Q5_K). The **top card in this screenshot is `Standard v5 (full-size, F16)`** (`[F16 / approx. 2.75 GB]` `Default 40 steps`, description `Non-quantized FP16 full-size GGUF...`), showing green **Downloaded** and **Delete** because F16 is downloaded.
-- Below it are **`Standard v5 (high quality, Q8_0)`** (`Not downloaded (1581.5 MB)` with **Download**), **`Standard v5 (standard, Q5_K, recommended)`** (**Downloaded** with **Delete**), and then **`Official fast v5-MF (4 steps, F16)`** (`Not downloaded (2601.0 MB)`) and **`Official fast v5-MF (4 steps, Q8_0)`** (`Not downloaded (1571.2 MB)`), all five cards fully visible above the bottom edge. Scroll down to see the remaining cards (PDD-4 F16 / Q8_0, PDD-2 F16 / Q8_0).
+- Below it are **`Standard v5 (high quality, Q8_0)`** (`Not downloaded (1581.5 MB)` with **Download**), **`Standard v5 (standard, Q5_K, recommended)`** (`Not downloaded (1192.6 MB)` with **Download** in this screenshot), **`Official fast v5-MF (4 steps, F16)`** (`Not downloaded (2601.0 MB)`), and **`Official fast v5-MF (4 steps, Q8_0)`** (`Not downloaded (1571.2 MB)`), with the top of the 6th card (PDD-4) just visible at the bottom edge. In this screenshot only F16 is downloaded so the left menu reads `Models: 1 / 9` (the count reflects your downloaded models). Scroll down to see the remaining cards (PDD-4 F16 / Q8_0, PDD-2 F16 / Q8_0).
 
 - **Refresh** reloads the catalog and download status.
 - Press **Download** on an unfetched model.
@@ -223,7 +223,7 @@ Each candidate reads a **fixed Japanese sample sentence** (`REGISTRATION_SAMPLE_
 <img src="images/en/01-editor-effects.png" alt="Audio editor top area in English UI" width="500">
 
 **Reading the screenshot's top rows (they never scroll with the card body):**
-- **Row 1 (Script toolbar)**: `Script name: [ Multi-speaker demo ]`, **New script**, **Save**, separator, **↶ Undo**, **↷ Redo** (grayed out when the undo/redo stack is empty).
+- **Row 1 (Script toolbar)**: `Script name: [ 3-speaker demo ]`, **New script**, **Save**, separator, **↶ Undo**, **↷ Redo** (grayed out when the undo/redo stack is empty).
 - **Row 2 (I/O and bundle buttons)**: **Save input data…**, **Load input data…**, separator, **Save combined WAV…**, **Save combined MP3…**, **Save combined ZIP…**, separator, **■ Stop playback** (stops preview audio playback; model cancellation during generation is done via **Stop** in the top bar). The **Load input data…** dialog opens in the workspace-relative `outputs/text` folder by default.
 
 - **Row 3 (`Lines:` selector)**: one clickable label per card showing its number and the first 18 characters of its text (e.g. `1. Good morning! What…`). The currently selected card's label is highlighted in blue. Clicking one switches which card is shown below without generating anything.
@@ -236,7 +236,7 @@ Each candidate reads a **fixed Japanese sample sentence** (`REGISTRATION_SAMPLE_
 - **Line list**: click a card to select it. **+ Add**, **↑ Up / ↓ Down**, **Duplicate**, **Delete**, and **Auto-split long text** are available.
 - Each card corresponds to one synthesis (one line).
 
-> Scripts auto-save on every change. On launch the app restores `last_project` from `config/settings.json`. There is no UI to browse and open other saved scripts in v1.0.1 (their JSON remains under `projects/`).
+> Scripts auto-save on every change. On launch the app restores `last_project` from `config/settings.json`. There is no UI to browse and open other saved scripts in v1.0.2 (their JSON remains under `projects/`).
 
 ### 6.2 Card fields
 
@@ -534,7 +534,7 @@ Open **`Settings`** (`オプション設定`) in the left menu.
 
 <img src="images/en/06-settings.png" alt="Settings tab in English UI" width="500">
 
-**What you see in the screenshot**: `06-settings.png` is captured with **Output format** set to `MP3` so the MP3 quality panel is expanded. At the very top edge the bottom half of `Lightweight decoder (for PDD)` (`Standard (original decoder)`) is partially visible. Below it, from top to bottom, are `Color theme` (`Light`), `UI scale` (`110%` — the fresh-install default is `125%`), `Auto export` (checked), `Save location` (`Custom save location` unchecked, `Choose folder…` and the disabled `Absolute path` box), `File name pattern` (`Custom pattern` unchecked, showing `$連番$_$話者名$_$日付$` and the token list), `Save text` (unchecked), `Gap between lines in bundle WAV` (`0.00 s`), and **`Output format`** (`MP3`). Under it sits the expanded **`MP3 audio quality settings`** panel (`Bitrate mode: VBR (variable bitrate, recommended)`, `VBR quality: 2`, `Sample rate: Keep source sample rate`, `Channels: Mono (1 ch)`, and an `MP3` row label containing `Use bit reservoir` checked and `Joint stereo` checked but grayed out because Channels is mono) followed by the MP3 explanation text. The **Local HTTP API** box (`Start the API server automatically when the GUI starts (127.0.0.1 only)` unchecked, `Port: 9880`, **Start API server** enabled, **Stop API server** grayed out with `API server stopped`) and the **Save settings** / **Unload model from memory** buttons are also visible below the panel, with no further scrolling needed. Scrolling up shows `Language`, `Device` and `Lightweight decoder (for PDD)`. Selecting `WAV (24bit PCM)` as Output format hides the MP3 panel.
+**What you see in the screenshot**: `06-settings.png` is captured with **Output format** set to `MP3` so the MP3 quality panel is expanded. From the top are `Language` (`Japanese`), `Device` (`Auto (GPU first)`), and `Lightweight decoder (for PDD)` (`Standard (original decoder)`). Below them, from top to bottom, are `Color theme` (`Light`), `UI scale` (`110%` — the fresh-install default is `125%`), `Auto export` (checked), `Save location` (`Custom save location` unchecked, `Choose folder…` and the disabled `Absolute path` box), `File name pattern` (`Custom pattern` unchecked, showing `$連番$_$話者名$_$日付$` and the token list), `Save text` (unchecked), `Gap between lines in bundle WAV` (`0.00 s`), and **`Output format`** (`MP3`). Under it sits the expanded **`MP3 audio quality settings`** panel (`Bitrate mode: VBR (variable bitrate, recommended)`, `VBR quality: 2`, `Sample rate: Keep source sample rate`, `Channels: Mono (1 ch)`, and an `MP3` row label containing `Use bit reservoir` checked and `Joint stereo` checked but grayed out because Channels is mono) followed by the MP3 explanation text. The **Local HTTP API** box (`Start the API server automatically when the GUI starts (127.0.0.1 only)` unchecked, `Port: 9880`, **Start API server** enabled, **Stop API server** grayed out with `API server stopped`). With the MP3 panel expanded, the **Save settings** and **Unload model from memory** buttons appear when you scroll down slightly; selecting `WAV (24bit PCM)` hides the MP3 panel so they fit on one screen.
 
 | Setting | Default | Description |
 |---|---|---|
@@ -599,7 +599,7 @@ Start/stop from **Settings → Local HTTP API** in the GUI, or run:
 ```json
 {
   "status": "healthy",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "speech_cpp": "0.19.0",
   "models": "standard v5 / v5-MF / PDD-4 / PDD-2"
 }
@@ -889,7 +889,7 @@ Actual response shape when requesting `"2025-06-18"` (the long `instructions` st
     "serverInfo": {
       "name": "irodori-rust",
       "title": "Irodori-Rust-GUI",
-      "version": "1.0.1"
+      "version": "1.0.2"
     },
     "instructions": "Irodori-Rust-GUI MCP server for local Irodori-TTS v5 speech synthesis. ..."
   }
@@ -1132,7 +1132,7 @@ Every tool validates `arguments` strictly against `inputSchema` from `tools/list
 
 - **`get_status`** (read-only)
   - **Arguments**: none (`{}`).
-  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "1.0.1"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 28-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `9` (`models::MODELS.len()`); `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
+  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "1.0.2"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 28-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `9` (`models::MODELS.len()`); `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
     - `engine` is `{speech_cpp_version, loaded_model, devices: [{name, kind, description, total_bytes, free_bytes}]}` on success, or **`{error: "<message>"}`** if engine initialization (`speech.dll` load) fails. Even in that failure case `get_status` returns `isError: false` with `ok: true`.
   - **Notes**: First call loads `speech.dll` (does not load a model yet, so no model VRAM is allocated). Model status queries spawn `speech.exe models --json` briefly.
 
@@ -1631,7 +1631,7 @@ When unset, the app searches up to five parent folders of the executable for `ru
 
 ---
 
-## 16. Limitations (v1.0.1)
+## 16. Limitations (v1.0.2)
 
 - HTTP `response_format` supports `wav`, `pcm` and non-streaming `mp3` (no FLAC / OGG output; `mp3` cannot be used with `stream=true`). All MP3 export requires FFmpeg with `libmp3lame`. GUI `Save combined ZIP…` always stores WAVs (combined MP3 is saved directly as `.mp3`).
 - No WebSocket streaming (HTTP chunked only).
