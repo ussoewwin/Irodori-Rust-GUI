@@ -876,6 +876,7 @@ pub const TAG_STARTERS: [&str; 12] = [
 pub const TAG_SUGGESTION_LIMIT: usize = 12;
 
 /// Official Voice caption examples (English) from Irodori-TTS docs/inference.md (`### Voice caption` block).
+#[cfg(test)]
 pub const VOICE_CAPTION_EXAMPLES_EN: [&str; 6] = [
     "A high-pitched, youthful feminine voice with a bright, clear resonance and a smooth texture.",
     "A deep, low-pitched adult masculine voice with chest resonance and a slightly raspy texture.",
@@ -886,6 +887,7 @@ pub const VOICE_CAPTION_EXAMPLES_EN: [&str; 6] = [
 ];
 
 /// Official Voice caption examples (Japanese) from Irodori-TTS docs/inference.md, README.md, voice.md, training.md and running.md (command, API and inline caption examples).
+#[cfg(test)]
 pub const VOICE_CAPTION_EXAMPLES_JA: [&str; 14] = [
     "明るく澄んだ響きを持つ、高めの若い女性の声。濁りのない、なめらかでクリアな質感。",
     "低めの音域を持つ成人男性の声。響きは重厚で温かみがあり、かすかな掠れが混じっている。",
@@ -2478,6 +2480,11 @@ mod tests {
                 _ => &VOICE_CAPTION_EXAMPLES_DISPLAY_ES[..],
             });
         }
+        // Official source arrays map to the exact documented positions in the UI tables.
+        assert_eq!(&STYLE_CAPTION_EXAMPLES_APPLY[..14], &STYLE_CAPTION_EXAMPLES_JA[..]);
+        assert_eq!(&VOICE_CAPTION_EXAMPLES_APPLY[..14], &VOICE_CAPTION_EXAMPLES_JA[..]);
+        assert_eq!(&STYLE_CAPTION_EXAMPLES_DISPLAY_EN[14..], &STYLE_CAPTION_EXAMPLES_EN[..]);
+        assert_eq!(&VOICE_CAPTION_EXAMPLES_DISPLAY_EN[14..], &VOICE_CAPTION_EXAMPLES_EN[..]);
         // Official source arrays are fully included in the corresponding UI tables.
         for x in STYLE_CAPTION_EXAMPLES_EN {
             assert!(STYLE_CAPTION_EXAMPLES_DISPLAY_EN.contains(&x), "official EN style missing from EN display: {x}");

@@ -242,9 +242,9 @@ Each candidate reads a **fixed Japanese sample sentence** (`REGISTRATION_SAMPLE_
 
 | Field | Description |
 |---|---|
-| Text to read (tags allowed) | Line to speak. Official inline tags (English, lower case): free-form `[...]` (delivery or event tags) and the 7 scoped tags `<whisper>` `<emphasis>` `<soft>` `<fast>` `<slow>` `<stress>` `<forceful>` (apply up to their closing tag; nestable). The tag buttons below the box insert tags, and typing `[` or `<` suggests tags from the official `docs/tags.csv`. Tag mistakes show warnings and untagged text shows a hint |
+| Text to read (tags allowed) | Line to speak. Official inline tags (English, lower case): free-form `[...]` (delivery or event tags) and the 7 scoped tags `<whisper>` `<emphasis>` `<soft>` `<fast>` `<slow>` `<stress>` `<forceful>` (apply up to their closing tag; nestable). The tag buttons below the box or the official tagged text examples dropdown (137 examples, inserted at the caret) insert text/tags, and typing `[` or `<` suggests tags from the official `docs/tags.csv`. Tag mistakes show warnings and untagged text shows a hint |
 | Voice | Registered speaker. Missing/unregistered voices show a warning and block generation |
-| Style Caption (empty = voice style) | Per-card style; falls back to the voice's Style Caption when empty |
+| Style Caption (empty = voice style) | Per-card style; falls back to the voice's Style Caption when empty. Can also be appended from the official Style Caption examples dropdown (24 items, labels translated into the UI language, applied caption text in Japanese) |
 | Continue from previous line | Enabled on card 2 and later. Conditions on the previous card's rendered audio and text (the previous card must be generated first) |
 | Speed | 0.75–1.50×; pitch-preserving `atempo` via FFmpeg (no FFmpeg needed at 1.0) |
 | Trailing silence | 0–10 seconds appended after the audio |
