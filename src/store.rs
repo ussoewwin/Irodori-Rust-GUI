@@ -1777,7 +1777,7 @@ pub fn estimate_seconds(text: &str, dict: &Dictionary, scale: f64) -> f64 {
         total += char_seconds(ch);
         i += ch.len_utf8();
     }
-    (total * scale.max(1.0) * 10.0).round() / 10.0
+    (total * scale * 10.0).round() / 10.0
 }
 
 #[derive(Clone)]
@@ -1898,7 +1898,7 @@ pub fn split_for_model_limits(
         slice.iter().map(|p| p.raw.as_str()).collect()
     };
     let fits = |slice: &[Piece]| -> Result<bool, String> {
-        let sec: f64 = slice.iter().map(|p| p.sec).sum::<f64>() * scale.max(1.0);
+        let sec: f64 = slice.iter().map(|p| p.sec).sum::<f64>() * scale;
         if sec > max_seconds + 1e-6 {
             return Ok(false);
         }

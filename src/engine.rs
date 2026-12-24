@@ -120,14 +120,6 @@ impl Engine {
         })
     }
 
-    /// Count tokens using the already-loaded model's tokenizer (returns None when no model
-    /// is loaded or counting fails). Used to keep continuation transcripts within token limits.
-    pub fn loaded_model_token_count(&self, text: &str) -> Option<usize> {
-        let m = self.model.as_ref()?;
-        let info = self.lib.model_info(m.handle).ok()?;
-        info.text_tokens(text).ok().map(|(n, _)| n)
-    }
-
     /// Read tokenizer / model limits from a GGUF file via `speech_model_info_open`
     /// (no weights loaded, no GPU memory used) reusing the already-loaded speech library.
     pub fn with_file_model_info<T>(

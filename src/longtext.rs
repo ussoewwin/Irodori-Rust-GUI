@@ -84,15 +84,26 @@ pub fn plan_condition_chunks(
                             })
                     };
                     let counter_ref: store::TokenCounter<'_> = &counter;
+                    // Explicit manual duration (`seconds`) is fixed per pass by the user: do not split on
+                    // duration estimate (only the token limit can trigger a split).
+                    let max_sec_for_split = if generation.seconds.is_some() {
+                        f64::INFINITY
+                    } else {
+                        max_sec
+                    };
                     let parts = store::split_for_model_limits(
                         condition_text,
                         &empty_dict,
                         generation.duration_scale,
                         max_tok,
-                        max_sec,
+                        max_sec_for_split,
                         Some(counter_ref),
                     )?;
-                    let parts = refine_parts(parts, &empty_dict, max_sec, max_tok, &counter, 0)?;
+                    let parts = if generation.seconds.is_some() {
+                        parts
+                    } else {
+                        refine_parts(parts, &empty_dict, max_sec, max_tok, &counter, 0)?
+                    };
                     Ok((parts, limits))
                 });
             return match result {
@@ -232,7 +243,8 @@ fn tag_end(s: &str, i: usize) -> Option<usize> {
 
 /// Synthesize one logical text to one raw waveform: if `condition_text` fits model limits,
 /// run a single pass (with `tx` progress); otherwise split minimally, synthesize chunks one
-/// after another in order (chaining continuation audio), and concatenate them with 300 ms gaps.
+/// after another in order (each chunk generated independently; no continuation chaining of
+/// synthesized audio, only chunk 1 inherits user-requested continuation), joined with 300 ms gaps.
 /// Returned audio has NO effects/speed/silence applied so the caller applies them once to the
 /// joined audio.
 pub fn synthesize_auto_joined(
@@ -268,8 +280,6 @@ pub fn synthesize_auto_joined(
     let mut rate: u32 = 0;
     let mut first_seed = 0i64;
     let mut last_device = String::new();
-    let mut prev_raw = base_job.continuation_wav.clone();
-    let mut prev_text = base_job.original_text.clone();
 
     for (i, chunk) in chunks.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
@@ -282,21 +292,14 @@ pub fn synthesize_auto_joined(
             });
         }
 
-        let mut generation = base_job.generation.clone();
-        if total > 1 {
-            generation.seconds = None;
-        }
-        let mut cont_wav = prev_raw.clone();
-        let mut orig_text = prev_text.clone();
-        if limits.max_tokens > 0 && i > 0 {
-            if let Some(orig) = &orig_text {
-                let combined = format!("{}{}", orig, chunk);
-                if eng.loaded_model_token_count(&combined).map(|n| n > limits.max_tokens).unwrap_or(false) {
-                    cont_wav = None;
-                    orig_text = None;
-                }
-            }
-        }
+        // Independent generation per chunk: never chain model output into the next chunk's
+        // continuation (chaining synthesized audio degrades audio quality downstream).
+        let generation = base_job.generation.clone();
+        let (cont_wav, orig_text) = if i == 0 {
+            (base_job.continuation_wav.clone(), base_job.original_text.clone())
+        } else {
+            (None, None)
+        };
         let synth = SynthJob {
             text: chunk.clone(),
             model_id: base_job.model_id.clone(),
@@ -352,8 +355,6 @@ pub fn synthesize_auto_joined(
             combined.extend(std::iter::repeat(0.0f32).take(gap_n));
         }
         combined.extend_from_slice(&out.audio);
-        prev_raw = Some(raw_path);
-        prev_text = Some(chunk.clone());
     }
 
     Ok((
