@@ -14,7 +14,7 @@
 
 **Rust** で書かれた Windows 向けネイティブデスクトップ音声スタジオです。推論エンジンは **speech.cpp v0.19.0**（GGML / Vulkan / CPU、MIT License）を `speech.dll` の C ABI 経由で呼び出します。
 
-**ドキュメント:** [使用解説書（日本語）](../docs/USAGE.ja.md) ｜ [User Guide (English)](../docs/USAGE.md) ｜ [Changelog](../md/changelog.md)
+**ドキュメント:** [使用解説書（日本語）](../md/USAGE.ja.md) ｜ [User Guide (English)](../md/USAGE.md) ｜ [Changelog](../md/changelog.md)
 
 - 対応モデル（すべて MIT・厳選 9 種 — 各系統とも Q8_0 ではなく最大精度の非量子化フルサイズ F16 を選択可能）
   - 標準 v5（40 ステップ・**F16** / Q8_0 / Q5_K）— 言葉からの声作成・CFG 対応（F16 は非量子化フルサイズの最高精度版・約 2.75 GB）
@@ -40,20 +40,20 @@
 
 | メイン画面：「音声作成」タブ（エディタ・音声効果） | セリフの文章・話者・生成操作 |
 |---|---|
-| <a href="../docs/images/ja/01-editor-effects.png"><img src="../docs/images/ja/01-editor-effects.png" alt="音声作成タブと音声効果（日本語 UI）" width="500"></a> | <a href="../docs/images/ja/02-editor-text.png"><img src="../docs/images/ja/02-editor-text.png" alt="読み上げ文章・話者・生成ボタン（日本語 UI）" width="500"></a> |
+| <a href="../md/images/ja/01-editor-effects.png"><img src="../md/images/ja/01-editor-effects.png" alt="音声作成タブと音声効果（日本語 UI）" width="500"></a> | <a href="../md/images/ja/02-editor-text.png"><img src="../md/images/ja/02-editor-text.png" alt="読み上げ文章・話者・生成ボタン（日本語 UI）" width="500"></a> |
 | 上部バー・ウサギロゴのある左メニュー・台本ツールバー（**まとめWAV保存…**・**まとめMP3保存…**・**まとめZIP保存…** を含む）・スクロール領域先頭の「音声効果」縦スライダー。 | 音声効果パネルの下へスクロールした位置。「読み上げ文章」（タグボタン `<whisper>`…`<forceful>`＋`[...]`・公式のタグ付き例文ドロップダウン・補完の注記・タグ検査・ヒント付き）「話者」「話し方（Style Caption）」（公式例文 24 件のドロップダウン付き・UI 言語別に翻訳表示）「タグとキャプションの書き方（公式仕様）」「前のセリフの続きとして生成」「話速」「終了無音」「生成設定（全カード共通）」「このセリフを生成」「すべて生成」「長文を分割・生成・結合」（右端のボタンは一番下の生成ボタン行に配置。モデル上限超過時のみ分割し、順番に生成して 1 つの音声ファイルに結合します）。 |
 
 | 「声の登録・管理」タブ | 「モデル」タブ |
 |---|---|
-| <a href="../docs/images/ja/03-voices.png"><img src="../docs/images/ja/03-voices.png" alt="声の登録・管理タブ（日本語 UI）" width="500"></a> | <a href="../docs/images/ja/04-models.png"><img src="../docs/images/ja/04-models.png" alt="モデルタブ（日本語 UI）" width="500"></a> |
+| <a href="../md/images/ja/03-voices.png"><img src="../md/images/ja/03-voices.png" alt="声の登録・管理タブ（日本語 UI）" width="500"></a> | <a href="../md/images/ja/04-models.png"><img src="../md/images/ja/04-models.png" alt="モデルタブ（日本語 UI）" width="500"></a> |
 | 登録済みの声の一覧（図では 3 件・試聴／削除）と「新しい声を登録する」（名前・モデル・話し方）のうち、**手元の音声・動画からクローン登録（1〜120秒）** が開いた状態（音声・動画ファイル欄と「選ぶ…」、チェックが入った「人声のみ抽出（BGM・音楽を除去）」、初回モデル取得の説明、「この音声で登録」ボタンが写っています）と、その下の閉じたボイスデザインの折りたたみ。一覧で声をクリックすると「選択中の声を編集」（変更を保存・別の音声で置き換え・「人声のみ抽出で置き換え」チェック・アイコン設定）が現れます。 | 9 種の MIT モデル（フルサイズ F16 を含む）の取得状況（ダウンロード済み／未取得）、サイズ、「ダウンロード」「削除」ボタンと保存場所。 |
 
 | 「読み辞書」タブ | 「オプション設定」タブ |
 |---|---|
-| <a href="../docs/images/ja/05-dictionary.png"><img src="../docs/images/ja/05-dictionary.png" alt="読み辞書タブ（日本語 UI）" width="500"></a> | <a href="../docs/images/ja/06-settings.png"><img src="../docs/images/ja/06-settings.png" alt="オプション設定タブ（日本語 UI）" width="500"></a> |
+| <a href="../md/images/ja/05-dictionary.png"><img src="../md/images/ja/05-dictionary.png" alt="読み辞書タブ（日本語 UI）" width="500"></a> | <a href="../md/images/ja/06-settings.png"><img src="../md/images/ja/06-settings.png" alt="オプション設定タブ（日本語 UI）" width="500"></a> |
 | 表記→読み方の置換（`[...]`・`<soft>` などのタグを壊さず本文だけを置換）。 | 「出力形式」を `MP3` に設定した状態：先頭から `言語 (Language)`（`日本語`）・`実行機器`（`自動（GPU優先）`）・`軽量デコーダ（PDD向け）`（`標準（原版デコーダ）`）・画面の配色（`ライト`）・UIの表示倍率（`110%`）・自動書き出し（チェック ON）・保存先・ファイル名パターン・テキスト保存・まとめWAVのセリフ間の無音（`0.00 s`）・**出力形式**（`MP3`）と、展開された **MP3 音質設定** パネル（ビットレート方式・VBR 品質・サンプリングレート・チャンネル数・ビットリザーバ ON／ジョイントステレオはグレー）、さらに下に **ローカル HTTP API** 欄（`ポート: 9880`・「API サーバーを開始」・「API サーバーを停止」・`API サーバー停止中`）まで写っています。「設定を保存」「モデルをメモリから解放」ボタンは MP3 パネルを開いた状態では画面内に収まらず、下へスクロールすると表示されます。 |
 
-各画面の詳しい操作手順（同じ日本語 UI の画像つき）は **[使用解説書（日本語）](../docs/USAGE.ja.md)** に掲載しています。
+各画面の詳しい操作手順（同じ日本語 UI の画像つき）は **[使用解説書（日本語）](../md/USAGE.ja.md)** に掲載しています。
 
 ## ビルド
 
@@ -1048,7 +1048,7 @@ Irodori-Rust-GUI/
 │   ├── store.rs     # 設定・話者・台本・読み辞書・モデル上限判定の分割・書き出し
 │   ├── longtext.rs  # モデル上限判定（speech_model_info_open）・チャンク順次生成と結合
 │   └── audio.rs     # WAV I/O・FFmpeg・WASAPI 再生
-├── docs/            # 使用解説書（日本語: USAGE.ja.md / English: USAGE.md）
+├── md/              # 使用解説書（USAGE.md / USAGE.ja.md）・画像・changelog・リリースノート
 ├── runtime/speech/  # speech.cpp v0.19.0 バイナリ（MIT・Vulkan/CPU）
 ├── runtime/speech-cuda/  # speech.cpp v0.19.0 バイナリ（MIT・CUDA・CUDA 13 ランタイム DLL が必要）
 ├── assets/fonts/    # Zen Maru Gothic（SIL OFL 1.1）

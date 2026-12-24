@@ -14,7 +14,7 @@
 
 A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engine is **speech.cpp v0.19.0** (GGML / Vulkan / CPU, MIT License), called through the C ABI of `speech.dll`.
 
-**Documentation:** [User Guide (English)](docs/USAGE.md) ｜ [使用解説書（日本語）](docs/USAGE.ja.md) ｜ [Changelog](md/changelog.md)
+**Documentation:** [User Guide (English)](md/USAGE.md) ｜ [使用解説書（日本語）](md/USAGE.ja.md) ｜ [Changelog](md/changelog.md)
 
 - Supported models (9 curated MIT GGUF models — every family offers full-size non-quantized F16 alongside Q8_0, plus Q5_K for standard v5)
   - Standard v5 (40 steps, F16 / Q8_0 / Q5_K) — voice design from captions, CFG; **F16** is the maximum-quality non-quantized full-size model (~2.75 GB)
@@ -40,20 +40,20 @@ All screenshots on this page are from the **English UI** (switch in **Settings �
 
 | Main screen — **Audio** tab (editor & voice effects) | Card text, voice & generation controls |
 |---|---|
-| <a href="docs/images/en/01-editor-effects.png"><img src="docs/images/en/01-editor-effects.png" alt="Audio editor and voice effects (English UI)" width="500"></a> | <a href="docs/images/en/02-editor-text.png"><img src="docs/images/en/02-editor-text.png" alt="Text, voice, speed and generation buttons (English UI)" width="500"></a> |
+| <a href="md/images/en/01-editor-effects.png"><img src="md/images/en/01-editor-effects.png" alt="Audio editor and voice effects (English UI)" width="500"></a> | <a href="md/images/en/02-editor-text.png"><img src="md/images/en/02-editor-text.png" alt="Text, voice, speed and generation buttons (English UI)" width="500"></a> |
 | Top toolbar, left navigation with rabbit logo, script toolbar (incl. **Save combined WAV…**, **Save combined MP3…**, **Save combined ZIP…**) and the **Voice effects** vertical sliders at the top of the scroll area. | Below the effects panel (scroll down): **Text to read** with the tag buttons (`<whisper>`…`<forceful>` and `[...]`) and the official tagged text examples dropdown, autocomplete note and tag checks, **Voice**, **Style Caption** with the official example dropdown (all 24 official examples, labels translated into the current UI language), **Continue from previous line**, **Speed**, **Trailing silence**, **Generation settings (all lines)** and the **Generate this line** / **Generate all** / **Split, generate & join** buttons (the last one is in the bottom generate-button row: splits long text only when model limits are exceeded, synthesizes chunks sequentially and joins them into one audio file). |
 
 | **Voices** tab | **Models** tab |
 |---|---|
-| <a href="docs/images/en/03-voices.png"><img src="docs/images/en/03-voices.png" alt="Voices tab (English UI)" width="500"></a> | <a href="docs/images/en/04-models.png"><img src="docs/images/en/04-models.png" alt="Models tab (English UI)" width="500"></a> |
+| <a href="md/images/en/03-voices.png"><img src="md/images/en/03-voices.png" alt="Voices tab (English UI)" width="500"></a> | <a href="md/images/en/04-models.png"><img src="md/images/en/04-models.png" alt="Models tab (English UI)" width="500"></a> |
 | Registered voices (3 in the figure) with **Preview** / **Delete** and **Register a new voice** (Name, Models, Style Caption) with **Clone from local audio or video (1–120 s)** expanded: the `Audio / video file:` field and **Choose…**, the checked **Extract vocals only (remove music/BGM)** box (on by default) and **Register with this audio**, plus the voice-design collapsible below. Clicking a voice opens **Edit selected voice** (`Save changes`, `Replace audio`, `Replace after vocal extraction`, icon buttons). | The 9 MIT models (full-size F16 included) with `Downloaded` / `Not downloaded` status, size, **Download** / **Delete** buttons and relative storage paths. |
 
 | **Dictionary** tab | **Settings** tab |
 |---|---|
-| <a href="docs/images/en/05-dictionary.png"><img src="docs/images/en/05-dictionary.png" alt="Reading dictionary tab (English UI)" width="500"></a> | <a href="docs/images/en/06-settings.png"><img src="docs/images/en/06-settings.png" alt="Settings tab (English UI)" width="500"></a> |
+| <a href="md/images/en/05-dictionary.png"><img src="md/images/en/05-dictionary.png" alt="Reading dictionary tab (English UI)" width="500"></a> | <a href="md/images/en/06-settings.png"><img src="md/images/en/06-settings.png" alt="Settings tab (English UI)" width="500"></a> |
 | Word → reading replacement that preserves tag markup (`[...]`, `<soft>`) while replacing spoken text inside tags. | Shown with `Output format` set to `MP3`: from the top `Language` (`English`), `Device` (`Auto (GPU first)`), `Lightweight decoder (for PDD)` (`Standard (original decoder)`), `Color theme` (`Light`), `UI scale` (`110%`), `Auto export` (checked), `Save location`, `File name pattern`, `Save text`, `Gap between lines in bundle WAV` (`0.00 s`), **`Output format`** (`MP3`), the expanded **`MP3 audio quality settings`** panel (`Bitrate mode`, `VBR quality: 2`, `Sample rate`, `Channels`, `Use bit reservoir` checked and `Joint stereo` grayed out), and below it the **Local HTTP API** box (`Port: 9880`, **Start API server**, **Stop API server**, `API server stopped`). The **Save settings** / **Unload model from memory** buttons are below the visible area when the MP3 panel is expanded (scrolling down shows them). |
 
-Step-by-step GUI instructions with matching-language screenshots are in the **[User Guide (English)](docs/USAGE.md)**.
+Step-by-step GUI instructions with matching-language screenshots are in the **[User Guide (English)](md/USAGE.md)**.
 
 ## Build
 
@@ -1038,7 +1038,7 @@ Irodori-Rust-GUI/
 │   ├── store.rs     # Settings, voices, projects, reading dictionary, model-limit text splitting, export
 │   ├── longtext.rs  # Model-limit check (via speech_model_info_open) + sequential chunk synthesis & join
 │   └── audio.rs     # WAV I/O, FFmpeg, WASAPI playback
-├── docs/            # Usage guides (English: USAGE.md / Japanese: USAGE.ja.md)
+├── md/              # Usage guides (USAGE.md / USAGE.ja.md), images, changelog, release notes
 ├── runtime/speech/  # speech.cpp v0.19.0 binaries (MIT, Vulkan/CPU)
 ├── runtime/speech-cuda/  # speech.cpp v0.19.0 binaries (MIT, CUDA; needs CUDA 13 runtime DLLs)
 ├── assets/fonts/    # Zen Maru Gothic (SIL OFL 1.1)
