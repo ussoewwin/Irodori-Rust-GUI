@@ -10,7 +10,7 @@ Model-limit long-text splitting with sequential synthesis and joined output, plu
 - The split-and-join button was moved to the bottom generate-button row (next to "このセリフを生成" / "すべて生成") and renamed to "長文を分割・生成・結合" (English UI: `Split, generate & join`), with a hover explanation, in all 6 UI languages.
 - Version bumped to 1.0.2: `Cargo.toml` and `Cargo.lock` are `1.0.2`; the GUI badge, CLI `--version`, HTTP and MCP version reporting follow `CARGO_PKG_VERSION`. README / USAGE guides (English and Japanese) and all 12 documentation screenshots were updated for v1.0.2 and the new long-text button, including the model tab download states and settings tab description matching the images.
 - Removed the 50 s estimate display note (now shows the model's 60 s upper limit), added the new UI strings in 6 languages, and cleaned up leftover temporary backup executables (`temp/`).
-- Fixed split chunks losing whitespace at chunk boundaries: both the minimal split and the refine pass now keep every character of the input (chunks concatenate back to the exact input text, including spaces in English or mixed text); added a whitespace-lossless split test (`cargo test`: 46 passed).
+- Fixed split chunks losing whitespace at chunk boundaries: both the minimal split and the refine pass now keep every character of the input (chunks concatenate back to the exact input text, including spaces in English or mixed text); covered by whitespace-lossless tests. Manual `seconds` requests read model info in a single open without unwrapping, and `refine_parts` no longer stops at an arbitrary depth counter while pieces remain over model limits.
 
 - **Release notes:** [v1.0.2 Release Notes (GitHub)](https://github.com/ussoewwin/Irodori-Rust-GUI/releases/tag/v1.0.2)
 

@@ -67,20 +67,16 @@ pub fn plan_condition_chunks(
     // request that sets it (splitting and passing the same `seconds` to every chunk would stretch
     // each part unnaturally). The model's own token limit still applies in a single pass.
     if !should_auto_split(generation) {
-        let measured = models::find_model(model_id)
-            .and_then(|spec| models::local_model_file(root, spec))
-            .and_then(|gguf| engine.with_file_model_info(&gguf, |info| Ok(limits_from_info(info, model_id))).ok())
-            .is_some();
-        let limits = if measured {
-            let spec = models::find_model(model_id).unwrap();
-            let gguf = models::local_model_file(root, spec).unwrap();
-            engine
-                .with_file_model_info(&gguf, |info| Ok(limits_from_info(info, model_id)))
-                .unwrap_or(fallback)
-        } else {
-            fallback
-        };
-        return Ok((vec![condition_text.to_string()], limits, measured));
+        if let Some(spec) = models::find_model(model_id) {
+            if let Some(gguf) = models::local_model_file(root, spec) {
+                if let Ok(limits) =
+                    engine.with_file_model_info(&gguf, |info| Ok(limits_from_info(info, model_id)))
+                {
+                    return Ok((vec![condition_text.to_string()], limits, true));
+                }
+            }
+        }
+        return Ok((vec![condition_text.to_string()], fallback, false));
     }
     let empty_dict = Dictionary::new();
     let orig = original_text.unwrap_or("").to_string();
@@ -186,7 +182,7 @@ fn refine_parts(
     depth: usize,
     scale: f64,
 ) -> Result<Vec<String>, String> {
-    if chunks.len() > MAX_LONG_TEXT_CHUNKS {
+    if chunks.len() > MAX_LONG_TEXT_CHUNKS || depth >= 64 {
         return Err(trf!(
             "長文の分割数が上限（{} チャンク）を超えました。文章を短くしてください。",
             MAX_LONG_TEXT_CHUNKS
@@ -194,7 +190,7 @@ fn refine_parts(
     }
     let mut out = Vec::new();
     for chunk in chunks {
-        if chunk_fits(&chunk, dict, max_seconds, max_tokens, counter, scale) || depth >= 10 {
+        if chunk_fits(&chunk, dict, max_seconds, max_tokens, counter, scale) {
             out.push(chunk);
             continue;
         }
