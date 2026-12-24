@@ -357,3 +357,42 @@ irodori-rust.exe synth --model irodori-tts-v5:f16 --text "<text>" --ref-wav "<re
 - **Speed:** Vulkan and CUDA are essentially tied; CUDA is ~5–6% faster on long (231 chars) and 60 s inputs, equal at 105 chars, and ~5% slower on very short input in these measurements. The CUDA runtime is tuned to `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16` automatically; with the default compute type CUDA was slower on all sizes.
 - **VRAM:** CUDA uses ~150–200 MiB more on short input, but ~0.96 GiB (≈20%) less on 60 s input in the per-process peak measurements.
 - **Why:** both backends feed the same GPU Tensor Cores and memory system; the model is memory-bandwidth bound; Vulkan's cooperative-matrix path and CUDA's cuBLAS/MMQ/FA kernels are both competent. The remaining differences are stage-specific (CUDA sampling faster on long inputs, Vulkan codec faster) plus fixed CUDA overhead.
+
+---
+
+## 11. Addendum (2026-12-25): CUDA FlashAttention enabled in the bundled runtime
+
+Sections 5–7 of this report were measured while the Irodori-TTS DiT on CUDA still used `Attention::Products` (two matrix products and a softmax). After this report, a CUDA condition was added to `attention_on()` in `speech.cpp` v0.19.0 (`src/families/irodori-tts/layers.cpp`) so that CUDA also uses `ggml_flash_attn_ext` (ggml-cuda's built-in FlashAttention; not Python FA2). The patched build is now shipped in `runtime/speech-cuda/`. `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16` is unchanged.
+
+Patch applied to the temporary speech.cpp v0.19.0 source (upstream source itself is not included in this repository):
+
+```cpp
+Attention attention_on(ggml_backend_t backend, int64_t head_dim) {
+    const char * backend_name = ggml_backend_reg_name(ggml_backend_dev_backend_reg(ggml_backend_get_device(backend)));
+    const bool metal = std::strcmp(backend_name, "MTL") == 0;
+    const bool cuda = std::strcmp(backend_name, "CUDA") == 0;
+    return (metal || cuda) && computes_flash_attention(backend, head_dim) ? Attention::Flash : Attention::Products;
+}
+```
+
+### Additional measurements (same GPU, F16 model, bf16 compute type, same reference WAV / seed 42, CLI wall time)
+
+| Input | CUDA Products (before) | CUDA FlashAttention (now) | Reduction |
+|---|---:|---:|---:|
+| Short (17 chars) | 3.52 s (runs 3.50, 3.54) | 3.305 s (runs 3.29, 3.32) | ~6% faster |
+| Medium (105 chars) | 6.18 s (runs 6.23, 6.13) | 5.385 s (runs 5.34, 5.43) | ~13% faster |
+| Long (231 chars) | 10.545 s (runs 10.86, 10.23) | 7.535 s (runs 7.54, 7.53) | ~29% faster |
+| 60 s fixed | 12.53 s | 9.19 s | ~27% faster |
+
+Per-process peak VRAM (`GPU Process Memory(*)\Dedicated Usage`):
+
+| Input | CUDA Products | CUDA FlashAttention | Difference |
+|---|---:|---:|---:|
+| Medium (105 chars) | 3,317.5 MiB | 3,255.5–3,257.5 MiB | ~60 MiB less |
+| 60 s fixed | 4,119.5 MiB | 3,421.5 MiB | ~698 MiB less (~17% less) |
+
+Notes:
+
+- Both series used `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16`. Output WAV byte sizes were identical between Products and FlashAttention in these runs (short 622,124 B; 105 chars 3,335,084 B; 231 chars 6,808,364 B; 60 s 8,640,044 B). The short-case byte size differs from §5.5 (610,604 B), which came from a different compute-type/run series; compare numbers only within the same series.
+- PCM waveforms are **not bit-identical**: relative RMS difference vs signal RMS was about 8.6% (short), 42% (105 chars), 11% (60 s) and 87% (231 chars). Audio quality / listening evaluation was not performed.
+- Conclusion of the addendum: enabling FlashAttention on CUDA gives substantial speedups (6–29%) and lower VRAM on long inputs (about 0.7 GiB less at 60 s), while the generated waveform changes numerically, so listening/quality validation is required before relying on this configuration.

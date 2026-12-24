@@ -357,3 +357,42 @@ irodori-rust.exe synth --model irodori-tts-v5:f16 --text "<テキスト>" --ref-
 - **速度:** Vulkan と CUDA はほぼ互角。今回の計測では、CUDA が長文（231 文字）と 60 秒入力で約 5〜6% 速く、105 文字で同等、非常に短い入力では約 5% 遅い。CUDA ランタイムは `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16` を自動設定します（既定の計算型では CUDA はすべての長さで Vulkan より遅く、短文では ~4.95 秒 vs Vulkan ~4.08 秒の差がありました）。
 - **VRAM:** CUDA は短文で約 150〜200 MiB 多く使いますが、60 秒入力では約 0.96 GiB（約 20%）少なくなります（プロセス単位ピークの実測）。
 - **理由:** 両バックエンドとも同じ GPU の Tensor Core とメモリ系統を使い、モデルはメモリ帯域律速です。Vulkan の cooperative-matrix 経路と CUDA の cuBLAS/MMQ/FA カーネルはどちらも十分に最適化されています。残る差はステージ固有のもの（長文で CUDA の sampling が速い、Vulkan の codec が速い）と、CUDA の固定オーバーヘッドによるものです。
+
+---
+
+## 11. 追記（2026-12-25）— 同梱 CUDA ランタイムで FlashAttention を有効化
+
+§5〜§7 の計測は、Irodori-TTS の DiT が CUDA でも `Attention::Products`（2 回の行列積＋softmax）を使っていた構成での値です。本レポート作成後、`speech.cpp` v0.19.0 の `attention_on()`（`src/families/irodori-tts/layers.cpp`）に CUDA 条件を追加し、CUDA でも `ggml_flash_attn_ext`（ggml-cuda 内蔵の FlashAttention。Python FA2 ではありません）を使うビルドを `runtime/speech-cuda/` に組み込みました。`GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16` は従来どおりです。
+
+一時的な speech.cpp v0.19.0 ソースへ適用したパッチ（上流のソース自体は本リポジトリに含まれていません）:
+
+```cpp
+Attention attention_on(ggml_backend_t backend, int64_t head_dim) {
+    const char * backend_name = ggml_backend_reg_name(ggml_backend_dev_backend_reg(ggml_backend_get_device(backend)));
+    const bool metal = std::strcmp(backend_name, "MTL") == 0;
+    const bool cuda = std::strcmp(backend_name, "CUDA") == 0;
+    return (metal || cuda) && computes_flash_attention(backend, head_dim) ? Attention::Flash : Attention::Products;
+}
+```
+
+### 追加計測（同一 GPU・F16 モデル・bf16 計算型・同じ参照 WAV / seed 42、CLI 実時間）
+
+| 入力 | CUDA Products（変更前） | CUDA FlashAttention（変更後） | 短縮 |
+|---|---:|---:|---:|
+| 短い文（17 文字） | 3.52 秒（3.50, 3.54） | 3.305 秒（3.29, 3.32） | 約 6% 高速 |
+| 中程度（105 文字） | 6.18 秒（6.23, 6.13） | 5.385 秒（5.34, 5.43） | 約 13% 高速 |
+| 長文（231 文字） | 10.545 秒（10.86, 10.23） | 7.535 秒（7.54, 7.53） | 約 29% 高速 |
+| 60 秒固定長 | 12.53 秒 | 9.19 秒 | 約 27% 高速 |
+
+プロセス単位ピーク VRAM（`GPU Process Memory(*)\Dedicated Usage`）:
+
+| 入力 | CUDA Products | CUDA FlashAttention | 差 |
+|---|---:|---:|---:|
+| 中程度（105 文字） | 3,317.5 MiB | 3,255.5〜3,257.5 MiB | 約 60 MiB 減 |
+| 60 秒固定長 | 4,119.5 MiB | 3,421.5 MiB | 約 698 MiB 減（約 17% 減） |
+
+注意:
+
+- 両系列とも `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16` で計測しました。出力 WAV のバイトサイズは Products と FlashAttention で同一でした（短文 622,124 バイト、105 文字 3,335,084 バイト、231 文字 6,808,364 バイト、60 秒 8,640,044 バイト）。短文の値が §5.5（610,604 バイト）と異なるのは、§5.5 が別の計算型・実行系列の値だからです。数値は同じ系列内でのみ比較してください。
+- PCM 波形は**ビット一致ではありません**。信号 RMS に対する差分 RMS は、短文 約 8.6%、105 文字 約 42%、60 秒 約 11%、231 文字 約 87% でした。音声品質・聴感評価は未実施です。
+- 追記の結論: CUDA で FlashAttention を有効化すると、6〜29% の速度改善と長文での VRAM 削減（60 秒で約 0.7 GiB 減）が得られます。一方で生成波形は数値的に変化するため、この構成を前提にするには試聴・品質確認が必要です。
