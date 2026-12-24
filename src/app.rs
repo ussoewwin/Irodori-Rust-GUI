@@ -839,25 +839,23 @@ impl App {
                                 .desired_width(f32::INFINITY)
                                 .hint_text(t("落ち着いたナレーション。一定のペースで、明瞭に語る。")),
                         );
-                        ui.horizontal_wrapped(|ui| {
-                            ui.small(t("公式の Style Caption 例文:"));
-                            let mut chosen: Option<&'static str> = None;
-                            let (apply, labels) = store::style_caption_examples_for_lang(i18n::lang_index(&self.settings.language));
-                            debug_assert_eq!(apply.len(), labels.len());
-                            egui::ComboBox::from_id_salt("card_style_examples")
-                                .width((ui.available_width() - 4.0).max(160.0))
-                                .selected_text(t("例文を選んで追記…"))
-                                .show_ui(ui, |ui| {
-                                    for i in 0..labels.len() {
-                                        if ui.selectable_label(false, labels[i]).clicked() {
-                                            chosen = Some(apply[i]);
-                                        }
+                        ui.small(t("公式の Style Caption 例文:"));
+                        let mut chosen: Option<&'static str> = None;
+                        let (apply, labels) = store::style_caption_examples_for_lang(i18n::lang_index(&self.settings.language));
+                        debug_assert_eq!(apply.len(), labels.len());
+                        egui::ComboBox::from_id_salt("card_style_examples")
+                            .width(ui.available_width())
+                            .selected_text(t("例文を選んで追記…"))
+                            .show_ui(ui, |ui| {
+                                for i in 0..labels.len() {
+                                    if ui.selectable_label(false, labels[i]).clicked() {
+                                        chosen = Some(apply[i]);
                                     }
-                                });
-                            if let Some(ex) = chosen {
-                                store::append_style_sentence(&mut card.style_caption, ex);
-                            }
-                        });
+                                }
+                            });
+                        if let Some(ex) = chosen {
+                            store::append_style_sentence(&mut card.style_caption, ex);
+                        }
 
                         ui.add_space(2.0);
                         let can_cont = idx > 0;
@@ -953,42 +951,40 @@ impl App {
                                 new_cursor = Some(cursor);
                             }
                         });
-                        ui.horizontal_wrapped(|ui| {
-                            ui.small(t("公式のタグ付き例文:"));
-                            let mut chosen_ex: Option<&'static str> = None;
-                            egui::ComboBox::from_id_salt("card_official_tag_text_examples")
-                                .width((ui.available_width() - 4.0).max(160.0))
-                                .selected_text(t("例文を選んで挿入…"))
-                                .show_ui(ui, |ui| {
-                                    for &ex in store::OFFICIAL_TAG_TEXT_EXAMPLES.iter() {
-                                        let label: String = {
-                                            let count = ex.chars().count();
-                                            if count > 64 {
-                                                format!("{}…", ex.chars().take(61).collect::<String>())
-                                            } else {
-                                                ex.to_string()
-                                            }
-                                        };
-                                        if ui.selectable_label(false, label).on_hover_text(ex).clicked() {
-                                            chosen_ex = Some(ex);
+                        ui.small(t("公式のタグ付き例文:"));
+                        let mut chosen_ex: Option<&'static str> = None;
+                        egui::ComboBox::from_id_salt("card_official_tag_text_examples")
+                            .width(ui.available_width())
+                            .selected_text(t("例文を選んで挿入…"))
+                            .show_ui(ui, |ui| {
+                                for &ex in store::OFFICIAL_TAG_TEXT_EXAMPLES.iter() {
+                                    let label: String = {
+                                        let count = ex.chars().count();
+                                        if count > 64 {
+                                            format!("{}…", ex.chars().take(61).collect::<String>())
+                                        } else {
+                                            ex.to_string()
                                         }
+                                    };
+                                    if ui.selectable_label(false, label).on_hover_text(ex).clicked() {
+                                        chosen_ex = Some(ex);
                                     }
-                                });
-                            if let Some(ex) = chosen_ex {
-                                let chars_now: Vec<char> = card.text.chars().collect();
-                                let (a, b) = match selection {
-                                    Some((a, b)) if a <= chars_now.len() && b <= chars_now.len() => (a, b),
-                                    _ => (chars_now.len(), chars_now.len()),
-                                };
-                                let (a, b) = if a <= b { (a, b) } else { (b, a) };
-                                let mut next_text: String = chars_now[..a].iter().collect();
-                                next_text.push_str(ex);
-                                next_text.extend(chars_now[b..].iter());
-                                let cursor_after = a + ex.chars().count();
-                                card.text = next_text;
-                                new_cursor = Some(cursor_after);
-                            }
-                        });
+                                }
+                            });
+                        if let Some(ex) = chosen_ex {
+                            let chars_now: Vec<char> = card.text.chars().collect();
+                            let (a, b) = match selection {
+                                Some((a, b)) if a <= chars_now.len() && b <= chars_now.len() => (a, b),
+                                _ => (chars_now.len(), chars_now.len()),
+                            };
+                            let (a, b) = if a <= b { (a, b) } else { (b, a) };
+                            let mut next_text: String = chars_now[..a].iter().collect();
+                            next_text.push_str(ex);
+                            next_text.extend(chars_now[b..].iter());
+                            let cursor_after = a + ex.chars().count();
+                            card.text = next_text;
+                            new_cursor = Some(cursor_after);
+                        }
                         if let Some(pos) = new_cursor {
                             if let Some(mut st) = egui::text_edit::TextEditState::load(ui.ctx(), edit_id) {
                                 st.cursor.set_char_range(Some(egui::text_selection::CCursorRange::one(
@@ -1068,16 +1064,13 @@ impl App {
 
     fn generation_settings_ui(&mut self, ui: &mut egui::Ui) {
         let g = &mut self.project.generation;
-        ui.horizontal_wrapped(|ui| {
+        ui.horizontal(|ui| {
             ui.label("duration_scale:");
             ui.add(egui::DragValue::new(&mut g.duration_scale).range(0.5..=1.5).speed(0.01));
-            ui.separator();
-            optional_i64(ui, t("計算回数 steps"), &mut g.steps, 1, 120, 40);
-            ui.separator();
-            optional_i64(ui, t("シード seed"), &mut g.seed, 0, store::MAX_SEED, 0);
-            ui.separator();
-            optional_f64(ui, t("長さ秒 seconds"), &mut g.seconds, 0.5, 60.0, 10.0);
         });
+        optional_i64(ui, t("計算回数 steps"), &mut g.steps, 1, 120, 40);
+        optional_i64(ui, t("シード seed"), &mut g.seed, 0, store::MAX_SEED, 0);
+        optional_f64(ui, t("長さ秒 seconds"), &mut g.seconds, 0.5, 60.0, 10.0);
         ui.collapsing(t("CFG（標準 v5 のみ有効・MF/PDD では無視）"), |ui| {
             egui::Grid::new("cfg_grid").num_columns(2).show(ui, |ui| {
                 ui.label("cfg_scale_text"); ui.add(egui::DragValue::new(&mut g.cfg_scale_text).range(0.0..=10.0).speed(0.05)); ui.end_row();
@@ -1100,14 +1093,10 @@ impl App {
                 ui.label("cfg_min_t_tag"); ui.add(egui::DragValue::new(&mut g.cfg_min_t_tag).range(0.0..=1.0).speed(0.01)); ui.end_row();
                 ui.label("sway_coeff"); ui.add(egui::DragValue::new(&mut g.sway_coeff).range(-1.0..=1.5).speed(0.05)); ui.end_row();
             });
-            ui.horizontal(|ui| {
-                optional_f64(ui, "speaker_kv_scale", &mut g.speaker_kv_scale, 0.01, 10.0, 1.0);
-                optional_f64(ui, "truncation_factor", &mut g.truncation_factor, 0.01, 10.0, 0.9);
-            });
-            ui.horizontal(|ui| {
-                optional_f64(ui, "rescale_k", &mut g.rescale_k, 0.01, 100.0, 1.0);
-                optional_f64(ui, "rescale_sigma", &mut g.rescale_sigma, 0.01, 100.0, 1.0);
-            });
+            optional_f64(ui, "speaker_kv_scale", &mut g.speaker_kv_scale, 0.01, 10.0, 1.0);
+            optional_f64(ui, "truncation_factor", &mut g.truncation_factor, 0.01, 10.0, 0.9);
+            optional_f64(ui, "rescale_k", &mut g.rescale_k, 0.01, 100.0, 1.0);
+            optional_f64(ui, "rescale_sigma", &mut g.rescale_sigma, 0.01, 100.0, 1.0);
         });
     }
 

@@ -2550,5 +2550,53 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "為每句台詞啟用「長文分割、生成並合併」功能（同樣適用於全部生成；長台詞會自動啟用）。",
         "Active la fonction « diviser, générer et assembler » pour chaque réplique longue (s'applique aussi à Tout générer ; activée automatiquement pour les répliques longues).",
         "Activa la función de dividir, generar y unir textos largos por cada línea (también se aplica a Generar todo; se activa automáticamente para líneas largas)."
+    ),
+    e!(
+        "セリフ {}",
+        "Line {}",
+        "第 {} 句",
+        "第 {} 句",
+        "Réplique {}",
+        "Línea {}"
+    ),
+    e!(
+        "モデル情報を開けません ({}): {}",
+        "Cannot open model info ({}): {}",
+        "无法打开模型信息（{}）：{}",
+        "無法開啟模型資訊（{}）：{}",
+        "Impossible d'ouvrir les informations du modèle ({}): {}",
+        "No se pudo abrir la información del modelo ({}): {}"
+    ),
+    e!(
+        "この speech.dll は軽量モデル情報 API に対応していません。",
+        "This speech.dll does not support the lightweight model info API.",
+        "此 speech.dll 不支持轻量模型信息 API。",
+        "此 speech.dll 不支援輕量模型資訊 API。",
+        "Ce speech.dll ne prend pas en charge l'API d'information de modèle légère.",
+        "Este speech.dll no admite la API ligera de información del modelo."
+    ),
+    e!(
+        "モデル情報ハンドルが空です。",
+        "Model info handle is empty.",
+        "模型信息句柄为空。",
+        "模型資訊控制代碼為空。",
+        "Le handle d'information du modèle est vide.",
+        "El identificador de información del modelo está vacío."
+    ),
+    e!(
+        "キャンセルされました",
+        "Cancelled",
+        "已取消",
+        "已取消",
+        "Annulé",
+        "Cancelado"
+    ),
+    e!(
+        "チャンクのサンプルレートが一致しません ({} Hz vs {} Hz)。",
+        "Chunk sample rates do not match ({} Hz vs {} Hz).",
+        "分块采样率不一致（{} Hz 与 {} Hz）。",
+        "區塊取樣率不一致（{} Hz 與 {} Hz）。",
+        "Les taux d'échantillonnage des blocs ne correspondent pas ({} Hz vs {} Hz).",
+        "Las tasas de muestreo de los bloques no coinciden ({} Hz vs {} Hz)."
     )
 ];
