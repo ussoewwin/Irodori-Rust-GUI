@@ -104,11 +104,11 @@ Attention attention_on(ggml_backend_t backend, int64_t head_dim) {
 
 - All 14 files in `runtime/speech-cuda/` were rebuilt from the patched source with the same CMake configuration as the CUDA runtime above. The build contains no measurement/debug code (`IRODORI_STATS` occurrences: 0).
 - Final bundled file sizes include `speech.exe` **4,804,096 bytes**, `speech.dll` **3,013,632 bytes** (SHA-256 `0fb357c5d4a0b60dda35406d72010bc2e0e4f3dcba3c1ae814e3e98265773e88`), `ggml-cuda.dll` **36,809,216 bytes**.
-- `docs/vulkan-vs-cuda.md` and `docs/vulkan-vs-cuda.ja.md` received an addendum recording the patch, the FlashAttention benchmarks and the waveform/quality caveats. See Verification for the measured values.
+- `md/vulkan-vs-cuda.md` and `md/vulkan-vs-cuda.ja.md` received an addendum recording the patch, the FlashAttention benchmarks and the waveform/quality caveats. See Verification for the measured values.
 
 ### 8. Documentation, Version 1.0.3 and Build
 
-- Added **`docs/vulkan-vs-cuda.md`** and **`docs/vulkan-vs-cuda.ja.md`**: test environment, runtime builds and selection/fallback measurements, per-stage timings, end-to-end speed tables, per-process peak VRAM, theory and the FlashAttention addendum.
+- Added **`md/vulkan-vs-cuda.md`** and **`md/vulkan-vs-cuda.ja.md`**: test environment, runtime builds and selection/fallback measurements, per-stage timings, end-to-end speed tables, per-process peak VRAM, theory and the FlashAttention addendum.
 - Updated **README.md / ja/README.md / docs/USAGE.md / docs/USAGE.ja.md**: CUDA runtime description and requirements, `IRODORI_SPEECH_DIR` default, HTTP authentication and curl examples, and all current-version references to **1.0.3** (MCP `serverInfo` / `get_status` examples, HTTP `/healthz` example, top-bar badge text, limitations heading).
 - **Version bumped to 1.0.3**: `Cargo.toml` and `Cargo.lock` package version `1.0.3`; the GUI top-bar badge, About heading, CLI `--version` / `--help`, HTTP `/healthz` and MCP `serverInfo.version` all read `CARGO_PKG_VERSION` and now report `1.0.3`.
 - **`irodori-rust.exe` rebuilt** from the 1.0.3 tree and synced into the repository root (see Verification).
@@ -150,7 +150,7 @@ Attention attention_on(ggml_backend_t backend, int64_t head_dim) {
 
 - `README.md` / `ja/README.md` — CUDA runtime auto-selection and requirements, HTTP API authentication, version 1.0.3 examples.
 - `docs/USAGE.md` / `docs/USAGE.ja.md` — CUDA runtime selection, HTTP authentication headers, version 1.0.3 examples.
-- `docs/vulkan-vs-cuda.md` / `docs/vulkan-vs-cuda.ja.md` — new Vulkan vs CUDA benchmark report and FlashAttention addendum.
+- `md/vulkan-vs-cuda.md` / `md/vulkan-vs-cuda.ja.md` — new Vulkan vs CUDA benchmark report and FlashAttention addendum.
 - `md/changelog.md` — v1.0.3 section added.
 - Documentation screenshots (`docs/images/ja/*.png`, `docs/images/en/*.png`) were **not regenerated** for v1.0.3; see Operational Notes and Limitations.
 
@@ -213,7 +213,7 @@ Measured with `irodori-rust.exe serve --host 127.0.0.1 --port <ephemeral>` using
   - short 17-character text: **3.10 s**, WAV **622,124 bytes**
   - 60 s fixed length (`--seconds 60`): **8.95 s**, WAV **8,640,044 bytes**
 
-### Vulkan vs CUDA (from `docs/vulkan-vs-cuda.md`, before FlashAttention)
+### Vulkan vs CUDA (from `md/vulkan-vs-cuda.md`, before FlashAttention)
 
 Same RTX 5060 Ti, F16 model, seed 42, CLI wall time:
 
