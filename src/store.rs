@@ -1981,7 +1981,14 @@ pub fn split_for_model_limits(
         }
         let mut end = best_end;
         if best_end < n && best_end - start > 1 {
-            let window_start = start + (best_end - start) / 2;
+            // Sentence endings anywhere in the fitting window take priority over cutting mid-sentence;
+            // clause/space boundaries are preferred within the second half of the window.
+            let has_sentence_end = (start..best_end).any(|idx| boundary_rank(idx) == 0);
+            let window_start = if has_sentence_end {
+                start
+            } else {
+                start + (best_end - start) / 2
+            };
             let mut chosen: Option<(u8, usize)> = None;
             for idx in window_start..best_end {
                 let rank = boundary_rank(idx);
@@ -2249,6 +2256,16 @@ mod tests {
             assert!(p.chars().count() <= 10);
         }
         assert_eq!(parts.concat(), short);
+    }
+
+    #[test]
+    fn split_prefers_sentence_end_over_mid_sentence_cut() {
+        // First sentence ends well inside the first window; ensure cut lands at the period, not mid-text.
+        let text = format!("あいうえおかきくけこさしすせそ。{}", "なにぬねのはひふへほ".repeat(20));
+        let parts = split_for_model_limits(&text, &Dictionary::new(), 1.0, 0, 10.0, None).unwrap();
+        assert!(parts.len() > 1);
+        assert!(parts[0].ends_with('。'), "first chunk should end at sentence punctuation: {:?}", parts[0]);
+        assert_eq!(parts.concat(), text);
     }
 
     #[test]

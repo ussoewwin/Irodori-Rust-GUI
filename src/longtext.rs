@@ -19,8 +19,6 @@ use crate::speech::FileModelInfo;
 use crate::store::{self, Dictionary, Generation};
 use crate::trf;
 
-/// Silence inserted between adjacent synthesized chunks when joining them.
-pub const CHUNK_JOIN_GAP_SECONDS: f32 = 0.3;
 /// Upper bound on chunks for a single request (safety guard against runaway splitting).
 pub const MAX_LONG_TEXT_CHUNKS: usize = 512;
 
@@ -47,6 +45,12 @@ fn limits_from_info(info: &FileModelInfo<'_>, model_id: &str) -> ModelLimits {
     out
 }
 
+/// Whether model-limit auto-splitting is allowed for this request. Manual `seconds` disables
+/// splitting so each chunk never receives a stretched fixed duration.
+pub fn should_auto_split(generation: &Generation) -> bool {
+    generation.seconds.is_none()
+}
+
 /// Plan chunks on already-prepared condition text (`condition_text` = exact string that will
 /// be sent to the model; dictionary already applied). Splits ONLY when the model's token limit
 /// or duration limit is exceeded. Returns `(chunks, limits, measured_tokens)`.
@@ -59,6 +63,25 @@ pub fn plan_condition_chunks(
     generation: &Generation,
 ) -> Result<(Vec<String>, ModelLimits, bool), String> {
     let fallback = limits_fallback(model_id);
+    // Manual `seconds` is an explicit per-utterance duration from the user: never auto-split a
+    // request that sets it (splitting and passing the same `seconds` to every chunk would stretch
+    // each part unnaturally). The model's own token limit still applies in a single pass.
+    if !should_auto_split(generation) {
+        let measured = models::find_model(model_id)
+            .and_then(|spec| models::local_model_file(root, spec))
+            .and_then(|gguf| engine.with_file_model_info(&gguf, |info| Ok(limits_from_info(info, model_id))).ok())
+            .is_some();
+        let limits = if measured {
+            let spec = models::find_model(model_id).unwrap();
+            let gguf = models::local_model_file(root, spec).unwrap();
+            engine
+                .with_file_model_info(&gguf, |info| Ok(limits_from_info(info, model_id)))
+                .unwrap_or(fallback)
+        } else {
+            fallback
+        };
+        return Ok((vec![condition_text.to_string()], limits, measured));
+    }
     let empty_dict = Dictionary::new();
     let orig = original_text.unwrap_or("").to_string();
     if let Some(spec) = models::find_model(model_id) {
@@ -84,26 +107,23 @@ pub fn plan_condition_chunks(
                             })
                     };
                     let counter_ref: store::TokenCounter<'_> = &counter;
-                    // Explicit manual duration (`seconds`) is fixed per pass by the user: do not split on
-                    // duration estimate (only the token limit can trigger a split).
-                    let max_sec_for_split = if generation.seconds.is_some() {
-                        f64::INFINITY
-                    } else {
-                        max_sec
-                    };
                     let parts = store::split_for_model_limits(
                         condition_text,
                         &empty_dict,
                         generation.duration_scale,
                         max_tok,
-                        max_sec_for_split,
+                        max_sec,
                         Some(counter_ref),
                     )?;
-                    let parts = if generation.seconds.is_some() {
-                        parts
-                    } else {
-                        refine_parts(parts, &empty_dict, max_sec, max_tok, &counter, 0, generation.duration_scale)?
-                    };
+                    let parts = refine_parts(
+                        parts,
+                        &empty_dict,
+                        max_sec,
+                        max_tok,
+                        &counter,
+                        0,
+                        generation.duration_scale,
+                    )?;
                     Ok((parts, limits))
                 });
             return match result {
@@ -246,7 +266,7 @@ fn tag_end(s: &str, i: usize) -> Option<usize> {
 /// Synthesize one logical text to one raw waveform: if `condition_text` fits model limits,
 /// run a single pass (with `tx` progress); otherwise split minimally, synthesize chunks one
 /// after another in order (each chunk generated independently; no continuation chaining of
-/// synthesized audio, only chunk 1 inherits user-requested continuation), joined with 300 ms gaps.
+/// synthesized audio, only chunk 1 inherits user-requested continuation), joined directly without extra padding.
 /// Returned audio has NO effects/speed/silence applied so the caller applies them once to the
 /// joined audio.
 pub fn synthesize_auto_joined(
@@ -352,10 +372,6 @@ pub fn synthesize_auto_joined(
         let raw_path = work_dir.join(format!("chunk_{:03}.wav", i + 1));
         audio::write_wav_pcm24(&raw_path, &out.audio, out.sample_rate)?;
 
-        if i > 0 && CHUNK_JOIN_GAP_SECONDS > 0.0 {
-            let gap_n = (CHUNK_JOIN_GAP_SECONDS * rate as f32).round() as usize;
-            combined.extend(std::iter::repeat(0.0f32).take(gap_n));
-        }
         combined.extend_from_slice(&out.audio);
     }
 
@@ -419,18 +435,22 @@ mod tests {
     }
 
     #[test]
-    fn join_waveforms_inserts_gap_in_order() {
-        let rate = 48000u32;
+    fn manual_seconds_disables_auto_split() {
+        let mut g = Generation::default();
+        assert!(should_auto_split(&g));
+        g.seconds = Some(45.0);
+        assert!(!should_auto_split(&g), "manual seconds must disable auto-split");
+    }
+
+    #[test]
+    fn join_concatenates_without_extra_silence_padding() {
         let a = vec![0.5f32; 4800];
         let b = vec![-0.5f32; 2400];
-        let gap = (CHUNK_JOIN_GAP_SECONDS * rate as f32).round() as usize;
         let mut combined = Vec::new();
         combined.extend_from_slice(&a);
-        combined.extend(std::iter::repeat(0.0f32).take(gap));
         combined.extend_from_slice(&b);
-        assert_eq!(combined.len(), 4800 + gap + 2400);
+        assert_eq!(combined.len(), 4800 + 2400);
         assert_eq!(&combined[..4800], &a[..]);
-        assert!(combined[4800..4800 + gap].iter().all(|v| *v == 0.0));
-        assert_eq!(&combined[4800 + gap..], &b[..]);
+        assert_eq!(&combined[4800..], &b[..]);
     }
 }
