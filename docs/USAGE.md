@@ -2,7 +2,7 @@
 
 [日本語版](USAGE.ja.md) ｜ [README (English)](../README.md) ｜ [README (日本語)](../ja/README.md)
 
-This manual covers every feature, setting, data format, HTTP API endpoint, CLI command, and troubleshooting step of Irodori-Rust-GUI v1.0.2.
+This manual covers every feature, setting, data format, HTTP API endpoint, CLI command, and troubleshooting step of Irodori-Rust-GUI v1.0.3.
 
 ---
 
@@ -72,7 +72,7 @@ The window consists of **six regions** from top to bottom and left to right:
 
 | # | Region | What is shown in the screenshot above | Role |
 |---|---|---|---|
-| 1 | **Top bar** | Rabbit icon, `Irodori-Rust v1.0.2`, `Device: [Auto (GPU first) ▼]`, `Idle` | Always visible on every tab. While a job (generation, download, voice design) is running it shows a spinner, the task label, a **Stop** button and a progress bar with %. Errors and completion messages appear directly under this bar (red for errors, gray otherwise). |
+| 1 | **Top bar** | Rabbit icon, `Irodori-Rust v1.0.3`, `Device: [Auto (GPU first) ▼]`, `Idle` | Always visible on every tab. While a job (generation, download, voice design) is running it shows a spinner, the task label, a **Stop** button and a progress bar with %. Errors and completion messages appear directly under this bar (red for errors, gray otherwise). |
 | 2 | **Left navigation menu** | Six tab buttons, `Open output folder`, `Voices: N`, `Models: X / 9`, and the rabbit logo at the bottom | Switches the main panel. Shows the registered voice count and `Models: X / 9` (`X` = currently downloaded models, `9` = total supported models). `X` updates in real time (checked every 0.5 s without launching external tools) when models are added or removed via the GUI, MCP, CLI, or file explorer. Opens the export folder (`outputs/exports` by default) in Windows Explorer. The rabbit logo appears when enough vertical space remains. |
 | 3 | **Script toolbar (row 1 & 2)** | `Script name:`, `New script`, `Save`, `↶ Undo`, `↷ Redo` / `Save input data…`, `Load input data…`, `Save combined WAV…`, `Save combined MP3…`, `Save combined ZIP…`, `■ Stop playback` | Script-level operations (see 6.1 for each button). Only shown on the **Audio** tab. |
 | 4 | **Line selector & edit buttons** | `Lines: 1. ...`, `2. ...`, `3. ...` / `+ Add`, `↑ Up`, `↓ Down`, `Duplicate`, `Delete` | Switch the active card or add/reorder/duplicate/delete cards. Only shown on the **Audio** tab. |
@@ -236,7 +236,7 @@ Each candidate reads a **fixed Japanese sample sentence** (`REGISTRATION_SAMPLE_
 - **Line list**: click a card to select it. **+ Add**, **↑ Up / ↓ Down**, **Duplicate**, and **Delete** are available.
 - Each card corresponds to one synthesis (one line).
 
-> Scripts auto-save on every change. On launch the app restores `last_project` from `config/settings.json`. There is no UI to browse and open other saved scripts in v1.0.2 (their JSON remains under `projects/`).
+> Scripts auto-save on every change. On launch the app restores `last_project` from `config/settings.json`. There is no UI to browse and open other saved scripts in v1.0.3 (their JSON remains under `projects/`).
 
 ### 6.2 Card fields
 
@@ -600,7 +600,7 @@ Start/stop from **Settings → Local HTTP API** in the GUI, or run:
 ```json
 {
   "status": "healthy",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "speech_cpp": "0.19.0",
   "models": "standard v5 / v5-MF / PDD-4 / PDD-2"
 }
@@ -893,7 +893,7 @@ Actual response shape when requesting `"2025-06-18"` (the long `instructions` st
     "serverInfo": {
       "name": "irodori-rust",
       "title": "Irodori-Rust-GUI",
-      "version": "1.0.2"
+      "version": "1.0.3"
     },
     "instructions": "Irodori-Rust-GUI MCP server for local Irodori-TTS v5 speech synthesis. ..."
   }
@@ -1136,7 +1136,7 @@ Every tool validates `arguments` strictly against `inputSchema` from `tools/list
 
 - **`get_status`** (read-only)
   - **Arguments**: none (`{}`).
-  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "1.0.2"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 28-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `9` (`models::MODELS.len()`); `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
+  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "1.0.3"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 28-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `9` (`models::MODELS.len()`); `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
     - `engine` is `{speech_cpp_version, loaded_model, devices: [{name, kind, description, total_bytes, free_bytes}]}` on success, or **`{error: "<message>"}`** if engine initialization (`speech.dll` load) fails. Even in that failure case `get_status` returns `isError: false` with `ok: true`.
   - **Notes**: First call loads `speech.dll` (does not load a model yet, so no model VRAM is allocated). Model status queries spawn `speech.exe models --json` briefly.
 
@@ -1636,7 +1636,7 @@ When unset, the app searches up to five parent folders of the executable for `ru
 
 ---
 
-## 16. Limitations (v1.0.2)
+## 16. Limitations (v1.0.3)
 
 - HTTP `response_format` supports `wav`, `pcm` and non-streaming `mp3` (no FLAC / OGG output; `mp3` cannot be used with `stream=true`). All MP3 export requires FFmpeg with `libmp3lame`. GUI `Save combined ZIP…` always stores WAVs (combined MP3 is saved directly as `.mp3`).
 - No WebSocket streaming (HTTP chunked only).
