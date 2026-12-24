@@ -521,7 +521,7 @@ MP3 音質設定（`settings.json` のキー名と、MCP・HTTP の上書き引�
 |---|---|---|---|---|
 | `mp3_mode` | `mp3_mode` | `vbr` | `vbr` / `cbr` / `abr` | VBR 可変（`-qscale:a`）・CBR 固定（`-b:a`）・ABR 平均（`-b:a` と `-abr 1`） |
 | `mp3_bitrate_kbps` | `mp3_bitrate_kbps` | `192` | 整数 `8`〜`320`（kbps） | `cbr` では固定値・`abr` では目標平均値（`vbr` では使いません） |
-| `mp3_vbr_quality` | `mp3_vbr_quality` | `2` | 整数 `0`〜`9` | LAME VBR 品質（`-qscale:a`）。`0` が最高音質（大きめ）・`9` が最小サイズ |
+| `mp3_vbr_quality` | `mp3_vbr_quality` | `0` | 整数 `0`〜`9` | LAME VBR 品質（`-qscale:a`）。`0` が最高音質（大きめ）・`9` が最小サイズ |
 | `mp3_sample_rate` | `mp3_sample_rate` | `0` | `0` または `48000` `44100` `32000` `24000` `22050` `16000` `12000` `11025` `8000` | `0` は元のサンプリングレートのまま・0 以外はその Hz へリサンプリング（`-ar`） |
 | `mp3_channels` | `mp3_channels` | `1` | `1` / `2` | `1` モノラル（`-ac 1`）・`2` ステレオ（`-ac 2`） |
 | `mp3_bit_reservoir` | `mp3_bit_reservoir` | `true` | boolean | ビットリザーバ（`-reservoir 1` / `0`） |
@@ -563,7 +563,7 @@ CBR のビットレート段階と ABR の指定範囲は実際の出力サン�
 | 出力形式 | `WAV (24bit PCM)` | `WAV (24bit PCM)`（`wav`）または `MP3`（`mp3`）。自動書き出しと MCP `synthesize` の既定の形式。`config/settings.json` の `output_format` に保存されます |
 | ビットレート方式（MP3 音質設定内） | `VBR（可変ビットレート・推奨）` | MP3 のときだけ表示。`VBR（可変ビットレート・推奨）` / `CBR（固定ビットレート）` / `ABR（平均ビットレート）`（`mp3_mode` = `vbr` / `cbr` / `abr`） |
 | ビットレート | `192`（192 kbps） | MP3 の `cbr` / `abr` で表示。`cbr` では現在のサンプリングレートで有効な CBR 段階のみをコンボで表示（SR を変えると自動で近い有効値に補正）、`abr` では 8〜320 kbps の数値入力（`mp3_bitrate_kbps`） |
-| VBR 品質 | `2` | MP3 の `vbr` で表示。0〜9 の数値入力（`mp3_vbr_quality`）。0 が最高音質、9 が最小サイズ |
+| VBR 品質 | `0` | MP3 の `vbr` で表示。0〜9 の数値入力（`mp3_vbr_quality`）。0 が最高音質、9 が最小サイズ |
 | サンプリングレート | `元のサンプリングレートのまま`（`0`） | MP3。`元のサンプリングレートのまま`（`0`）または `48000` / `44100` / `32000` / `24000` / `22050` / `16000` / `12000` / `11025` / `8000` Hz（`mp3_sample_rate`） |
 | チャンネル数 | `モノラル（1ch）`（`1`） | MP3。`モノラル（1ch）`（`1`）または `ステレオ（2ch）`（`2`）（`mp3_channels`） |
 | ビットリザーバを使う / ジョイントステレオ | 両方 ON | MP3 のチェックボックス（`mp3_bit_reservoir`・`mp3_joint_stereo`）。**ジョイントステレオはチャンネル数がステレオ（2ch）のときだけ選択可能**（モノラル時はグレー表示） |
@@ -740,7 +740,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 | `--format <fmt>` | `out` 拡張子または `settings.json` `output_format` | `wav` または `mp3` — 明示的な出力形式（拡張子・`settings.json` より優先。無効値はエラー終了） |
 | `--mp3-mode <m>` | `settings.json` `mp3_mode`（`vbr`） | MP3 のみ：`vbr` / `cbr` / `abr`（大小無視） |
 | `--mp3-bitrate <kbps>` | `settings.json` `mp3_bitrate_kbps`（`192`） | MP3 `cbr` / `abr`：整数 kbps（エンコード時にサンプリングレートとの組み合わせも検証） |
-| `--mp3-vbr-quality <n>` | `settings.json` `mp3_vbr_quality`（`2`） | MP3 `vbr`：整数 0〜9 |
+| `--mp3-vbr-quality <n>` | `settings.json` `mp3_vbr_quality`（`0`） | MP3 `vbr`：整数 0〜9 |
 | `--mp3-sample-rate <hz>` | `settings.json` `mp3_sample_rate`（`0`） | MP3：`0`（元のまま）または対応する 9 つの MP3 サンプリングレート |
 | `--mp3-channels <n>` | `settings.json` `mp3_channels`（`1`） | MP3：`1`（モノラル）または `2`（ステレオ） |
 | `--mp3-bit-reservoir <val>` | `settings.json` `mp3_bit_reservoir` | `1` / `true` / `yes` でビットリザーバ有効・それ以外で無効 |
@@ -1120,7 +1120,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 | `output_format` | string | 自動書き出し・`synthesize` の既定の出力形式（`wav` / `mp3`・既定 `"wav"`） |
 | `mp3_mode` | string | MP3 のビットレート方式：`vbr` / `cbr` / `abr`（既定 `"vbr"`） |
 | `mp3_bitrate_kbps` | integer | CBR 固定ビットレート・ABR 目標ビットレート（kbps・8〜320・既定 `192`。CBR の有効段階はサンプリングレート依存） |
-| `mp3_vbr_quality` | integer | VBR 品質 0（最高音質）〜9（最小サイズ）・libmp3lame `-qscale:a` に渡されます（既定 `2`） |
+| `mp3_vbr_quality` | integer | VBR 品質 0（最高音質）〜9（最小サイズ）・libmp3lame `-qscale:a` に渡されます（既定 `0`） |
 | `mp3_sample_rate` | integer | MP3 のサンプリングレート（Hz）。`0`（元のまま・既定）または `48000` `44100` `32000` `24000` `22050` `16000` `12000` `11025` `8000` |
 | `mp3_channels` | integer | MP3 のチャンネル数：`1`（モノラル・既定）または `2`（ステレオ） |
 | `mp3_bit_reservoir` | boolean | ビットリザーバを使うか（`-reservoir`・既定 `true`） |
@@ -1274,7 +1274,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
     - MP3 音質上書き引数（すべて任意・省略時は `settings.json` の `mp3_*` の値を使用し、`settings.json` 自体は書き換えません）:
       - `mp3_mode`（string・enum `"vbr"` / `"cbr"` / `"abr"`・既定 `settings.mp3_mode`＝`"vbr"`）
       - `mp3_bitrate_kbps`（integer 8〜320・既定 `192`・CBR 固定ビットレートまたは ABR 目標ビットレート（kbps）。CBR では有効なサンプリングレートと組み合わさる標準値のみ許可されます）
-      - `mp3_vbr_quality`（integer 0〜9・既定 `2`・LAME の VBR 品質 `-qscale:a`。0 が最高音質、9 が最小サイズ）
+      - `mp3_vbr_quality`（integer 0〜9・既定 `0`・LAME の VBR 品質 `-qscale:a`。0 が最高音質、9 が最小サイズ）
       - `mp3_sample_rate`（integer・enum `0` / `48000` / `44100` / `32000` / `24000` / `22050` / `16000` / `12000` / `11025` / `8000`・既定 `0`＝元のサンプリングレートのまま）
       - `mp3_channels`（integer・enum `1` / `2`・既定 `1`・1 はモノラル、2 はステレオ）
       - `mp3_bit_reservoir`（boolean・既定 `true`・ビットリザーバ `-reservoir` を使うか）
@@ -1430,7 +1430,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 | `output_format` | string | enum `"wav"` / `"mp3"` | `wav` |
 | `mp3_mode` | string | enum `"vbr"` / `"cbr"` / `"abr"` | `vbr` |
 | `mp3_bitrate_kbps` | integer | 8〜320（kbps。CBR／ABR のエンコード時にサンプリングレートとの組み合わせでも検証されます） | `192` |
-| `mp3_vbr_quality` | integer | 0〜9 | `2` |
+| `mp3_vbr_quality` | integer | 0〜9 | `0` |
 | `mp3_sample_rate` | integer | enum `0` / `48000` / `44100` / `32000` / `24000` / `22050` / `16000` / `12000` / `11025` / `8000` | `0` |
 | `mp3_channels` | integer | enum `1`（モノラル）/ `2`（ステレオ） | `1` |
 | `mp3_bit_reservoir` | boolean | — | `true` |

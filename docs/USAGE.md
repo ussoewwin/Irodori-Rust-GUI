@@ -510,7 +510,7 @@ MP3 quality settings (`settings.json` keys shared by GUI and defaults for MCP / 
 |---|---|---|---|---|
 | `mp3_mode` | `mp3_mode` | `vbr` | `vbr` / `cbr` / `abr` | VBR variable (`-qscale:a`), CBR fixed (`-b:a`), or ABR average (`-b:a` with `-abr 1`) |
 | `mp3_bitrate_kbps` | `mp3_bitrate_kbps` | `192` | integer `8`–`320` (kbps) | Fixed bitrate in `cbr`, target average in `abr` (unused in `vbr`) |
-| `mp3_vbr_quality` | `mp3_vbr_quality` | `2` | integer `0`–`9` | LAME VBR quality (`-qscale:a`): `0` highest quality (largest), `9` smallest file |
+| `mp3_vbr_quality` | `mp3_vbr_quality` | `0` | integer `0`–`9` | LAME VBR quality (`-qscale:a`): `0` highest quality (largest), `9` smallest file |
 | `mp3_sample_rate` | `mp3_sample_rate` | `0` | `0` or `48000` `44100` `32000` `24000` `22050` `16000` `12000` `11025` `8000` | `0` = keep source sample rate; non-zero resamples (`-ar`) to that Hz |
 | `mp3_channels` | `mp3_channels` | `1` | `1` / `2` | `1` mono (`-ac 1`) or `2` stereo (`-ac 2`) |
 | `mp3_bit_reservoir` | `mp3_bit_reservoir` | `true` | boolean | LAME bit reservoir (`-reservoir 1` / `0`) |
@@ -551,7 +551,7 @@ Open **`Settings`** (`オプション設定`) in the left menu.
 | Output format (`出力形式`) | `WAV (24bit PCM)` | `WAV (24bit PCM)` (`wav`) or `MP3` (`mp3`). Default format for auto-export and MCP `synthesize`; saved to `config/settings.json` `output_format` |
 | Bitrate mode (`ビットレート方式`) | `vbr` | MP3 only. `VBR (variable bitrate, recommended)` / `CBR (constant bitrate)` / `ABR (average bitrate)` (`mp3_mode` = `vbr` / `cbr` / `abr`) |
 | Bitrate (`ビットレート`) | `192 kbps` | MP3 `cbr` / `abr` modes. In `cbr`, combo lists only valid CBR steps for the current sample rate (auto-snaps to a valid step when sample rate changes); in `abr`, numeric input 8–320 kbps (`mp3_bitrate_kbps`) |
-| VBR quality (`VBR 品質`) | `2` | MP3 `vbr` mode. Numeric input 0–9 (`mp3_vbr_quality`); `0` = highest quality, `9` = smallest size |
+| VBR quality (`VBR 品質`) | `0` | MP3 `vbr` mode. Numeric input 0–9 (`mp3_vbr_quality`); `0` = highest quality, `9` = smallest size |
 | Sample rate (`サンプリングレート`) | Keep source rate (`0`) | MP3. `Keep source sample rate` (`0`) or `48000` / `44100` / `32000` / `24000` / `22050` / `16000` / `12000` / `11025` / `8000` Hz (`mp3_sample_rate`) |
 | Channels (`チャンネル数`) | `Mono (1 ch)` (`1`) | MP3. `Mono (1 ch)` (`1`) or `Stereo (2 ch)` (`2`) (`mp3_channels`) |
 | MP3 options: Use bit reservoir / Joint stereo | ON / ON | Checkboxes `Use bit reservoir` (`mp3_bit_reservoir`) and `Joint stereo` (`mp3_joint_stereo`). **Joint stereo is enabled only when Channels = `2`** (grayed out for mono) |
@@ -728,7 +728,7 @@ irodori-rust play <wav>            Preview via WASAPI/MCI (waits up to 10 s, the
 | `--format <fmt>` | from `out` extension or `settings.json` `output_format` | `wav` or `mp3` — explicit output format (overrides extension and `settings.json`; invalid values exit with error) |
 | `--mp3-mode <m>` | `settings.json` `mp3_mode` (`vbr`) | MP3 only: `vbr` / `cbr` / `abr` (case-insensitive) |
 | `--mp3-bitrate <kbps>` | `settings.json` `mp3_bitrate_kbps` (`192`) | MP3 `cbr`/`abr`: integer kbps (validated against sample-rate rules at encoding) |
-| `--mp3-vbr-quality <n>` | `settings.json` `mp3_vbr_quality` (`2`) | MP3 `vbr`: integer 0–9 |
+| `--mp3-vbr-quality <n>` | `settings.json` `mp3_vbr_quality` (`0`) | MP3 `vbr`: integer 0–9 |
 | `--mp3-sample-rate <hz>` | `settings.json` `mp3_sample_rate` (`0`) | MP3: `0` (keep source rate) or one of the 9 supported MP3 sample rates |
 | `--mp3-channels <n>` | `settings.json` `mp3_channels` (`1`) | MP3: `1` (mono) or `2` (stereo) |
 | `--mp3-bit-reservoir <val>` | `settings.json` `mp3_bit_reservoir` | `1` / `true` / `yes` enables bit reservoir; other values disable it |
@@ -1105,7 +1105,7 @@ The exact 28 fields:
 | `output_format` | string | Default output format for auto-export and `synthesize` (`wav` / `mp3`, default `"wav"`) |
 | `mp3_mode` | string | MP3 bitrate mode: `vbr` / `cbr` / `abr` (default `"vbr"`) |
 | `mp3_bitrate_kbps` | integer | CBR fixed bitrate or ABR target bitrate in kbps, 8–320 (default `192`; CBR steps depend on sample rate) |
-| `mp3_vbr_quality` | integer | VBR quality 0 (highest) to 9 (smallest) passed to libmp3lame `-qscale:a` (default `2`) |
+| `mp3_vbr_quality` | integer | VBR quality 0 (highest) to 9 (smallest) passed to libmp3lame `-qscale:a` (default `0`) |
 | `mp3_sample_rate` | integer | MP3 sample rate in Hz: `0` (keep source rate, default) or one of `48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000` |
 | `mp3_channels` | integer | MP3 channels: `1` (mono, default) or `2` (stereo) |
 | `mp3_bit_reservoir` | boolean | Enable MP3 bit reservoir (`-reservoir`, default `true`) |
@@ -1260,7 +1260,7 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
     - MP3 quality overrides (all optional; default to `settings.json` `mp3_*` values and never modify `settings.json`):
       - `mp3_mode` (string, enum `"vbr"` / `"cbr"` / `"abr"`, default `settings.mp3_mode` = `"vbr"`)
       - `mp3_bitrate_kbps` (integer 8–320, default `192` — CBR fixed bitrate or ABR target bitrate in kbps; CBR values must match a standard step for the effective sample rate)
-      - `mp3_vbr_quality` (integer 0–9, default `2` — LAME VBR quality `-qscale:a`, 0 = highest quality, 9 = smallest size)
+      - `mp3_vbr_quality` (integer 0–9, default `0` — LAME VBR quality `-qscale:a`, 0 = highest quality, 9 = smallest size)
       - `mp3_sample_rate` (integer enum `0` / `48000` / `44100` / `32000` / `24000` / `22050` / `16000` / `12000` / `11025` / `8000`, default `0` = keep source sample rate)
       - `mp3_channels` (integer enum `1` / `2`, default `1` — 1 mono, 2 stereo)
       - `mp3_bit_reservoir` (boolean, default `true` — libmp3lame `-reservoir`)
@@ -1415,7 +1415,7 @@ Stored in `config/settings.json`. Return values are the **`Settings` object itse
 | `output_format` | string | enum `"wav"` / `"mp3"` | `wav` |
 | `mp3_mode` | string | enum `"vbr"` / `"cbr"` / `"abr"` | `vbr` |
 | `mp3_bitrate_kbps` | integer | 8–320 (kbps; validated again against sample rate when encoding CBR/ABR) | `192` |
-| `mp3_vbr_quality` | integer | 0–9 | `2` |
+| `mp3_vbr_quality` | integer | 0–9 | `0` |
 | `mp3_sample_rate` | integer | enum `0` / `48000` / `44100` / `32000` / `24000` / `22050` / `16000` / `12000` / `11025` / `8000` | `0` |
 | `mp3_channels` | integer | enum `1` (mono) / `2` (stereo) | `1` |
 | `mp3_bit_reservoir` | boolean | — | `true` |

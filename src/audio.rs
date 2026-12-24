@@ -512,7 +512,7 @@ impl Default for Mp3Options {
         Self {
             mode: "vbr".to_string(),
             bitrate_kbps: 192,
-            vbr_quality: 2,
+            vbr_quality: 0,
             sample_rate: 0,
             channels: 1,
             bit_reservoir: true,
@@ -889,7 +889,7 @@ mod effect_tests {
     fn mp3_ffmpeg_args_by_mode_and_channels() {
         let mut o = Mp3Options::default();
         let vbr = o.ffmpeg_codec_args(48_000);
-        assert!(vbr.windows(2).any(|w| w == ["-qscale:a", "2"]));
+        assert!(vbr.windows(2).any(|w| w == ["-qscale:a", "0"]));
         assert!(vbr.windows(2).any(|w| w == ["-ar", "48000"]));
         assert!(vbr.windows(2).any(|w| w == ["-ac", "1"]));
         assert!(!vbr.iter().any(|a| a == "-joint_stereo"));

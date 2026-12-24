@@ -129,7 +129,7 @@ MP3 音質設定（`config/settings.json` に保存。GUI では「出力形式�
 | `output_format` | 出力形式 | `wav` | `wav` / `mp3` | 自動書き出し・`synthesize` の既定の出力形式 |
 | `mp3_mode` | ビットレート方式 | `vbr` | `vbr` / `cbr` / `abr` | VBR 可変（`-qscale:a`）・CBR 固定（`-b:a`）・ABR 平均（`-b:a` と `-abr 1`） |
 | `mp3_bitrate_kbps` | ビットレート | `192` | 整数 `8`〜`320`（kbps） | `cbr`（固定）・`abr`（目標平均）で使用（`vbr` では未使用） |
-| `mp3_vbr_quality` | VBR 品質 | `2` | 整数 `0`〜`9` | libmp3lame VBR 品質 `-qscale:a`。`0` が最高音質・`9` が最小サイズ |
+| `mp3_vbr_quality` | VBR 品質 | `0` | 整数 `0`〜`9` | libmp3lame VBR 品質 `-qscale:a`。`0` が最高音質・`9` が最小サイズ |
 | `mp3_sample_rate` | サンプリングレート | `0` | `0` または `48000` `44100` `32000` `24000` `22050` `16000` `12000` `11025` `8000` | `0` で元のサンプリングレートのまま・指定値でリサンプリング（`-ar`） |
 | `mp3_channels` | チャンネル数 | `1` | `1` / `2` | `1` モノラル（`-ac 1`）・`2` ステレオ（`-ac 2`） |
 | `mp3_bit_reservoir` | ビットリザーバを使う | `true` | boolean | ビットリザーバの有無（`-reservoir 1` / `0`） |
@@ -572,7 +572,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 | `output_format` | string | 自動書き出し・`synthesize` の既定の出力形式（`wav` / `mp3`・既定 `"wav"`） |
 | `mp3_mode` | string | MP3 のビットレート方式：`vbr` / `cbr` / `abr`（既定 `"vbr"`） |
 | `mp3_bitrate_kbps` | integer | CBR 固定ビットレート・ABR 目標ビットレート（kbps・8〜320・既定 `192`。CBR の有効段階はサンプリングレート依存） |
-| `mp3_vbr_quality` | integer | VBR 品質 0（最高音質）〜9（最小サイズ）・libmp3lame `-qscale:a` に渡されます（既定 `2`） |
+| `mp3_vbr_quality` | integer | VBR 品質 0（最高音質）〜9（最小サイズ）・libmp3lame `-qscale:a` に渡されます（既定 `0`） |
 | `mp3_sample_rate` | integer | MP3 のサンプリングレート（Hz）。`0`（元のまま・既定）または `48000` `44100` `32000` `24000` `22050` `16000` `12000` `11025` `8000` |
 | `mp3_channels` | integer | MP3 のチャンネル数：`1`（モノラル・既定）または `2`（ステレオ） |
 | `mp3_bit_reservoir` | boolean | ビットリザーバを使うか（`-reservoir`・既定 `true`） |
@@ -726,7 +726,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
     - MP3 音質上書き引数（すべて任意・省略時は `settings.json` の `mp3_*` の値を使用し、`settings.json` 自体は書き換えません）:
       - `mp3_mode`（string・enum `"vbr"` / `"cbr"` / `"abr"`・既定 `settings.mp3_mode`＝`"vbr"`）
       - `mp3_bitrate_kbps`（integer 8〜320・既定 `192`・CBR 固定ビットレートまたは ABR 目標ビットレート（kbps）。CBR では有効なサンプリングレートと組み合わさる標準値のみ許可されます）
-      - `mp3_vbr_quality`（integer 0〜9・既定 `2`・LAME の VBR 品質 `-qscale:a`。0 が最高音質、9 が最小サイズ）
+      - `mp3_vbr_quality`（integer 0〜9・既定 `0`・LAME の VBR 品質 `-qscale:a`。0 が最高音質、9 が最小サイズ）
       - `mp3_sample_rate`（integer・enum `0` / `48000` / `44100` / `32000` / `24000` / `22050` / `16000` / `12000` / `11025` / `8000`・既定 `0`＝元のサンプリングレートのまま）
       - `mp3_channels`（integer・enum `1` / `2`・既定 `1`・1 はモノラル、2 はステレオ）
       - `mp3_bit_reservoir`（boolean・既定 `true`・ビットリザーバ `-reservoir` を使うか）
@@ -882,7 +882,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 | `output_format` | string | enum `"wav"` / `"mp3"` | `wav` |
 | `mp3_mode` | string | enum `"vbr"` / `"cbr"` / `"abr"` | `vbr` |
 | `mp3_bitrate_kbps` | integer | 8〜320（kbps。CBR／ABR のエンコード時にサンプリングレートとの組み合わせでも検証されます） | `192` |
-| `mp3_vbr_quality` | integer | 0〜9 | `2` |
+| `mp3_vbr_quality` | integer | 0〜9 | `0` |
 | `mp3_sample_rate` | integer | enum `0` / `48000` / `44100` / `32000` / `24000` / `22050` / `16000` / `12000` / `11025` / `8000` | `0` |
 | `mp3_channels` | integer | enum `1`（モノラル）/ `2`（ステレオ） | `1` |
 | `mp3_bit_reservoir` | boolean | — | `true` |

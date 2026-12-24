@@ -354,7 +354,7 @@ impl Default for Settings {
             output_format: "wav".to_string(),
             mp3_mode: "vbr".to_string(),
             mp3_bitrate_kbps: 192,
-            mp3_vbr_quality: 2,
+            mp3_vbr_quality: 0,
             mp3_sample_rate: 0,
             mp3_channels: 1,
             mp3_bit_reservoir: true,
@@ -405,7 +405,7 @@ impl Settings {
             self.mp3_bitrate_kbps = 192;
         }
         if self.mp3_vbr_quality > 9 {
-            self.mp3_vbr_quality = 2;
+            self.mp3_vbr_quality = 0;
         }
         if self.mp3_sample_rate != 0 && !crate::audio::MP3_SAMPLE_RATES.contains(&self.mp3_sample_rate) {
             self.mp3_sample_rate = 0;
@@ -2701,7 +2701,7 @@ mod tests {
         assert_eq!(d.output_format, "wav");
         assert_eq!(d.mp3_mode, "vbr");
         assert_eq!(d.mp3_bitrate_kbps, 192);
-        assert_eq!(d.mp3_vbr_quality, 2);
+        assert_eq!(d.mp3_vbr_quality, 0);
         assert_eq!(d.mp3_sample_rate, 0);
         assert_eq!(d.mp3_channels, 1);
         assert!(d.mp3_bit_reservoir);
@@ -2718,7 +2718,7 @@ mod tests {
         assert_eq!(loaded.output_format, "mp3");
         assert_eq!(loaded.mp3_mode, "cbr");
         assert_eq!(loaded.mp3_bitrate_kbps, 192);
-        assert_eq!(loaded.mp3_vbr_quality, 2);
+        assert_eq!(loaded.mp3_vbr_quality, 0);
         assert_eq!(loaded.mp3_sample_rate, 0);
         assert_eq!(loaded.mp3_channels, 1);
 
