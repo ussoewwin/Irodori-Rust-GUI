@@ -857,14 +857,15 @@ impl App {
                 ui.horizontal_wrapped(|ui| {
                     ui.small(t("公式の Style Caption 例文:"));
                     let mut chosen: Option<&'static str> = None;
-                    let examples = store::style_caption_examples_for_lang(i18n::lang_index(&self.settings.language));
+                    let (apply, labels) = store::style_caption_examples_for_lang(i18n::lang_index(&self.settings.language));
+                    debug_assert_eq!(apply.len(), labels.len());
                     egui::ComboBox::from_id_salt("card_style_examples")
                         .width(480.0)
                         .selected_text(t("例文を選んで追記…"))
                         .show_ui(ui, |ui| {
-                            for &ex in examples {
-                                if ui.selectable_label(false, ex).clicked() {
-                                    chosen = Some(ex);
+                            for i in 0..labels.len() {
+                                if ui.selectable_label(false, labels[i]).clicked() {
+                                    chosen = Some(apply[i]);
                                 }
                             }
                         });
@@ -1397,14 +1398,15 @@ impl App {
                 ui.horizontal_wrapped(|ui| {
                     ui.small(t("公式の Voice Caption 例文:"));
                     let mut chosen: Option<&'static str> = None;
-                    let examples = store::voice_caption_examples_for_lang(i18n::lang_index(&self.settings.language));
+                    let (apply, labels) = store::voice_caption_examples_for_lang(i18n::lang_index(&self.settings.language));
+                    debug_assert_eq!(apply.len(), labels.len());
                     egui::ComboBox::from_id_salt("voice_caption_examples")
                         .width(480.0)
                         .selected_text(t("例文を選んで置き換え…"))
                         .show_ui(ui, |ui| {
-                            for &ex in examples {
-                                if ui.selectable_label(false, ex).clicked() {
-                                    chosen = Some(ex);
+                            for i in 0..labels.len() {
+                                if ui.selectable_label(false, labels[i]).clicked() {
+                                    chosen = Some(apply[i]);
                                 }
                             }
                         });

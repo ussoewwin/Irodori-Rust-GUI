@@ -935,6 +935,324 @@ pub const STYLE_CAPTION_EXAMPLES_JA: [&str; 14] = [
     "丁寧で穏やかな話し方。",
 ];
 
+/// Style Caption examples inserted into the field (always Japanese): the 14 official Japanese examples followed by Japanese translations of the 10 official English examples. Parallel order with the display arrays below.
+pub const STYLE_CAPTION_EXAMPLES_APPLY: [&str; 24] = [
+    "落ち着いた、淡々としたナレーション。中程度の速度と音量を保ち、明瞭に、一定のリズムで語る。",
+    "明るく親しみやすい、快活な話し方。弾むようなリズムで抑揚を豊かに使い、最後は丁寧に結ぶ。",
+    "控えめで内気な様子が伝わる、静かな語り口。ためらいがちなリズムで、最後は消え入るように音量を落とす。",
+    "遊び心、明るい、からかい調、普通の速さ、弾むようなリズム、明るい上昇調の結び、明瞭な発音",
+    "（明るく快活に。弾むような抑揚で、テンポよく。最後の単語は誇らしげに長く引き伸ばして）",
+    "自信たっぷりに、相手をからかうような芝居がかった口調で演じてください。言葉をはっきりと、大げさに。",
+    "すごく優しくて、どこか切ない雰囲気でお願い。ささやくような静かなトーンで、ゆっくり、間を大切にしながら話してほしいな。",
+    "鼻声で、少しかすれた、力のない話し方",
+    "明るく元気に話す",
+    "穏やかに、ゆっくりと話す",
+    "明るく元気な話し方。テンポはやや速めで、はきはきと発音する。",
+    "落ち着いたナレーション。一定のペースで、明瞭に、淡々と語る。",
+    "親しげに、少し声をひそめて話す",
+    "丁寧で穏やかな話し方。",
+    "落ち着いて冷静な語りの演技を、一定の適度な速さで、明瞭な発音と自然な区切りで届ける。",
+    "生き生きとして明るく友好的な会話調で、弾むようなリズムと表情豊かな抑揚の変化をつけて話す。",
+    "ゆっくりと声を潜めた優しい語り方で、最初の語の後に短い間を置き、優しく問いかけるように上昇して終える。",
+    "パニックのように切迫して緊張した調子、速いテンポ、大きく力強く張り上げ、大きい抑揚の上下、節の間に鋭い息継ぎ。",
+    "（事務的で落ち着いた調子。一定の均一な語り口で中程度の速さ、明瞭な発音、下降して終わる）",
+    "明るく元気なエネルギーで届ける。テンポは生き生きと、リズムは弾むように、明瞭な発音で。",
+    "とても疲れて諦めたように聞こえさせたい。ゆっくり小さく、最後はため息のように消え入るように。",
+    "落ち着いたナレーション、安定したペース",
+    "明るく弾むような表情豊かな抑揚",
+    "ゆっくり、声を潜めて、優しく、近くで",
+];
+
+/// Display labels for Japanese UI (same as what is inserted).
+pub const STYLE_CAPTION_EXAMPLES_DISPLAY_JA: [&str; 24] = STYLE_CAPTION_EXAMPLES_APPLY;
+
+/// English display labels (translations of the 14 Japanese examples followed by the 10 official English examples).
+pub const STYLE_CAPTION_EXAMPLES_DISPLAY_EN: [&str; 24] = [
+    "A calm, matter-of-fact narration. Keep a moderate pace and volume, speak clearly, and maintain a steady rhythm.",
+    "A bright, friendly, cheerful way of speaking. Use a bouncy rhythm and rich intonation, and finish politely.",
+    "A quiet tone that conveys a reserved, shy manner. Use a hesitant rhythm and let the volume fade away at the end.",
+    "playful, bright, teasing tone, normal speed, bouncy rhythm, bright rising finish, clear articulation",
+    "(Bright and cheerful. With bouncy intonation and a lively tempo. Draw out the last word long and proudly.)",
+    "Perform with confidence, in a theatrical tone as if teasing the other person. Make the words clear and exaggerated.",
+    "Please make it very gentle, with a somewhat wistful mood. I'd like it spoken slowly in a quiet, whisper-like tone, taking care with the pauses.",
+    "a nasal, slightly hoarse, weak way of speaking",
+    "Speak brightly and energetically",
+    "Speak gently and slowly",
+    "A bright, energetic way of speaking. At a slightly brisk tempo with crisp articulation.",
+    "A calm narration. Speaking clearly and evenly at a steady pace.",
+    "Speak in a friendly way, lowering your voice a little",
+    "A polite and gentle way of speaking.",
+    "A calm, composed narrative performance delivered at a steady moderate pace with crisp articulation and natural phrasing.",
+    "An animated, cheerful, friendly conversational delivery with a bouncy rhythm and expressive pitch variation.",
+    "A slow, hushed, tender delivery with a brief pause after the first word, ending on a gentle, questioning rise.",
+    "panicked, urgent, tense, fast pace, loud, forceful projection, wide pitch swings, sharp breath between clauses",
+    "(matter-of-fact, calm; steady, even delivery at a moderate pace, clear articulation, falling finish)",
+    "Deliver this with bright, cheerful energy. Keep the pace lively and the rhythm bouncy, with clear articulation.",
+    "Can you make it sound really tired and resigned? Keep it slow and soft, and let it trail off with a sigh at the end.",
+    "calm narration, steady pace",
+    "bright, bouncy, expressive pitch",
+    "slow, hushed, tender, close",
+];
+
+/// Simplified Chinese display labels (translations of all 24 official Style Caption examples).
+pub const STYLE_CAPTION_EXAMPLES_DISPLAY_ZH_HANS: [&str; 24] = [
+    "沉着、平淡的旁白。保持适中的语速与音量，吐字清晰，以稳定的节奏讲述。",
+    "明快、亲切、开朗的说话方式。用轻快有弹性的节奏和丰富的语调，最后礼貌地收尾。",
+    "能传达出内敛、害羞感觉的安静语气。节奏略带犹豫，最后音量渐渐消失。",
+    "俏皮、开朗、略带调侃的语气，正常语速，轻快的节奏，明亮上扬的收尾，清晰发音",
+    "（明亮开朗地。用有弹性的语调和轻快的节奏。最后一个词自豪地拉长。）",
+    "请充满自信地，用仿佛在调侃对方的戏剧化口吻演绎。吐字清晰，并加以夸张。",
+    "请用非常温柔、带着些许惆怅的氛围来表现。希望以如耳语般轻柔安静的语调，慢慢说，重视停顿。",
+    "鼻音、略带沙哑、无力的说话方式",
+    "用明快而有活力的语气说",
+    "平和、缓慢地说",
+    "明快有活力的说话方式。语速稍快，吐字干脆利落。",
+    "沉着的旁白。以稳定的节奏清晰、平静地讲述。",
+    "亲切地、稍微压低声音说",
+    "礼貌而温和的说话方式。",
+    "沉着而从容的叙述表现，以稳定适中的语速，吐字清晰，断句自然。",
+    "生动、开朗、友好的会话语气，节奏轻快有弹性，音高变化富有表现力。",
+    "缓慢、压低声音而温柔的语声，在第一个词后稍作停顿，结尾温柔地以疑问般上扬收尾。",
+    "慌张、急切、紧张，语速快，音量大、有力地投射，音高大起大落，分句之间急促换气",
+    "（就事论事、冷静；以适中语速平稳均匀地讲述，吐字清晰，结尾下降）",
+    "以明亮、欢快的活力表达。保持轻快的语速和有弹性的节奏，吐字清晰。",
+    "能表现得非常疲惫、认命吗？放慢放轻，最后像叹气一样渐渐消失。",
+    "沉着的旁白，稳定的节奏",
+    "明亮、轻快有弹性、富有表现力的音高",
+    "缓慢、轻声、温柔、贴近",
+];
+
+/// Traditional Chinese display labels (translations of all 24 official Style Caption examples).
+pub const STYLE_CAPTION_EXAMPLES_DISPLAY_ZH_HANT: [&str; 24] = [
+    "沉著、平淡的旁白。保持適中的語速與音量，吐字清晰，以穩定的節奏講述。",
+    "明快、親切、開朗的說話方式。用輕快有彈性的節奏和豐富的語調，最後禮貌地收尾。",
+    "能傳達出內斂、害羞感覺的安靜語氣。節奏略帶猶豫，最後音量漸漸消失。",
+    "俏皮、開朗、略帶調侃的語氣，正常語速，輕快的節奏，明亮上揚的收尾，清晰發音",
+    "（明亮開朗地。用有彈性的語調和輕快的節奏。最後一個詞自豪地拉長。）",
+    "請充滿自信地，用彷彿在調侃對方的戲劇化口吻演繹。吐字清晰，並加以誇張。",
+    "請用非常溫柔、帶著些許惆悵的氛圍來表現。希望以如耳語般輕柔安靜的語調，慢慢說，重視停頓。",
+    "鼻音、略帶沙啞、無力的說話方式",
+    "用明快而有活力的語氣說",
+    "平和、緩慢地說",
+    "明快有活力的說話方式。語速稍快，吐字乾淨俐落。",
+    "沉著的旁白。以穩定的節奏清晰、平靜地講述。",
+    "親切地、稍微壓低聲音說",
+    "禮貌而溫和的說話方式。",
+    "沉著而從容的敘述表現，以穩定適中的語速，吐字清晰，斷句自然。",
+    "生動、開朗、友好的會話語氣，節奏輕快有彈性，音高變化富有表現力。",
+    "緩慢、壓低聲音而溫柔的語聲，在第一個詞後稍作停頓，結尾溫柔地以疑問般上揚收尾。",
+    "慌張、急切、緊張，語速快，音量大、有力地投射，音高大起大落，分句之間急促換氣",
+    "（就事論事、冷靜；以適中語速平穩均勻地講述，吐字清晰，結尾下降）",
+    "以明亮、歡快的活力表達。保持輕快的語速和有彈性的節奏，吐字清晰。",
+    "能表現得非常疲憊、認命嗎？放慢放輕，最後像嘆氣一樣漸漸消失。",
+    "沉著的旁白，穩定的節奏",
+    "明亮、輕快有彈性、富有表現力的音高",
+    "緩慢、輕聲、溫柔、貼近",
+];
+
+/// French display labels (translations of all 24 official Style Caption examples).
+pub const STYLE_CAPTION_EXAMPLES_DISPLAY_FR: [&str; 24] = [
+    "Une narration calme et posée. Gardez un débit et un volume modérés, articulez clairement et maintenez un rythme régulier.",
+    "Une façon de parler enjouée, chaleureuse et amicale. Utilisez un rythme bondissant et une intonation riche, puis terminez poliment.",
+    "Un ton discret qui laisse transparaître une attitude réservée et timide. Adoptez un rythme hésitant et laissez le volume s'éteindre à la fin.",
+    "espiègle, enjoué, ton taquin, vitesse normale, rythme bondissant, finale montante et lumineuse, articulation claire",
+    "(De façon lumineuse et enjouée. Avec une intonation bondissante et un tempo vif. Étirez longuement le dernier mot avec fierté.)",
+    "Interprétez avec assurance, sur un ton théâtral comme pour taquiner l'autre. Articulez clairement et exagérez les mots.",
+    "Faites-le très doux, avec une atmosphère un peu mélancolique. J'aimerais un ton calme, presque chuchoté, lent, en soignant les pauses.",
+    "une façon de parler nasillarde, un peu rauque et sans force",
+    "Parlez d'une voix enjouée et pleine d'énergie",
+    "Parlez doucement et lentement",
+    "Une façon de parler enjouée et énergique. À un tempo un peu rapide, avec une articulation nette.",
+    "Une narration posée. Parlez clairement et sans emphase, à un rythme régulier.",
+    "Parlez d'un ton amical en baissant un peu la voix",
+    "Une façon de parler polie et douce.",
+    "Une interprétation narrative calme et posée, délivrée à un rythme modéré et régulier, avec une articulation nette et un phrasé naturel.",
+    "Une diction conversationnelle animée, joyeuse et amicale, avec un rythme bondissant et des variations de hauteur expressives.",
+    "Une diction lente, feutrée et tendre, avec une brève pause après le premier mot, se terminant par une montée douce et interrogative.",
+    "paniqué, pressant, tendu, débit rapide, fort, projection vigoureuse, grands sauts de hauteur, respiration brève entre les membres de phrase",
+    "(factuel, calme ; diction régulière et uniforme à un rythme modéré, articulation claire, finale descendante)",
+    "Délivrez-le avec une énergie lumineuse et joyeuse. Gardez un tempo vif et un rythme bondissant, avec une articulation claire.",
+    "Pouvez-vous lui donner un air vraiment fatigué et résigné ? Restez lent et doux, et laissez la voix s'éteindre sur un soupir à la fin.",
+    "narration calme, rythme régulier",
+    "hauteur lumineuse, bondissante et expressive",
+    "lent, feutré, tendre, proche",
+];
+
+/// Spanish display labels (translations of all 24 official Style Caption examples).
+pub const STYLE_CAPTION_EXAMPLES_DISPLAY_ES: [&str; 24] = [
+    "Una narración calmada y serena. Mantén un ritmo y un volumen moderados, vocaliza con claridad y sigue un compás constante.",
+    "Una forma de hablar alegre, cercana y amistosa. Usa un ritmo vivaz y una entonación rica, y termina con cortesía.",
+    "Un tono tranquilo que transmite una actitud reservada y tímida. Usa un ritmo vacilante y deja que el volumen se apague al final.",
+    "juguetón, alegre, tono burlón, velocidad normal, ritmo vivaz, final ascendente y luminoso, articulación clara",
+    "(De forma alegre y vivaz. Con una entonación vivaz y un tempo ágil. Alarga con orgullo la última palabra.)",
+    "Interpreta con seguridad, con un tono teatral como si bromearas con la otra persona. Pronuncia las palabras con claridad y exageración.",
+    "Hazlo con mucha ternura y un aire algo melancólico. Me gustaría en un tono sereno, casi susurrado, lento y cuidando las pausas.",
+    "una forma de hablar nasal, algo ronca y sin fuerza",
+    "Habla de forma alegre y con energía",
+    "Habla de forma serena y despacio",
+    "Una forma de hablar alegre y enérgica. Con un ritmo algo rápido y una pronunciación clara y viva.",
+    "Una narración serena. Habla con claridad y sosiego, a un ritmo constante.",
+    "Habla de forma cercana, bajando un poco la voz",
+    "Una forma de hablar educada y amable.",
+    "Una interpretación narrativa serena y tranquila, a un ritmo moderado y constante, con una articulación nítida y un fraseo natural.",
+    "Una locución conversacional animada, alegre y amistosa, con un ritmo vivaz y variaciones expresivas de tono.",
+    "Una dicción lenta, susurrada y tierna, con una breve pausa tras la primera palabra, que termina con una elevación suave e interrogativa.",
+    "de pánico, urgente, tenso, ritmo rápido, fuerte, proyección enérgica, amplios saltos de tono, respiración cortante entre frases",
+    "(objetivo, sereno; dicción constante y uniforme a un ritmo moderado, articulación clara, final descendente)",
+    "Preséntalo con una energía alegre y luminosa. Mantén un ritmo ágil y un compás vivaz, con una articulación clara.",
+    "¿Puedes hacer que suene realmente cansado y resignado? Mantén un ritmo lento y suave, y deja que se apague con un suspiro al final.",
+    "narración serena, ritmo constante",
+    "tono brillante, vivaz y expresivo",
+    "lento, susurrado, tierno, cercano",
+];
+
+/// Voice Caption examples inserted into the field (always Japanese): the 14 official Japanese examples followed by Japanese translations of the 6 official English examples. Parallel order with the display arrays below.
+pub const VOICE_CAPTION_EXAMPLES_APPLY: [&str; 20] = [
+    "明るく澄んだ響きを持つ、高めの若い女性の声。濁りのない、なめらかでクリアな質感。",
+    "低めの音域を持つ成人男性の声。響きは重厚で温かみがあり、かすかな掠れが混じっている。",
+    "若い女性、中高音、柔らかくエアリーな響き、なめらかで息漏れのある声質",
+    "（成人男性、低音。深く胸に響く声、わずかなかすれ）",
+    "落ち着いた低めの大人の女性の声でお願いします。温かみのある響きで、なめらかな質感に。",
+    "耳に届くのは、明るく軽やかな響きを持った高音の若い女性の声。透明感があり、かすかに息が混じっている。",
+    "落ち着いた低めの声の男性",
+    "明るい声の若い女性",
+    "温かみのある響きと、滑らかで澄んだ低めの音域を持つ大人の男性の声。",
+    "落ち着いた低めの男性の声",
+    "落ち着いた低めの女性の声。",
+    "少年の声。",
+    "男性の声。",
+    "女性の声。",
+    "高めの若々しい女性の声で、明るく澄んだ響きと滑らかな質感を持つ。",
+    "低く深みのある成人男性の声で、胸に響く共鳴とややかすれた質感を持つ。",
+    "若い成人女性、中高音、柔らかくエアリーな響き、なめらかで軽く息混じりの質感",
+    "（成人男性、低めから中音域。温かく豊かな響きで、滑らかかつクリア）",
+    "高めの若い成人女性の声を使う。響きは軽くエアリーに、質感は柔らかく息混じりに。",
+    "低めの中音域の若い男性の声で、温かく芯があるように聞こえる。滑らかで清潔な印象。",
+];
+
+/// Display labels for Japanese UI (same as what is inserted).
+pub const VOICE_CAPTION_EXAMPLES_DISPLAY_JA: [&str; 20] = VOICE_CAPTION_EXAMPLES_APPLY;
+
+/// English display labels (translations of the 14 Japanese examples followed by the 6 official English examples).
+pub const VOICE_CAPTION_EXAMPLES_DISPLAY_EN: [&str; 20] = [
+    "A high, young woman's voice with a bright, clear ring. An unclouded, smooth, clear texture.",
+    "An adult man's voice in a low register. The resonance is deep and warm, with a faint rasp.",
+    "young woman, mid-high pitch, soft airy resonance, smooth texture with light breathiness",
+    "(adult man, low pitch; a voice resonating deeply in the chest, a slight rasp)",
+    "Please use a calm, low-pitched adult woman's voice, with a warm resonance and smooth texture.",
+    "What reaches the ear is a high, young woman's voice with a bright, light ring. It is transparent, with a faint breathiness.",
+    "a calm man with a low voice",
+    "a young woman with a bright voice",
+    "An adult man's voice with a warm resonance and a smooth, clear lower register.",
+    "a calm, low-pitched man's voice",
+    "A calm, low-pitched woman's voice.",
+    "A boy's voice.",
+    "A man's voice.",
+    "A woman's voice.",
+    "A high-pitched, youthful feminine voice with a bright, clear resonance and a smooth texture.",
+    "A deep, low-pitched adult masculine voice with chest resonance and a slightly raspy texture.",
+    "young adult female, mid-high pitch, soft, airy resonance, smooth, lightly breathy texture",
+    "(adult man, low-to-mid register; warm, full resonance, smooth and clear)",
+    "Use a high-pitched young adult female voice. Keep the resonance light and airy, and make the texture soft and breathy.",
+    "You hear a young man's voice in a lower-mid register that sounds warm and focused; it comes across as smooth and clean.",
+];
+
+/// Simplified Chinese display labels (translations of all 20 official Voice Caption examples).
+pub const VOICE_CAPTION_EXAMPLES_DISPLAY_ZH_HANS: [&str; 20] = [
+    "音调偏高、声音明亮的年轻女性嗓音。音色毫无浑浊，顺滑清透。",
+    "音域偏低的成年男性嗓音。共鸣厚重而温暖，略带一丝沙哑。",
+    "年轻女性，中高音，柔和而空灵的气息感，顺滑带轻微气声的音质",
+    "（成年男性，低音。声音在胸腔深处共鸣，略带沙哑）",
+    "请用沉着、偏低的成年女性嗓音，共鸣温暖，质感顺滑。",
+    "传入耳中的是明亮轻盈、音调偏高的年轻女性嗓音。具有透明感，隐约混着气息。",
+    "沉着、声音偏低的男性",
+    "声音明亮的年轻女性",
+    "拥有温暖共鸣与顺滑透亮低声区的成年男性嗓音。",
+    "沉着、偏低的男性嗓音",
+    "沉着、偏低的女性嗓音。",
+    "少年（男孩）的嗓音。",
+    "男性的嗓音。",
+    "女性的嗓音。",
+    "音调偏高、年轻感的女性嗓音，共鸣明亮清澈，质感顺滑。",
+    "低沉浑厚的成年男性嗓音，带有胸腔共鸣，质感略带沙哑。",
+    "年轻成年女性，中高音，柔和通透的共鸣，顺滑且略带气声的质感",
+    "（成年男性，中低音域；共鸣温暖饱满，顺滑而清澈）",
+    "使用音调偏高的年轻成年女性嗓音。共鸣保持轻盈通透，质感柔和带气声。",
+    "听到的是中低音域的年轻男性嗓音，听起来温暖而集中，通透干净。",
+];
+
+/// Traditional Chinese display labels (translations of all 20 official Voice Caption examples).
+pub const VOICE_CAPTION_EXAMPLES_DISPLAY_ZH_HANT: [&str; 20] = [
+    "音調偏高、聲音明亮的年輕女性嗓音。音色毫無渾濁，順滑清透。",
+    "音域偏低的成年男性嗓音。共鳴厚重而溫暖，略帶一絲沙啞。",
+    "年輕女性，中高音，柔和而空靈的氣息感，順滑帶輕微氣聲的音質",
+    "（成年男性，低音。聲音在胸腔深處共鳴，略帶沙啞）",
+    "請用沉著、偏低的成年女性嗓音，共鳴溫暖，質感順滑。",
+    "傳入耳中的是明亮輕盈、音調偏高的年輕女性嗓音。具有透明感，隱約混著氣息。",
+    "沉著、聲音偏低的男性",
+    "聲音明亮的年輕女性",
+    "擁有溫暖共鳴與順滑透亮低聲區的成年男性嗓音。",
+    "沉著、偏低的男性嗓音",
+    "沉著、偏低的女性嗓音。",
+    "少年（男孩）的嗓音。",
+    "男性的嗓音。",
+    "女性的嗓音。",
+    "音調偏高、年輕感的女性嗓音，共鳴明亮清澈，質感順滑。",
+    "低沉渾厚的成年男性嗓音，帶有胸腔共鳴，質感略帶沙啞。",
+    "年輕成年女性，中高音，柔和通透的共鳴，順滑且略帶氣聲的質感",
+    "（成年男性，中低音域；共鳴溫暖飽滿，順滑而清澈）",
+    "使用音調偏高的年輕成年女性嗓音。共鳴保持輕盈通透，質感柔和帶氣聲。",
+    "聽到的是中低音域的年輕男性嗓音，聽起來溫暖而集中，通透乾淨。",
+];
+
+/// French display labels (translations of all 20 official Voice Caption examples).
+pub const VOICE_CAPTION_EXAMPLES_DISPLAY_FR: [&str; 20] = [
+    "Une voix de jeune femme au timbre haut et clair, avec une résonance lumineuse et limpide. Une texture sans trouble, lisse et nette.",
+    "Une voix d'homme adulte dans un registre grave. La résonance est profonde et chaleureuse, avec un léger raclement.",
+    "jeune femme, hauteur moyennement haute, résonance douce et aérienne, texture lisse et légèrement soufflée",
+    "(homme adulte, voix grave ; une voix qui résonne profondément dans la poitrine, un léger raclement)",
+    "Utilisez une voix calme de femme adulte au timbre plutôt grave, avec une résonance chaleureuse et une texture lisse.",
+    "Ce qui parvient à l'oreille est une voix aiguë de jeune femme, au timbre clair et léger. Elle est transparente, avec un léger souffle.",
+    "un homme calme à la voix grave",
+    "une jeune femme à la voix claire",
+    "Une voix d'homme adulte avec une résonance chaleureuse et un registre grave lisse et clair.",
+    "une voix d'homme calme et plutôt grave",
+    "Une voix de femme calme et plutôt grave.",
+    "Une voix de garçon.",
+    "Une voix d'homme.",
+    "Une voix de femme.",
+    "Une voix féminine aiguë et juvénile, à la résonance claire et lumineuse, avec une texture lisse.",
+    "Une voix masculine adulte, grave et profonde, avec une résonance pectorale et une texture légèrement rauque.",
+    "jeune femme adulte, hauteur moyennement haute, résonance douce et aérienne, texture lisse et légèrement soufflée",
+    "(homme adulte, registre grave à médium ; résonance chaleureuse et pleine, lisse et claire)",
+    "Utilisez une voix de jeune femme adulte aiguë. Gardez une résonance légère et aérienne, et une texture douce et soufflée.",
+    "Vous entendez une voix de jeune homme dans un registre médium-grave, chaude et concentrée ; elle paraît lisse et nette.",
+];
+
+/// Spanish display labels (translations of all 20 official Voice Caption examples).
+pub const VOICE_CAPTION_EXAMPLES_DISPLAY_ES: [&str; 20] = [
+    "Una voz de mujer joven, aguda y de resonancia clara y luminosa. Una textura limpia, suave y nítida.",
+    "Una voz de hombre adulto en un registro grave. La resonancia es profunda y cálida, con un leve aire rasposo.",
+    "mujer joven, tono medio-alto, resonancia suave y etérea, textura suave con un ligero aire susurrante",
+    "(hombre adulto, tono grave; voz que resuena profundamente en el pecho, un leve aire rasposo)",
+    "Usa una voz serena de mujer adulta, de tono más bien grave, con una resonancia cálida y una textura suave.",
+    "Lo que llega al oído es una voz aguda de mujer joven, de resonancia clara y ligera. Es transparente y con un leve soplo de aire.",
+    "un hombre sereno de voz grave",
+    "una mujer joven de voz clara",
+    "Una voz de hombre adulto con una resonancia cálida y un registro grave, suave y claro.",
+    "una voz de hombre serena y de tono grave",
+    "Una voz de mujer serena y de tono grave.",
+    "Una voz de chico.",
+    "Una voz de hombre.",
+    "Una voz de mujer.",
+    "Una voz femenina aguda y juvenil, de resonancia clara y luminosa, con una textura suave.",
+    "Una voz masculina adulta, grave y profunda, con resonancia en el pecho y una textura ligeramente rasposa.",
+    "mujer adulta joven, tono medio-alto, resonancia suave y aérea, textura suave y ligeramente susurrante",
+    "(hombre adulto, registro grave a medio; resonancia cálida y plena, suave y clara)",
+    "Usa una voz aguda de mujer adulta joven. Mantén una resonancia ligera y etérea, y una textura suave y susurrante.",
+    "Se oye una voz de hombre joven en un registro medio-grave, cálida y centrada; suena suave y limpia.",
+];
+
 /// Official tagged text examples (Japanese text with official tags) from Irodori-TTS docs/tag_examples.md (all 98 entries) plus tagged examples in inference.md, SKILL.md, references/tags.md, references/adult.md, references/running.md, README.md and voice.md (deduplicated; abstract patterns and negative examples excluded).
 pub const OFFICIAL_TAG_TEXT_EXAMPLES: [&str; 137] = [
     "[calm, matter-of-fact]手続きは以上です。[pause][gentle, reassuring]何かあれば、いつでも聞いてくださいね。",
@@ -1076,22 +1394,34 @@ pub const OFFICIAL_TAG_TEXT_EXAMPLES: [&str; 137] = [
     "[wet kissing sound]ちゅっ",
 ];
 
-/// Style caption examples shown in the GUI dropdown: Japanese only in Japanese UI, English only in other UIs (never mixed).
-pub fn style_caption_examples_for_lang(lang: usize) -> &'static [&'static str] {
-    if lang == 0 {
-        &STYLE_CAPTION_EXAMPLES_JA
-    } else {
-        &STYLE_CAPTION_EXAMPLES_EN
-    }
+/// Style Caption examples for the GUI dropdown: `(apply, display)` slices in parallel order.
+/// `apply` is always official Japanese caption text (14 JA originals + JA translations of 10 EN originals).
+/// `display` is translated into the selected UI language (JA/EN/ZH-Hans/ZH-Hant/FR/ES); Japanese and English are never mixed in one menu.
+pub fn style_caption_examples_for_lang(lang: usize) -> (&'static [&'static str], &'static [&'static str]) {
+    let display: &'static [&'static str] = match lang {
+        0 => &STYLE_CAPTION_EXAMPLES_DISPLAY_JA[..],
+        1 => &STYLE_CAPTION_EXAMPLES_DISPLAY_EN[..],
+        2 => &STYLE_CAPTION_EXAMPLES_DISPLAY_ZH_HANS[..],
+        3 => &STYLE_CAPTION_EXAMPLES_DISPLAY_ZH_HANT[..],
+        4 => &STYLE_CAPTION_EXAMPLES_DISPLAY_FR[..],
+        _ => &STYLE_CAPTION_EXAMPLES_DISPLAY_ES[..],
+    };
+    (&STYLE_CAPTION_EXAMPLES_APPLY[..], display)
 }
 
-/// Voice caption examples shown in the GUI dropdown: Japanese only in Japanese UI, English only in other UIs (never mixed).
-pub fn voice_caption_examples_for_lang(lang: usize) -> &'static [&'static str] {
-    if lang == 0 {
-        &VOICE_CAPTION_EXAMPLES_JA
-    } else {
-        &VOICE_CAPTION_EXAMPLES_EN
-    }
+/// Voice Caption examples for the GUI dropdown: `(apply, display)` slices in parallel order.
+/// `apply` is always official Japanese caption text (14 JA originals + JA translations of 6 EN originals).
+/// `display` is translated into the selected UI language (JA/EN/ZH-Hans/ZH-Hant/FR/ES); Japanese and English are never mixed in one menu.
+pub fn voice_caption_examples_for_lang(lang: usize) -> (&'static [&'static str], &'static [&'static str]) {
+    let display: &'static [&'static str] = match lang {
+        0 => &VOICE_CAPTION_EXAMPLES_DISPLAY_JA[..],
+        1 => &VOICE_CAPTION_EXAMPLES_DISPLAY_EN[..],
+        2 => &VOICE_CAPTION_EXAMPLES_DISPLAY_ZH_HANS[..],
+        3 => &VOICE_CAPTION_EXAMPLES_DISPLAY_ZH_HANT[..],
+        4 => &VOICE_CAPTION_EXAMPLES_DISPLAY_FR[..],
+        _ => &VOICE_CAPTION_EXAMPLES_DISPLAY_ES[..],
+    };
+    (&VOICE_CAPTION_EXAMPLES_APPLY[..], display)
 }
 
 /// One autocomplete suggestion for the tag helper.
@@ -2079,17 +2409,89 @@ mod tests {
             }
         }
 
-        // Language routing never mixes Japanese and English arrays.
-        for lang in 0..6 {
-            let s = style_caption_examples_for_lang(lang);
-            let v = voice_caption_examples_for_lang(lang);
-            if lang == 0 {
-                assert_eq!(s, &STYLE_CAPTION_EXAMPLES_JA[..]);
-                assert_eq!(v, &VOICE_CAPTION_EXAMPLES_JA[..]);
-            } else {
-                assert_eq!(s, &STYLE_CAPTION_EXAMPLES_EN[..]);
-                assert_eq!(v, &VOICE_CAPTION_EXAMPLES_EN[..]);
+        // UI tables: 24 Style / 20 Voice in parallel apply+display order; apply is Japanese;
+        // display is localized per UI language and never mixes kana into non-JA menus.
+        assert_eq!(STYLE_CAPTION_EXAMPLES_APPLY.len(), 24);
+        assert_eq!(VOICE_CAPTION_EXAMPLES_APPLY.len(), 20);
+        let kana = |s: &str| s.chars().any(|c| ('\u{3041}'..='\u{30ff}').contains(&c));
+        let style_displays: [&[&str]; 6] = [
+            &STYLE_CAPTION_EXAMPLES_DISPLAY_JA[..],
+            &STYLE_CAPTION_EXAMPLES_DISPLAY_EN[..],
+            &STYLE_CAPTION_EXAMPLES_DISPLAY_ZH_HANS[..],
+            &STYLE_CAPTION_EXAMPLES_DISPLAY_ZH_HANT[..],
+            &STYLE_CAPTION_EXAMPLES_DISPLAY_FR[..],
+            &STYLE_CAPTION_EXAMPLES_DISPLAY_ES[..],
+        ];
+        let voice_displays: [&[&str]; 6] = [
+            &VOICE_CAPTION_EXAMPLES_DISPLAY_JA[..],
+            &VOICE_CAPTION_EXAMPLES_DISPLAY_EN[..],
+            &VOICE_CAPTION_EXAMPLES_DISPLAY_ZH_HANS[..],
+            &VOICE_CAPTION_EXAMPLES_DISPLAY_ZH_HANT[..],
+            &VOICE_CAPTION_EXAMPLES_DISPLAY_FR[..],
+            &VOICE_CAPTION_EXAMPLES_DISPLAY_ES[..],
+        ];
+        for (label, apply, displays) in [
+            ("style", &STYLE_CAPTION_EXAMPLES_APPLY[..], style_displays),
+            ("voice", &VOICE_CAPTION_EXAMPLES_APPLY[..], voice_displays),
+        ] {
+            for (i, a) in apply.iter().enumerate() {
+                assert!(!a.trim().is_empty() && *a != "...", "{label} apply empty");
+                assert!(kana(a), "{label} apply must be Japanese kana text: {a}");
+                assert!(!apply[..i].contains(a), "{label} duplicate apply: {a}");
             }
+            for (lang, disp) in displays.iter().enumerate() {
+                assert_eq!(disp.len(), apply.len(), "{label} display len lang {lang}");
+                for (i, d) in disp.iter().enumerate() {
+                    assert!(!d.trim().is_empty() && *d != "...", "{label} display empty lang {lang}");
+                    assert!(!disp[..i].contains(d), "{label} duplicate display lang {lang}: {d}");
+                    if lang == 0 {
+                        assert_eq!(*d, apply[i], "JA display must equal apply");
+                    } else {
+                        assert!(!kana(d), "{label} non-JA display must not contain kana (lang {lang}): {d}");
+                    }
+                }
+            }
+        }
+
+        // Language routing returns all official entries in each UI language (apply always Japanese, display localized).
+        for lang in 0..6 {
+            let (sa, sd) = style_caption_examples_for_lang(lang);
+            let (va, vd) = voice_caption_examples_for_lang(lang);
+            assert_eq!(sa, &STYLE_CAPTION_EXAMPLES_APPLY[..]);
+            assert_eq!(va, &VOICE_CAPTION_EXAMPLES_APPLY[..]);
+            assert_eq!(sd.len(), 24);
+            assert_eq!(vd.len(), 20);
+            assert_eq!(&sd[..], match lang {
+                0 => &STYLE_CAPTION_EXAMPLES_DISPLAY_JA[..],
+                1 => &STYLE_CAPTION_EXAMPLES_DISPLAY_EN[..],
+                2 => &STYLE_CAPTION_EXAMPLES_DISPLAY_ZH_HANS[..],
+                3 => &STYLE_CAPTION_EXAMPLES_DISPLAY_ZH_HANT[..],
+                4 => &STYLE_CAPTION_EXAMPLES_DISPLAY_FR[..],
+                _ => &STYLE_CAPTION_EXAMPLES_DISPLAY_ES[..],
+            });
+            assert_eq!(&vd[..], match lang {
+                0 => &VOICE_CAPTION_EXAMPLES_DISPLAY_JA[..],
+                1 => &VOICE_CAPTION_EXAMPLES_DISPLAY_EN[..],
+                2 => &VOICE_CAPTION_EXAMPLES_DISPLAY_ZH_HANS[..],
+                3 => &VOICE_CAPTION_EXAMPLES_DISPLAY_ZH_HANT[..],
+                4 => &VOICE_CAPTION_EXAMPLES_DISPLAY_FR[..],
+                _ => &VOICE_CAPTION_EXAMPLES_DISPLAY_ES[..],
+            });
+        }
+        // Official source arrays are fully included in the corresponding UI tables.
+        for x in STYLE_CAPTION_EXAMPLES_EN {
+            assert!(STYLE_CAPTION_EXAMPLES_DISPLAY_EN.contains(&x), "official EN style missing from EN display: {x}");
+        }
+        for x in STYLE_CAPTION_EXAMPLES_JA {
+            assert!(STYLE_CAPTION_EXAMPLES_APPLY.contains(&x), "official JA style missing from apply: {x}");
+            assert!(STYLE_CAPTION_EXAMPLES_DISPLAY_JA.contains(&x), "official JA style missing from JA display: {x}");
+        }
+        for x in VOICE_CAPTION_EXAMPLES_EN {
+            assert!(VOICE_CAPTION_EXAMPLES_DISPLAY_EN.contains(&x), "official EN voice missing from EN display: {x}");
+        }
+        for x in VOICE_CAPTION_EXAMPLES_JA {
+            assert!(VOICE_CAPTION_EXAMPLES_APPLY.contains(&x), "official JA voice missing from apply: {x}");
+            assert!(VOICE_CAPTION_EXAMPLES_DISPLAY_JA.contains(&x), "official JA voice missing from JA display: {x}");
         }
 
         // Tagged examples have no duplicates, no placeholders, no forbidden Japanese-tag examples.
