@@ -23,8 +23,8 @@ use crate::engine::{
 };
 use crate::models::{self, ModelStatus};
 use crate::store::{
-    self, apply_dictionary_preserving_tags, estimate_seconds, plain_length, split_text, Card,
-    Dictionary, Project, Settings, Voice, VoiceEffects, MAX_PLAIN_CHARS, TARGET_SECONDS,
+    self, apply_dictionary_preserving_tags, estimate_seconds, plain_length, Card, Dictionary,
+    Project, Settings, Voice, VoiceEffects, MODEL_MAX_SECONDS,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -561,7 +561,11 @@ impl App {
                 self.project.selected = self.project.cards[idx.min(self.project.cards.len() - 1)].id.clone();
             }
             let can_split = !self.project.cards[idx].text.trim().is_empty();
-            if ui.add_enabled(can_split, egui::Button::new(t("長文を自動分割"))).clicked() {
+            if ui
+                .add_enabled(can_split, egui::Button::new(t("長文を自動分割")))
+                .on_hover_text(t("モデルの上限を超える場合のみ分割し、順番に生成して1つの音声に結合します。"))
+                .clicked()
+            {
                 self.split_selected_card();
             }
         });
@@ -810,11 +814,10 @@ impl App {
                     let est_dict = if dict_enabled { &dictionary } else { &empty_dict };
                     let est = estimate_seconds(&card.text, est_dict, self.project.generation.duration_scale);
                     ui.small(trf!(
-                        "推定長: {} 秒 ／ タグ除外文字数: {} （目安 {} 秒・{} 文字）",
+                        "推定長: {} 秒 ／ タグ除外文字数: {} （モデル上限 {} 秒）",
                         format!("{:.1}", est),
                         plain_length(&card.text),
-                        format!("{:.0}", TARGET_SECONDS),
-                        MAX_PLAIN_CHARS
+                        format!("{:.0}", MODEL_MAX_SECONDS)
                     ));
                 }
 
@@ -1012,33 +1015,13 @@ impl App {
     fn split_selected_card(&mut self) {
         let idx = self.project.selected_index();
         let card = self.project.cards[idx].clone();
-        let dict = if self.project.dictionary_enabled {
-            self.dictionary.clone()
-        } else {
-            Dictionary::new()
-        };
-        let scale = self.project.generation.duration_scale;
-        match split_text(&card.text, &dict, scale, TARGET_SECONDS) {
-            Ok(parts) if parts.len() > 1 => {
-                let mut new_cards = Vec::new();
-                for (i, part) in parts.iter().enumerate() {
-                    let mut c = Card::new();
-                    c.text = part.clone();
-                    c.voice_id = card.voice_id.clone();
-                    c.style_caption = card.style_caption.clone();
-                    c.speed = card.speed;
-                    c.silence = card.silence;
-                    c.continuation = if i == 0 { card.continuation } else { false };
-                    new_cards.push(c);
-                }
-                let first_id = new_cards[0].id.clone();
-                self.project.cards.splice(idx..=idx, new_cards);
-                self.project.selected = first_id;
-                self.set_status(trf!("{} 枚のセリフに分割しました。", parts.len()));
-            }
-            Ok(_) => self.set_status(t("分割は不要です（1枚に収まっています）。").to_string()),
-            Err(e) => self.set_error(e),
+        if card.text.trim().is_empty() {
+            self.set_error(t("生成対象の文章がありません。"));
+            return;
         }
+        // Generation checks model limits: splits only on overflow, synthesizes each chunk
+        // in order and joins everything into one audio file.
+        self.start_generate(false);
     }
 
     fn start_generate(&mut self, all: bool) {

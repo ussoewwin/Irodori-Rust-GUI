@@ -17,8 +17,9 @@ use crate::trf;
 
 pub const MAX_SEED: i64 = (1i64 << 53) - 1;
 pub const REGISTRATION_SAMPLE_TEXT: &str = "おはようございます。今日は空が晴れて気持ちのよい朝ですね。窓を開けると涼しい風が入ってきました。温かいお茶を飲んでゆっくり出かける準備をしましょう。";
-pub const TARGET_SECONDS: f64 = 50.0;
-pub const MAX_PLAIN_CHARS: usize = 360;
+/// Longest one-pass audio length of Irodori v5 (`irodori-tts.length.max_seconds`); used only
+/// as a fallback before the model's GGUF limits can be read.
+pub const MODEL_MAX_SECONDS: f64 = 60.0;
 
 static UID_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -1784,7 +1785,6 @@ struct Unit {
     raw: String,
     reading: String,
     is_tag: bool,
-    chars: usize,
 }
 
 fn build_units(text: &str, dict: &Dictionary) -> Vec<Unit> {
@@ -1798,7 +1798,6 @@ fn build_units(text: &str, dict: &Dictionary) -> Vec<Unit> {
                 raw: raw.to_string(),
                 reading: String::new(),
                 is_tag: true,
-                chars: 0,
             });
             i = end;
             continue;
@@ -1811,7 +1810,6 @@ fn build_units(text: &str, dict: &Dictionary) -> Vec<Unit> {
                     raw: key.to_string(),
                     reading: reading.to_string(),
                     is_tag: false,
-                    chars: key.chars().count(),
                 });
                 i += key.len();
                 matched = true;
@@ -1826,86 +1824,119 @@ fn build_units(text: &str, dict: &Dictionary) -> Vec<Unit> {
             raw: ch.to_string(),
             reading: ch.to_string(),
             is_tag: false,
-            chars: 1,
         });
         i += ch.len_utf8();
     }
     units
 }
 
-/// Lossless split into chunks of about `target` seconds, keeping tags and dictionary
-/// entries together and balancing open scoped tags across chunk boundaries.
-pub fn split_text(text: &str, dict: &Dictionary, scale: f64, target: f64) -> Result<Vec<String>, String> {
+/// Token count measured by the target model's tokenizer (tags included).
+pub type TokenCounter<'a> = &'a dyn Fn(&str) -> Result<usize, String>;
+
+/// Whether one pass of text fits the model's limits: token limit (when known) and duration
+/// limit (`max_seconds`). Text that fits is never split.
+pub fn fits_model_limits(
+    text: &str,
+    dict: &Dictionary,
+    scale: f64,
+    max_tokens: usize,
+    max_seconds: f64,
+    count_tokens: Option<TokenCounter<'_>>,
+) -> Result<bool, String> {
     if text.trim().is_empty() {
+        return Ok(true);
+    }
+    if max_tokens > 0 {
+        if let Some(counter) = count_tokens {
+            if counter(text)? > max_tokens {
+                return Ok(false);
+            }
+        }
+    }
+    let reading_text = apply_dictionary_preserving_tags(text, dict);
+    Ok(estimate_seconds(&reading_text, dict, scale) <= max_seconds + 1e-6)
+}
+
+/// Split only when the text exceeds the model's token or duration limit, never into
+/// arbitrary 50-second pieces. Each produced chunk fits both limits where breakable;
+/// plain text is lossless and open scoped tags are closed and reopened per chunk.
+pub fn split_for_model_limits(
+    text: &str,
+    dict: &Dictionary,
+    scale: f64,
+    max_tokens: usize,
+    max_seconds: f64,
+    count_tokens: Option<TokenCounter<'_>>,
+) -> Result<Vec<String>, String> {
+    if fits_model_limits(text, dict, scale, max_tokens, max_seconds, count_tokens)? {
         return Ok(vec![text.to_string()]);
     }
-    let units = build_units(text, dict);
-    let limit = target / scale.max(1.0);
-    let mut chunks: Vec<Vec<Unit>> = Vec::new();
-    let mut start = 0usize;
-    while start < units.len() {
-        let mut weight = 0.0f64;
-        let mut plain_chars = 0usize;
-        let mut end = start;
-        while end < units.len() {
-            let unit = &units[end];
-            let amount = if unit.is_tag {
-                0.0
-            } else {
-                reading_seconds(&unit.reading)
-            };
-            if amount > limit {
-                return Err(t("読み辞書の1語が長すぎます。登録した読み方を短くしてください。").to_string());
-            }
-            if end > start && plain_chars > 0 && (weight + amount > limit || plain_chars + unit.chars > MAX_PLAIN_CHARS) {
-                break;
-            }
-            weight += amount;
-            plain_chars += unit.chars;
-            end += 1;
-        }
-        if end < units.len() {
-            let lower = start + (end - start) / 2;
-            for marks in ["\n。！？!?", "、，,;；", " \t"] {
-                let mut found = None;
-                for idx in (lower..end).rev() {
-                    if !units[idx].is_tag
-                        && units[idx]
-                            .raw
-                            .chars()
-                            .last()
-                            .map(|c| marks.contains(c))
-                            .unwrap_or(false)
-                    {
-                        found = Some(idx + 1);
-                        break;
-                    }
-                }
-                if let Some(cut) = found {
-                    if cut > start && cut < end {
-                        end = cut;
-                        break;
-                    }
-                }
-            }
-        }
-        chunks.push(units[start..end].to_vec());
-        start = end;
+    #[derive(Clone)]
+    struct Piece {
+        raw: String,
+        sec: f64,
+        is_sentence_end: bool,
+        is_clause_end: bool,
+        is_space: bool,
     }
-
-    let mut stack: Vec<String> = Vec::new();
-    let mut out: Vec<String> = Vec::new();
-    for chunk in chunks {
-        let raw: String = chunk.iter().map(|u| u.raw.as_str()).collect();
-        let mut piece = String::new();
-        for name in &stack {
-            piece.push_str(&format!("<{name}>"));
+    let mut pieces: Vec<Piece> = Vec::new();
+    for unit in build_units(text, dict) {
+        let amount = if unit.is_tag { 0.0 } else { reading_seconds(&unit.reading) };
+        let last_char = if unit.is_tag { None } else { unit.raw.chars().next_back() };
+        let ends_sentence = matches!(last_char, Some('。' | '！' | '？' | '!' | '?' | '\n'));
+        let ends_clause = matches!(last_char, Some('、' | '，' | ',' | ';' | '；'));
+        let is_space = !unit.is_tag && unit.raw.chars().all(char::is_whitespace);
+        pieces.push(Piece {
+            raw: unit.raw,
+            sec: amount,
+            is_sentence_end: ends_sentence,
+            is_clause_end: ends_clause,
+            is_space,
+        });
+    }
+    let raw_of = |slice: &[Piece]| -> String {
+        slice.iter().map(|p| p.raw.as_str()).collect()
+    };
+    let fits = |slice: &[Piece]| -> Result<bool, String> {
+        let sec: f64 = slice.iter().map(|p| p.sec).sum::<f64>() * scale.max(1.0);
+        if sec > max_seconds + 1e-6 {
+            return Ok(false);
         }
-        piece.push_str(&raw);
-        // Track scoped tags opened/closed inside this chunk.
+        if max_tokens > 0 {
+            if let Some(counter) = count_tokens {
+                if counter(&raw_of(slice))? > max_tokens {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    };
+    let boundary_rank = |i: usize| -> u8 {
+        let p = &pieces[i];
+        if p.raw.starts_with('[') {
+            // Never cut immediately after a [...] tag: keep delivery tag with its words.
+            return 5;
+        }
+        if p.is_sentence_end {
+            0
+        } else if p.is_clause_end {
+            2
+        } else if p.is_space {
+            3
+        } else {
+            4
+        }
+    };
+
+    let wrap = |raw: &str, stack: &mut Vec<String>| -> String {
+        let mut s = String::new();
+        for name in stack.iter() {
+            s.push_str(&format!("<{name}>"));
+        }
+        s.push_str(raw);
         let mut i = 0usize;
         while i < raw.len() {
-            if let Some(end) = tag_end_at(&raw, i) {
+            if let Some(end) = tag_end_at(raw, i) {
                 let tok = &raw[i..end];
                 if let Some(name) = tok.strip_prefix('<').and_then(|t| t.strip_suffix('>')) {
                     if let Some(close) = name.strip_prefix('/') {
@@ -1922,10 +1953,59 @@ pub fn split_text(text: &str, dict: &Dictionary, scale: f64, target: f64) -> Res
                 i += ch.len_utf8();
             }
         }
+        let mut closing = String::new();
         for name in stack.iter().rev() {
-            piece.push_str(&format!("</{name}>"));
+            closing.push_str(&format!("</{name}>"));
         }
-        out.push(piece);
+        s.push_str(&closing);
+        s
+    };
+
+    let mut out: Vec<String> = Vec::new();
+    let mut stack: Vec<String> = Vec::new();
+    let n = pieces.len();
+    let mut start = 0usize;
+    while start < n {
+        // Find furthest piece end that fits within [start+1..=n] via binary search.
+        let mut left = start + 1;
+        let mut right = n;
+        let mut best_end = start + 1;
+        while left <= right {
+            let mid = left + (right - left) / 2;
+            if fits(&pieces[start..mid])? {
+                best_end = mid;
+                left = mid + 1;
+            } else {
+                right = mid - 1;
+            }
+        }
+        let mut end = best_end;
+        if best_end < n && best_end - start > 1 {
+            let window_start = start + (best_end - start) / 2;
+            let mut chosen: Option<(u8, usize)> = None;
+            for idx in window_start..best_end {
+                let rank = boundary_rank(idx);
+                if rank >= 4 {
+                    continue;
+                }
+                let better = match chosen {
+                    None => true,
+                    Some((best_rank, best_pos)) => rank < best_rank || (rank == best_rank && idx > best_pos),
+                };
+                if better {
+                    chosen = Some((rank, idx));
+                }
+            }
+            if let Some((_, idx)) = chosen {
+                end = idx + 1;
+            }
+        }
+        if end <= start {
+            end = start + 1;
+        }
+        let raw = raw_of(&pieces[start..end]);
+        out.push(wrap(raw.trim(), &mut stack));
+        start = end;
     }
     Ok(out)
 }
@@ -2128,20 +2208,38 @@ mod tests {
     #[test]
     fn split_is_lossless_for_plain_text() {
         let text = "あいうえお。".repeat(40);
-        let parts = split_text(&text, &Dictionary::new(), 1.0, 5.0).unwrap();
+        // ~47.2 s: fits the 60 s model limit, so never split.
+        assert!(estimate_seconds(&text, &Dictionary::new(), 1.0) < 60.0);
+        let parts = split_for_model_limits(&text, &Dictionary::new(), 1.0, 0, 60.0, None).unwrap();
+        assert_eq!(parts, vec![text.clone()]);
+        // Over a 15 s limit: split minimally with each chunk <= 15 s.
+        let parts = split_for_model_limits(&text, &Dictionary::new(), 1.0, 0, 15.0, None).unwrap();
         assert!(parts.len() > 1);
-        let joined: String = parts.iter().map(|s| s.replace("</soft>", "").replace("<soft>", "")).collect();
-        assert_eq!(joined, text);
+        for p in &parts {
+            assert!(estimate_seconds(p, &Dictionary::new(), 1.0) <= 15.0 + 1e-6);
+        }
+        assert_eq!(parts.concat(), text);
     }
 
     #[test]
     fn split_balances_scoped_tags() {
         let text = format!("<soft>{}</soft>", "あ".repeat(300));
-        let parts = split_text(&text, &Dictionary::new(), 1.0, 5.0).unwrap();
+        let parts = split_for_model_limits(&text, &Dictionary::new(), 1.0, 0, 15.0, None).unwrap();
         assert!(parts.len() > 1);
         for part in &parts {
             assert_eq!(part.matches("<soft>").count(), part.matches("</soft>").count());
         }
+        // Token-limit trigger alone (duration fits within 60 s).
+        let short = "あいうえお。かきくけこ。";
+        assert_eq!(short.chars().count(), 12);
+        assert!(fits_model_limits(short, &Dictionary::new(), 1.0, 12, 60.0, Some(&|s: &str| Ok(s.chars().count()))).unwrap());
+        assert!(!fits_model_limits(short, &Dictionary::new(), 1.0, 10, 60.0, Some(&|s: &str| Ok(s.chars().count()))).unwrap());
+        let parts = split_for_model_limits(short, &Dictionary::new(), 1.0, 10, 60.0, Some(&|s: &str| Ok(s.chars().count()))).unwrap();
+        assert_eq!(parts.len(), 2);
+        for p in &parts {
+            assert!(p.chars().count() <= 10);
+        }
+        assert_eq!(parts.concat(), short);
     }
 
     #[test]

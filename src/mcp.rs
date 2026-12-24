@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use crate::audio;
 use crate::engine::{self, Engine, SynthJob};
 use crate::features;
+use crate::longtext;
 use crate::models;
 use crate::speech::Device;
 use crate::store::{
@@ -541,7 +542,7 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "synthesize",
-            "Synthesize one line of speech to a 24-bit mono WAV or MP3 (FFmpeg libmp3lame). Supports a registered voice or reference audio, voice design (voice_caption), Style Caption, continuation, device/decoder selection, generation settings, voice effects (volume, pitch, intonation, pauses, emotions), speed and trailing silence. Inline tags are supported (English, lower case: free-form [...] delivery or event tags and exactly seven scoped tags <whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> that apply up to their closing tag). Missing models are downloaded automatically. Returns the output path, raw path, format, duration, seed, device, model and tag_issues (warnings for scoped-tag problems; warnings only).",
+            "Synthesize one line of speech to a 24-bit mono WAV or MP3 (FFmpeg libmp3lame). Supports a registered voice or reference audio, voice design (voice_caption), Style Caption, continuation, device/decoder selection, generation settings, voice effects (volume, pitch, intonation, pauses, emotions), speed and trailing silence. Inline tags are supported (English, lower case: free-form [...] delivery or event tags and exactly seven scoped tags <whisper> <emphasis> <soft> <fast> <slow> <stress> <forceful> that apply up to their closing tag). Missing models are downloaded automatically. Text that exceeds the model's token or single-pass duration limits is split only as much as needed, synthesized one chunk after another in order and joined into one audio file; text within model limits is never split. Returns the output path, raw path, format, duration, seed, device, model, chunks_synthesized (1 when not split) and tag_issues (warnings for scoped-tag problems; warnings only).",
             schema(
                 json!({
                     "text": {"type": "string", "minLength": 1, "maxLength": 100000, "description": format!("Text to speak. Inline tags are written in English, lower case, and are not read aloud: free-form [...] delivery tags (how the following words are spoken, e.g. [calm, measured narration], [shy, breathy]) or event tags (a sound at that point, e.g. [soft inhalation], [pause], [sharp gasp]); scoped tags ({}) enclose the text they affect and nest; an unclosed opening tag applies to the rest of the text. Scoped-tag problems are listed in tag_issues (warnings only).", scoped_tag_list())},
@@ -1833,9 +1834,9 @@ impl McpServer {
             max_seconds: spec.max_seconds,
         };
         let cancel = Arc::new(AtomicBool::new(false));
-        let result = {
+        let (result, chunk_count) = {
             let engine = self.engine()?;
-            engine.synthesize(&root, &job, None, "", 0.0, 1.0, cancel)?
+            longtext::synthesize_auto_joined(engine, &root, &job.text, &job, None, "", 0.0, 1.0, cancel)?
         };
 
         let run_id = store::uid();
@@ -1913,6 +1914,7 @@ impl McpServer {
             "seed": result.seed,
             "device": result.device,
             "model": spec.id,
+            "chunks_synthesized": chunk_count,
             "text": text,
             "dictionary_applied": apply_dictionary,
             "effects": effects,
@@ -2323,7 +2325,7 @@ impl McpServer {
             };
 
             let synth_result = match self.engine() {
-                Ok(engine) => engine.synthesize(&root, &job, None, "", 0.0, 1.0, cancel.clone()),
+                Ok(engine) => longtext::synthesize_auto_joined(engine, &root, &job.text, &job, None, "", 0.0, 1.0, cancel.clone()).map(|(o, _)| o),
                 Err(e) => Err(e),
             };
             let out = match synth_result {

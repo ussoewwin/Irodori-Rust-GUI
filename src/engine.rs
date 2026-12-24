@@ -120,6 +120,28 @@ impl Engine {
         })
     }
 
+    /// Count tokens using the already-loaded model's tokenizer (returns None when no model
+    /// is loaded or counting fails). Used to keep continuation transcripts within token limits.
+    pub fn loaded_model_token_count(&self, text: &str) -> Option<usize> {
+        let m = self.model.as_ref()?;
+        let info = self.lib.model_info(m.handle).ok()?;
+        info.text_tokens(text).ok().map(|(n, _)| n)
+    }
+
+    /// Read tokenizer / model limits from a GGUF file via `speech_model_info_open`
+    /// (no weights loaded, no GPU memory used) reusing the already-loaded speech library.
+    pub fn with_file_model_info<T>(
+        &self,
+        gguf: &Path,
+        f: impl FnOnce(&crate::speech::FileModelInfo<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let info = self
+            .lib
+            .open_model_info(gguf)
+            .map_err(|e| trf!("モデル情報を開けません ({}): {}", gguf.display(), e))?;
+        f(&info)
+    }
+
     pub fn unload(&mut self) {
         if let Some(m) = self.model.take() {
             self.lib.free_model(m.handle);
@@ -459,6 +481,39 @@ fn load_continuation_audio(root: &Path, path: &Path) -> Result<(Vec<f32>, u32), 
     Ok((samples, sr))
 }
 
+/// Generate a single card with model-limit auto-split: when `job.text` (dictionary-applied)
+/// fits the model's limits, run one synthesis; otherwise split only as much as needed,
+/// synthesize chunks one by one in order, and join them into one waveform (returned as
+/// `SynthAudio` so the caller's normal post-processing runs once on the joined audio).
+#[allow(clippy::too_many_arguments)]
+pub fn synthesize_card_with_auto_split(
+    root: &Path,
+    engine: &Arc<Mutex<Engine>>,
+    _raw_card_text: &str,
+    job: &SynthJob,
+    _settings: &Settings,
+    tx: &Sender<JobMsg>,
+    label: &str,
+    offset: f32,
+    span: f32,
+    cancel: Arc<AtomicBool>,
+) -> Result<(SynthAudio, usize), String> {
+    let mut guard = engine
+        .lock()
+        .map_err(|e| trf!("エンジンのロックに失敗しました: {}", e))?;
+    crate::longtext::synthesize_auto_joined(
+        &mut guard,
+        root,
+        &job.text,
+        job,
+        Some(tx),
+        label,
+        offset,
+        span,
+        cancel,
+    )
+}
+
 // ------------------------------------------------------------------------------- jobs
 
 #[derive(Clone)]
@@ -555,15 +610,21 @@ pub fn spawn_generate(
                 max_seconds: req.max_seconds,
             };
 
-            let result = {
-                match engine.lock() {
-                    Ok(mut eng) => eng.synthesize(&root, &job, Some(&tx), &label, offset, span, cancel.clone()),
-                    Err(e) => Err(trf!("エンジンのロックに失敗しました: {}", e)),
-                }
-            };
+            let result = synthesize_card_with_auto_split(
+                &root,
+                &engine,
+                &req.card_text,
+                &job,
+                &settings,
+                &tx,
+                &label,
+                offset,
+                span,
+                cancel.clone(),
+            );
 
             match result {
-                Ok(out) => {
+                Ok((out, chunks_generated)) => {
                     let folder = root.join("outputs/internal").join(&run_id);
                     let raw_path = folder.join(format!("{:02}.wav", i + 1));
                     if let Err(e) = audio::write_wav_pcm24(&raw_path, &out.audio, out.sample_rate) {
@@ -653,7 +714,7 @@ pub fn spawn_generate(
 
                     let mut exported = None;
                     let mut export_error = None;
-                    if settings.auto_export {
+                    if settings.auto_export || chunks_generated > 1 {
                         let mut card = Card::new();
                         card.text = req.card_text.clone();
                         match store::export_audio(

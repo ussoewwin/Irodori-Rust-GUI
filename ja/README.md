@@ -23,7 +23,7 @@
   - 超高速 PDD-2（2 ステップ・F16 / Q8_0・DeNA 蒸留）— 同上（F16 約 2.85 GB）
 - 機能
   - **UI**: 6 言語（日本語 / English / 简体中文 / 繁體中文 / Français / Español）をオプション設定から即時切替・自動保存。UI の表示倍率（100 / 110 / 125 / 150%・即時反映）、Zen Maru Gothic 同梱＋中国語用に Windows の CJK フォントを利用
-  - **音声作成**: 複数セリフの台本（カード）、話者選択、話し方（Style Caption・公式例文 24 件を UI 言語別に翻訳表示、ボイスデザインは公式例 20 件を同様に翻訳表示、適用するキャプション文は日本語）、公式タグヘルパー（公式順の範囲タグ 7 ボタン＋`[...]`・公式 `docs/tags.csv` からの頻度 tier 付き補完・タグ検査とヒント・公式のタグ付き例文 137 件のドロップダウン・公式仕様のタグ/キャプション解説）、続き生成、話速（FFmpeg atempo）、終了無音、生成設定（CFG、steps、seed、seconds、duration_scale など）、長文の自動分割、台本の自動保存、自動書き出し（音声効果から下はスクロール）
+  - **音声作成**: 複数セリフの台本（カード）、話者選択、話し方（Style Caption・公式例文 24 件を UI 言語別に翻訳表示、ボイスデザインは公式例 20 件を同様に翻訳表示、適用するキャプション文は日本語）、公式タグヘルパー（公式順の範囲タグ 7 ボタン＋`[...]`・公式 `docs/tags.csv` からの頻度 tier 付き補完・タグ検査とヒント・公式のタグ付き例文 137 件のドロップダウン・公式仕様のタグ/キャプション解説）、続き生成、話速（FFmpeg atempo）、終了無音、生成設定（CFG、steps、seed、seconds、duration_scale など）、長文の自動分割（モデルのトークン上限・1 パス最大秒数 60 秒を超える場合のみ必要最小限に分割し、1 つずつ順番に生成して 1 つの音声ファイルに結合。上限内は分割しない）、台本の自動保存、自動書き出し（音声効果から下はスクロール）
   - **声の登録・管理**: 手元の音声・動画（1〜120 秒）からのクローン登録（**人声のみ抽出（BGM・音楽除去）の独立回路を既定 ON で搭載**・TTS エンジンとは別プロセスで実行）、言葉からのボイスデザイン（候補生成 → 選択して登録）、名前・モデル・話し方・**アバター画像**の編集、音声差し替え、削除
   - **モデル**: 9 モデル（フルサイズ F16 を含む）の一覧・取得状況・ダウンロード（Range 再開・進捗・SHA-256 検証）・削除。左メニュー下部の表示は `モデル: X / 9 種`（取得済み数 / 総数）で、ローカルファイルの確認によりリアルタイムに更新されます
   - **読み辞書**: `config/reading_dictionary.json` の登録・更新・削除（タグ表記 `[...]` / `<soft>` は壊さず本文に適用。`<soft>…</soft>` 内の本文も置換対象）
@@ -726,7 +726,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
       - `mp3_channels`（integer・enum `1` / `2`・既定 `1`・1 はモノラル、2 はステレオ）
       - `mp3_bit_reservoir`（boolean・既定 `true`・ビットリザーバ `-reservoir` を使うか）
       - `mp3_joint_stereo`（boolean・既定 `true`・ジョイントステレオ `-joint_stereo` を使うか。`mp3_channels` が `2` のときのみ引数に含まれます）
-  - **戻り値**: `ok` (`true`)、`path`（最終出力ファイルの絶対パス）、`relative_path`（root 配下の場合のみ）、`raw_path`（エフェクト・話速・無音処理前の生 WAV の絶対パス・`outputs/internal/<run_id>/01.wav`）、`format`（`"wav"` または `"mp3"`）、`size_bytes` (int)、`duration_seconds` (float・最終音声の秒数。MP3 の場合はエンコード前の音声長さで、デコード後の長さと一致します)、`sample_rate` (int・MP3 でリサンプリングした場合は変換後の出力サンプリングレート)、`seed` (int, 実際に使われたシード)、`device` (string, 実際に使われた実行デバイス)、`model` (string, 正規モデル ID)、`text` (string, 辞書適用後など実際に読ませたテキスト)、`dictionary_applied` (bool)、`effects` (オブジェクト, 実際に適用した `effects` 全 8 値)、`speed` (float)、`silence` (float)、`tag_issues`（実際に読ませたテキスト内の範囲タグの誤りを示す英語の警告文字列の配列。未対応タグ・閉じ忘れ・対応しない終了タグ・入れ子の不一致。問題がなければ空配列。警告のみで生成は継続）、そして **`format` が `"mp3"` のときのみ** `mp3`（実際に使った `mode` / `bitrate_kbps` / `vbr_quality` / `sample_rate` / `channels` / `bit_reservoir` / `joint_stereo` を持つオブジェクト）。
+  - **戻り値**: `ok` (`true`)、`path`（最終出力ファイルの絶対パス）、`relative_path`（root 配下の場合のみ）、`raw_path`（エフェクト・話速・無音処理前の生 WAV の絶対パス・`outputs/internal/<run_id>/01.wav`）、`format`（`"wav"` または `"mp3"`）、`size_bytes` (int)、`duration_seconds` (float・最終音声の秒数。MP3 の場合はエンコード前の音声長さで、デコード後の長さと一致します)、`sample_rate` (int・MP3 でリサンプリングした場合は変換後の出力サンプリングレート)、`seed` (int, 実際に使われたシード)、`device` (string, 実際に使われた実行デバイス)、`model` (string, 正規モデル ID)、`chunks_synthesized` (int・順番に生成して結合したチャンク数。分割なしなら `1`)、`text` (string, 辞書適用後など実際に読ませたテキスト)、`dictionary_applied` (bool)、`effects` (オブジェクト, 実際に適用した `effects` 全 8 値)、`speed` (float)、`silence` (float)、`tag_issues`（実際に読ませたテキスト内の範囲タグの誤りを示す英語の警告文字列の配列。未対応タグ・閉じ忘れ・対応しない終了タグ・入れ子の不一致。問題がなければ空配列。警告のみで生成は継続）、そして **`format` が `"mp3"` のときのみ** `mp3`（実際に使った `mode` / `bitrate_kbps` / `vbr_quality` / `sample_rate` / `channels` / `bit_reservoir` / `joint_stereo` を持つオブジェクト）。
   - **補足・制約・正確な動作**:
     - **`voice` と `reference_audio` を両方指定すると、`voice` の参照音声が優先されて `reference_audio` は上書きされます**（`reference_audio` の値は無視されます）。
     - `reference_audio`（または `voice` による参照音声）と `voice_caption` は**同時に指定できません**（同時指定すると `Cannot combine reference audio/voice with voice_caption.` で `isError`）。`voice_caption` を指定する場合は声のデザインに対応するモデル（標準 v5・PDD-4・PDD-2）を使ってください（v5-MF は拒否されます）。
@@ -1040,7 +1040,8 @@ Irodori-Rust-GUI/
 │   ├── engine.rs    # speech.cpp エンジン・バックグラウンドジョブ
 │   ├── speech.rs    # speech.dll C ABI バインディング
 │   ├── models.rs    # 9 モデル（F16 含む）の定義・カタログ・ダウンロード・SHA-256
-│   ├── store.rs     # 設定・話者・台本・読み辞書・分割・書き出し
+│   ├── store.rs     # 設定・話者・台本・読み辞書・モデル上限判定の分割・書き出し
+│   ├── longtext.rs  # モデル上限判定（speech_model_info_open）・チャンク順次生成と結合
 │   └── audio.rs     # WAV I/O・FFmpeg・WASAPI 再生
 ├── docs/            # 使用解説書（日本語: USAGE.ja.md / English: USAGE.md）
 ├── runtime/speech/  # speech.cpp v0.19.0 バイナリ（MIT）
@@ -1057,7 +1058,7 @@ Irodori-Rust-GUI/
 
 ## 検証済み（Windows 11 / RTX 5060 Ti 16GB / driver 621.47）
 
-- `cargo test` / `cargo test --release`: **43 passed / 0 failed** — 公式キャプション／タグ例の完全性と言語別非混在の検証・人声抽出のチャンク計画・窓関数・固定アセットハッシュのテスト・モデル取得状態のローカル自動更新テスト、クローン対応拡張子（音声＋動画）のテストと、MP3 設定検証と CBR/ABR ビットレート制約・モード別 FFmpeg 引数生成・MP3 スキーマ／設定検証・HTTP `parse_request` の MP3 受理／拒否のテストに加え、辞書のタグ保護、長文分割の可逆性・タグ均衡、ファイル名サニタイズ、入力データの往復・未登録話者処理、Undo スナップショットの入力・アウトカム復元、まとめ WAV の結合値・ZIP エントリ名（WAV + TXT）、生成シグネチャ不一致の拒否、句分割、API リクエスト検証、音声効果 DSP（音量・抑揚エンベロープ・ポーズ調整）、6 言語テーブル検証（プレースホルダ数一致）・言語切替、MCP プロトコル/ツールスキーマ検証、ワークスペース系ツール、声のライフサイクル、モデル別名の大小無視・拡張子自動付与・`gap_seconds` によるセリフ間無音の挿入、モデル別名の共通変換・`bundle_gap_seconds` の範囲チェック・F16 フルサイズモデルの選択と非 Q8 化検証（HTTP API の F16 別名含む）、範囲タグ検査・タグ包囲／公式 Style Caption 例文ヘルパー、MCP スクリプト系ツールの `tag_issues` 警告、公式 7 範囲タグ・公式 tags.csv（17,425 件）・公式補完ロジックのテスト、MCP の Style/タグ案内と公式例文・タグ一覧の一致テスト
+- `cargo test` / `cargo test --release`: **45 passed / 0 failed** — モデル上限にかかる場合のみ分割（上限内は無分割・トークン／時間上限超過時のみ最小分割）の判定と順次結合波形の無音挿入のテスト・公式キャプション／タグ例の完全性と言語別非混在の検証・人声抽出のチャンク計画・窓関数・固定アセットハッシュのテスト・モデル取得状態のローカル自動更新テスト、クローン対応拡張子（音声＋動画）のテストと、MP3 設定検証と CBR/ABR ビットレート制約・モード別 FFmpeg 引数生成・MP3 スキーマ／設定検証・HTTP `parse_request` の MP3 受理／拒否のテストに加え、辞書のタグ保護、長文分割の可逆性・タグ均衡、ファイル名サニタイズ、入力データの往復・未登録話者処理、Undo スナップショットの入力・アウトカム復元、まとめ WAV の結合値・ZIP エントリ名（WAV + TXT）、生成シグネチャ不一致の拒否、句分割、API リクエスト検証、音声効果 DSP（音量・抑揚エンベロープ・ポーズ調整）、6 言語テーブル検証（プレースホルダ数一致）・言語切替、MCP プロトコル/ツールスキーマ検証、ワークスペース系ツール、声のライフサイクル、モデル別名の大小無視・拡張子自動付与・`gap_seconds` によるセリフ間無音の挿入、モデル別名の共通変換・`bundle_gap_seconds` の範囲チェック・F16 フルサイズモデルの選択と非 Q8 化検証（HTTP API の F16 別名含む）、範囲タグ検査・タグ包囲／公式 Style Caption 例文ヘルパー、MCP スクリプト系ツールの `tag_issues` 警告、公式 7 範囲タグ・公式 tags.csv（17,425 件）・公式補完ロジックのテスト、MCP の Style/タグ案内と公式例文・タグ一覧の一致テスト
 - 実生成（Vulkan1 / RTX 5060 Ti）: 標準 v5 Q5_K（40 steps）・参照音声クローン・続き生成・PDD-4 Q8_0（4 steps・Voice caption + Style caption）
 - **F16 フルサイズモデルの実測（4 系統すべて・Vulkan1 / RTX 5060 Ti）**:
   - 4 つの F16 GGUF すべてをアプリの `pull`（SHA-256 検証つき）でダウンロードし `models/` 配下に保存済み（`irodori-tts-v5:f16` 2,747,820,800 B・`v5-mf:f16` 2,727,357,792 B・`pdd4:f16` 2,849,323,584 B・`pdd2:f16` 2,849,159,488 B）。

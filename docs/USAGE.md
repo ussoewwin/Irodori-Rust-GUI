@@ -75,7 +75,7 @@ The window consists of **six regions** from top to bottom and left to right:
 | 1 | **Top bar** | Rabbit icon, `Irodori-Rust v1.0.1`, `Device: [Auto (GPU first) ▼]`, `Idle` | Always visible on every tab. While a job (generation, download, voice design) is running it shows a spinner, the task label, a **Stop** button and a progress bar with %. Errors and completion messages appear directly under this bar (red for errors, gray otherwise). |
 | 2 | **Left navigation menu** | Six tab buttons, `Open output folder`, `Voices: N`, `Models: X / 9`, and the rabbit logo at the bottom | Switches the main panel. Shows the registered voice count and `Models: X / 9` (`X` = currently downloaded models, `9` = total supported models). `X` updates in real time (checked every 0.5 s without launching external tools) when models are added or removed via the GUI, MCP, CLI, or file explorer. Opens the export folder (`outputs/exports` by default) in Windows Explorer. The rabbit logo appears when enough vertical space remains. |
 | 3 | **Script toolbar (row 1 & 2)** | `Script name:`, `New script`, `Save`, `↶ Undo`, `↷ Redo` / `Save input data…`, `Load input data…`, `Save combined WAV…`, `Save combined MP3…`, `Save combined ZIP…`, `■ Stop playback` | Script-level operations (see 6.1 for each button). Only shown on the **Audio** tab. |
-| 4 | **Line selector & edit buttons** | `Lines: 1. ...`, `2. ...`, `3. ...` / `+ Add`, `↑ Up`, `↓ Down`, `Duplicate`, `Delete`, `Auto-split long text` | Switch the active card or add/reorder/duplicate/delete/split cards. Only shown on the **Audio** tab. |
+| 4 | **Line selector & edit buttons** | `Lines: 1. ...`, `2. ...`, `3. ...` / `+ Add`, `↑ Up`, `↓ Down`, `Duplicate`, `Delete`, `Auto-split long text` | Switch the active card or add/reorder/duplicate/delete cards, or run long-text auto-split generation. Only shown on the **Audio** tab. |
 | 5 | **Voice effects panel** | `Voice effects (volume, pitch, intonation, pauses, emotion)` with 8 vertical sliders | Top of the card's scrollable area (open by default). Moves up when you scroll down. Detailed in **6.7**. |
 | 6 | **Text & voice settings (scrollable)** | `Text to read (tags allowed):` and the text box below it, plus the tag insert buttons and tag hint beneath (scroll further down for the rest) | The rest of the selected card's inputs: voice, Style Caption, continuation, speed, trailing silence, status, generation settings and the generate buttons. Detailed in **6.2** and **6.5**. |
 
@@ -267,16 +267,23 @@ Each candidate reads a **fixed Japanese sample sentence** (`REGISTRATION_SAMPLE_
 - **Generation settings (all lines)** — collapsed by default (6.4).
 - **Generate this line** and **Generate all** — action buttons at the bottom of the card area (6.5). While a job runs they become disabled and the top bar shows a **Stop** button.
 
-- If the reading dictionary is enabled and changes the text, the card shows `Text after dictionary: …` (Japanese UI: `読み辞書適用後: …`) plus estimated duration and tag-stripped character count.
+- If the reading dictionary is enabled and changes the text, the card shows `Text after dictionary: …` (Japanese UI: `読み辞書適用後: …`) plus estimated duration, tag-stripped character count, and the model's duration limit (60 s). Splitting itself is decided by actual token count and duration limits, not by this display.
 
 ### 6.3 Auto-splitting long text
 
-Pressing **Auto-split long text** splits the selected card into multiple cards based on the estimated speech duration (target 50 s, up to 360 plain characters).
+Pressing **Auto-split long text** (or **Generate this line**) renders the selected card. The card itself is **kept as a single card** (it is not replaced by multiple cards). The text is split automatically **only when it exceeds the model's own limits**; the individual parts are synthesized **one after another in order**, and everything is joined into **one audio file**.
 
-- Cuts prefer punctuation (`。！？!?` → `、，,;；` → whitespace) and never cut inside tag syntax.
-- If a scoped tag such as `<soft>` spans a cut, tags are closed at the end of each card and reopened at the start of the next.
-- New cards inherit voice, Style Caption, speed, and trailing silence (the continuation flag is kept only on the first card).
-- Text that fits in one card is not split. On failure an error is shown.
+- **Splitting criteria (model limits only; the old 50 s / 360-character guide thresholds were removed)** — a split happens only if either limit is exceeded:
+  1. The model's text token limit (`max_text_tokens`). It is measured with the model's real tokenizer by opening the local GGUF via `speech_model_info_open` without loading model weights. (If the GGUF is not present locally, only the duration estimate is used.)
+  2. The estimated spoken duration (after `duration_scale`) exceeds the model's one-pass maximum duration (`max_seconds` = 60 s for standard, MF, and PDD).
+- Text within both limits is **never split** and is generated in a single pass (even when it exceeds the old 50 s guide but is within 60 s).
+- Cuts prefer punctuation (`。！？!?` → `、，,;；` → whitespace) and never cut inside tag syntax, keeping the chunk count minimal and each chunk within model limits (safety cap: 512 chunks).
+- If a scoped tag such as `<soft>` spans a cut, it is closed at the end of each chunk and reopened at the start of the next.
+- **Sequential synthesis and join**: chunks are synthesized one by one from first to last and concatenated into one raw waveform with a 0.3 s silence between chunks. From chunk 2 onward the preceding chunk's audio and text are used as continuation, falling back to an independent pass for that chunk only when `previous transcript + next chunk` would exceed the token limit.
+- The card's voice effects (pauses, volume, intonation, pitch), speed, and trailing silence are then applied once to the joined audio.
+- **Single output file**: the joined audio becomes the card's result and can be played with **▶ Play** or saved with bundle export. Whenever splitting occurred, **one audio file** (WAV or MP3 per settings) is written to the export folder regardless of `auto_export` (non-split generation still follows `auto_export`).
+- The same behavior applies to CLI `synth`, MCP `synthesize`, and HTTP `/v1/irodori/synthesize` and `/v1/audio/speech` with `stream: false` (all return one joined file or audio payload). Cards of `synthesize_script` also run through this per-card check.
+- On failure an error is shown.
 
 ### 6.4 Generation settings (shared by all cards)
 
@@ -315,13 +322,13 @@ Expand **`Generation settings (all lines)`** (`▸ Generation settings (all line
 - Outputs are written to `outputs/internal/<run_id>/01.wav` (24-bit PCM WAV, 48 kHz mono; actual sample rate depends on the model); after speed/silence processing the final path is stored in the card.
 - In **Generate all**, a card with continuation enabled automatically uses the previous card's raw audio, including when the previous card was rendered in the same job.
 - Generating a continuation card alone requires the previous card's result to exist.
-- Exceeding the model's token limit or hitting the generation duration limit produces an error (split the text).
+- Text that exceeds the model's token or one-pass duration limit is automatically split minimally, synthesized sequentially and joined into one audio (see 6.3). An error is raised only if a single unsplittable tag/segment still exceeds the token limit or generation hits its length limit.
 
 ### 6.6 Undo / Redo
 
 - Stores up to **100** input snapshots (all card inputs, generation settings, dictionary flag).
 - Each card's result/status/error is restored by card ID (inputs move without losing results).
-- Tracked: text, voice, Style Caption, continuation, speed, trailing silence, add/delete/move/duplicate/split cards, generation settings.
+- Tracked: text, voice, Style Caption, continuation, speed, trailing silence, add/delete/move/duplicate cards, generation settings. (**Auto-split long text** keeps the card structure unchanged and only generates audio, so it does not create an undoable structural edit.)
 - Consecutive edits within 700 ms are coalesced into one undo step.
 - Use the **↶ Undo** / **↷ Redo** toolbar buttons, or `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`) when a text field is not focused.
 - Creating a new script clears history. Loading an input document is recorded as one undoable step.
@@ -1254,7 +1261,7 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
       - `mp3_channels` (integer enum `1` / `2`, default `1` — 1 mono, 2 stereo)
       - `mp3_bit_reservoir` (boolean, default `true` — libmp3lame `-reservoir`)
       - `mp3_joint_stereo` (boolean, default `true` — libmp3lame `-joint_stereo`, passed only when `mp3_channels` is `2`)
-  - **Returns**: `ok` (`true`), `path` (final output file absolute path), `relative_path` (when inside root), `raw_path` (raw pre-effects WAV path `outputs/internal/<run_id>/01.wav`), `format` (`"wav"` or `"mp3"`), `size_bytes` (int), `duration_seconds` (float — length of the final audio in seconds; for MP3 this is the source length before encoding and matches decoded length), `sample_rate` (int — output sample rate after any MP3 resampling), `seed` (int, actual seed used), `device` (string, actual execution device), `model` (string, canonical ID), `text` (string, text actually spoken after dictionary replacement), `dictionary_applied` (bool), `effects` (object, effective 8 effect values), `speed` (float), `silence` (float), `tag_issues` (array of English warning strings for malformed scoped tags in the spoken text — `Unsupported tag`, `not closed`, `no matching opening tag`, `contains a closing`; empty when clean; warnings only), plus `mp3` (object with the effective `mp3_mode`/`bitrate_kbps`/`vbr_quality`/`sample_rate`/`channels`/`bit_reservoir`/`joint_stereo` values) **only when `format` is `"mp3"`**.
+  - **Returns**: `ok` (`true`), `path` (final output file absolute path), `relative_path` (when inside root), `raw_path` (raw pre-effects WAV path `outputs/internal/<run_id>/01.wav`), `format` (`"wav"` or `"mp3"`), `size_bytes` (int), `duration_seconds` (float — length of the final audio in seconds; for MP3 this is the source length before encoding and matches decoded length), `sample_rate` (int — output sample rate after any MP3 resampling), `seed` (int, actual seed used), `device` (string, actual execution device), `model` (string, canonical ID), `chunks_synthesized` (int — number of chunks synthesized in order and joined; `1` when not split), `text` (string, text actually spoken after dictionary replacement), `dictionary_applied` (bool), `effects` (object, effective 8 effect values), `speed` (float), `silence` (float), `tag_issues` (array of English warning strings for malformed scoped tags in the spoken text — `Unsupported tag`, `not closed`, `no matching opening tag`, `contains a closing`; empty when clean; warnings only), plus `mp3` (object with the effective `mp3_mode`/`bitrate_kbps`/`vbr_quality`/`sample_rate`/`channels`/`bit_reservoir`/`joint_stereo` values) **only when `format` is `"mp3"`**.
   - **Exact behavior and constraints**:
     - **When both `voice` and `reference_audio` are given, `voice` wins and overwrites `reference_audio` with that voice's reference audio.**
     - Reference audio (via `voice` or `reference_audio`) **cannot be combined with `voice_caption`** (`Cannot combine reference audio/voice with voice_caption.`). `voice_caption` also requires a voice-design-capable model (v5-MF fails).
@@ -1601,7 +1608,7 @@ When unset, the app searches up to five parent folders of the executable for `ru
 | Generation says a model is not downloaded | Download it from the Models tab (check the voice's model). The CLI attempts automatic download |
 | No GPU found / falls back to CPU | Pick a device explicitly in the top bar (e.g. `Vulkan1`), list devices with `irodori-rust.exe devices`, and update the Vulkan driver |
 | `音声生成に失敗しました` / `Audio generation failed` | Read the error. Typical causes: model unavailable, missing reference audio, token limit, duration limit |
-| "Text exceeds the model token limit (N tokens)" | Use Auto-split long text or split the card manually |
+| "Text exceeds the model token limit (N tokens)" | Normally avoided by automatic splitting. If shown, an unsplittable long tag/segment is too large — shorten the text or tags |
 | "Audio was truncated at the generation limit" | Shorten or split the text; review `seconds` if set |
 | Continuation fails | Ensure the previous card is generated and its audio file still exists. Use Generate all to regenerate from the start |
 | Speed change fails | FFmpeg is required. Put `ffmpeg.exe` on `PATH`, place it at `runtime/ffmpeg/bin/ffmpeg.exe`, or set `IRODORI_FFMPEG` |

@@ -416,6 +416,54 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "Dividir texto largo"
     ),
     e!(
+        "モデルの上限を超える場合のみ分割し、順番に生成して1つの音声に結合します。",
+        "Splits only when model limits are exceeded, synthesizes in order and joins into one audio.",
+        "仅在超过模型上限时拆分，按顺序生成并合成为一个音频。",
+        "僅在超過模型上限時分割，依序生成並合併為一個音訊。",
+        "Découpe uniquement si les limites du modèle sont dépassées, génère dans l'ordre et fusionne en un seul audio.",
+        "Divide solo cuando se superan los límites del modelo, sintetiza en orden y une en un solo audio."
+    ),
+    e!(
+        "モデルのトークン上限を計測できませんでした: {}",
+        "Could not measure model token limit: {}",
+        "无法测量模型的令牌上限：{}",
+        "無法測量模型的 Token 上限：{}",
+        "Impossible de mesurer la limite de jetons du modèle : {}",
+        "No se pudo medir el límite de tokens del modelo: {}"
+    ),
+    e!(
+        "{}分割チャンク {}/{} を順番に生成…",
+        "{}Generating split chunk {}/{} in order...",
+        "{}正在按顺序生成分块 {}/{}…",
+        "{}正在依序產生分割區塊 {}/{}…",
+        "{}Génération séquentielle du segment {}/{}…",
+        "{}Generando segmento {}/{} en orden..."
+    ),
+    e!(
+        "{}チャンク {}/{}",
+        "{}Chunk {}/{}",
+        "{}分块 {}/{}",
+        "{}區塊 {}/{}",
+        "{}Segment {}/{}",
+        "{}Segmento {}/{}"
+    ),
+    e!(
+        "分割チャンク {} の生成結果が空でした。",
+        "Generated audio for split chunk {} was empty.",
+        "分块 {} 的生成结果为空。",
+        "分割區塊 {} 的產生結果為空。",
+        "L'audio généré pour le segment {} est vide.",
+        "El audio generado para el segmento {} está vacío."
+    ),
+    e!(
+        "長文の分割数が上限（{} チャンク）を超えました。文章を短くしてください。",
+        "Text requires more than the maximum {} chunks. Shorten the text.",
+        "文本需要的分块数超过上限（{} 个分块）。请缩短文本。",
+        "文本所需的分割數超過上限（{} 個區塊）。請縮短文字。",
+        "Le texte nécessite plus que le maximum de {} segments. Raccourcissez le texte.",
+        "El texto requiere más del máximo de {} segmentos. Acorte el texto."
+    ),
+    e!(
         "音声効果（音量・高さ・抑揚・ポーズ・感情）",
         "Voice effects (volume, pitch, intonation, pauses, emotion)",
         "语音效果（音量・音高・语调・停顿・情感）",
@@ -536,12 +584,12 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "Tras diccionario: {}"
     ),
     e!(
-        "推定長: {} 秒 ／ タグ除外文字数: {} （目安 {} 秒・{} 文字）",
-        "Est. length: {} s / chars excl. tags: {} (guide {} s, {} chars)",
-        "预计时长：{} 秒 ／ 去标签字数：{} （参考 {} 秒・{} 字）",
-        "預估時長：{} 秒 ／ 去標籤字數：{} （參考 {} 秒・{} 字）",
-        "Durée est. : {} s / car. hors balises : {} (repère {} s, {} car.)",
-        "Duración est.: {} s / car. sin etiquetas: {} (guía {} s, {} car.)"
+        "推定長: {} 秒 ／ タグ除外文字数: {} （モデル上限 {} 秒）",
+        "Est. length: {} s / chars excl. tags: {} (model limit {} s)",
+        "预计时长：{} 秒 ／ 去标签字数：{} （模型上限 {} 秒）",
+        "預估時長：{} 秒 ／ 去標籤字數：{} （模型上限 {} 秒）",
+        "Durée est. : {} s / car. hors balises : {} (limite modèle {} s)",
+        "Duración est.: {} s / car. sin etiquetas: {} (límite modelo {} s)"
     ),
     e!(
         "話者:",

@@ -642,6 +642,35 @@ pub fn ensure_model(
     }
 }
 
+/// Locate a fetched GGUF file for `spec` purely by local directory scan (no subprocess,
+/// no network, no weights loaded). Returns `None` when not downloaded locally.
+pub fn local_model_file(root: &Path, spec: &ModelSpec) -> Option<PathBuf> {
+    let family_dir = match spec.id.split(':').next().unwrap_or(spec.id) {
+        "irodori-tts-v5-mf" => "sakasegawa--Irodori-TTS-v5-Small-MF-GGUF",
+        "irodori-tts-v5-pdd4" => "sakasegawa--Irodori-TTS-v5-Small-PDD-4step-GGUF",
+        "irodori-tts-v5-pdd2" => "sakasegawa--Irodori-TTS-v5-Small-PDD-2step-GGUF",
+        _ => "sakasegawa--Irodori-TTS-v5-Small-GGUF",
+    };
+    let base = root.join("models").join(family_dir);
+    let tag = format!("-{}", spec.quant.to_ascii_uppercase());
+    let mut stack = vec![base];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("gguf")).unwrap_or(false) {
+                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_uppercase();
+                if name.contains(&tag) {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    None
+}
+
 pub fn remove_model(root: &Path, spec: &ModelSpec) -> Result<bool, String> {
     let src = resolve_source(root, spec, None)?;
     let mut removed = false;

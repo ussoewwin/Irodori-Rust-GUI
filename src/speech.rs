@@ -124,6 +124,7 @@ type FnModelLoad =
     unsafe extern "C" fn(*const c_char, *mut c_void, *mut *mut c_void) -> c_int;
 type FnModelFree = unsafe extern "C" fn(*mut c_void);
 type FnModelGetInfo = unsafe extern "C" fn(*mut c_void, *mut *mut c_void) -> c_int;
+type FnModelInfoOpen = unsafe extern "C" fn(*const c_char, *mut *mut c_void) -> c_int;
 type FnModelInfoFree = unsafe extern "C" fn(*mut c_void);
 type FnModelInfoU32 = unsafe extern "C" fn(*mut c_void) -> c_int;
 type FnModelInfoStr = unsafe extern "C" fn(*mut c_void) -> *const c_char;
@@ -169,6 +170,7 @@ struct Api {
     model_load: FnModelLoad,
     model_free: FnModelFree,
     model_get_info: FnModelGetInfo,
+    model_info_open: Option<FnModelInfoOpen>,
     model_info_free: FnModelInfoFree,
     model_info_sample_rate: FnModelInfoU32,
     model_info_device: FnModelInfoStr,
@@ -261,6 +263,7 @@ impl SpeechLib {
             model_load: sym!(library, "speech_model_load", FnModelLoad),
             model_free: sym!(library, "speech_model_free", FnModelFree),
             model_get_info: sym!(library, "speech_model_get_info", FnModelGetInfo),
+            model_info_open: unsafe { library.get::<FnModelInfoOpen>(b"speech_model_info_open\0") }.ok().map(|s| *s),
             model_info_free: sym!(library, "speech_model_info_free", FnModelInfoFree),
             model_info_sample_rate: sym!(
                 library,
@@ -696,6 +699,72 @@ impl<'a> ModelInfo<'a> {
 }
 
 impl Drop for ModelInfo<'_> {
+    fn drop(&mut self) {
+        if !self.ptr.is_null() {
+            unsafe { (self.lib.api.model_info_free)(self.ptr) };
+        }
+    }
+}
+
+/// Lightweight metadata/tokenizer handle from `speech_model_info_open`: reads GGUF metadata
+/// and counts tokens without loading model weights onto GPU/CPU memory.
+pub struct FileModelInfo<'a> {
+    lib: &'a SpeechLib,
+    ptr: *mut c_void,
+}
+
+impl SpeechLib {
+    pub fn open_model_info(&self, model_path: &Path) -> Result<FileModelInfo<'_>, SpeechError> {
+        let open = self.api.model_info_open.ok_or_else(|| SpeechError {
+            status: -1,
+            message: t("この speech.dll は軽量モデル情報 API に対応していません。").to_string(),
+            option: None,
+            cancelled: false,
+        })?;
+        let path_c = CString::new(model_path.to_string_lossy().as_bytes()).map_err(|e| SpeechError {
+            status: -1,
+            message: format!("invalid model path: {e}"),
+            option: None,
+            cancelled: false,
+        })?;
+        let mut ptr: *mut c_void = std::ptr::null_mut();
+        let status = unsafe { open(path_c.as_ptr(), &mut ptr) };
+        self.check(status, "model_info_open")?;
+        if ptr.is_null() {
+            return Err(SpeechError {
+                status: -1,
+                message: t("モデル情報ハンドルが空です。").to_string(),
+                option: None,
+                cancelled: false,
+            });
+        }
+        Ok(FileModelInfo { lib: self, ptr })
+    }
+}
+
+impl FileModelInfo<'_> {
+    pub fn max_text_tokens(&self) -> usize {
+        unsafe { (self.lib.api.model_info_max_text_tokens)(self.ptr) }
+    }
+
+    pub fn text_tokens(&self, text: &str) -> Result<(usize, usize), SpeechError> {
+        let c_text = CString::new(text).map_err(|e| SpeechError {
+            status: -1,
+            message: format!("invalid text: {e}"),
+            option: None,
+            cancelled: false,
+        })?;
+        let mut count: usize = 0;
+        let status = unsafe {
+            (self.lib.api.model_info_text_tokens)(self.ptr, c_text.as_ptr(), &mut count)
+        };
+        self.lib.check(status, "text_tokens")?;
+        Ok((count, self.max_text_tokens()))
+    }
+
+}
+
+impl Drop for FileModelInfo<'_> {
     fn drop(&mut self) {
         if !self.ptr.is_null() {
             unsafe { (self.lib.api.model_info_free)(self.ptr) };

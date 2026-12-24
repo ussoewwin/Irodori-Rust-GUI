@@ -29,6 +29,7 @@ use crate::i18n::t;
 use crate::trf;
 use crate::engine::{Engine, SynthJob};
 use crate::models::{self, ModelSpec};
+use crate::longtext;
 use crate::store::{self, Generation, Settings};
 
 struct ServerState {
@@ -510,7 +511,7 @@ fn synthesize_text(
         .engine
         .lock()
         .map_err(|e| trf!("エンジンのロックに失敗しました: {}", e))?;
-    let out = engine.synthesize(&state.root, &job, None, "", 0.0, 1.0, cancel)?;
+    let (out, _chunks) = longtext::synthesize_auto_joined(&mut engine, &state.root, &job.text, &job, None, "", 0.0, 1.0, cancel)?;
     Ok((out.audio, out.sample_rate, out.seed))
 }
 

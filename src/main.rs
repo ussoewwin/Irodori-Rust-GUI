@@ -3,6 +3,7 @@ mod audio;
 mod engine;
 mod features;
 mod i18n;
+mod longtext;
 mod mcp;
 mod models;
 mod server;
@@ -268,8 +269,11 @@ fn run_synth_cli(root: &std::path::Path, speech_dir: &std::path::Path, args: &[S
         max_seconds: spec.max_seconds,
     };
     let cancel = Arc::new(AtomicBool::new(false));
-    match engine.synthesize(root, &job, None, "", 0.0, 1.0, cancel) {
-        Ok(result) => {
+    match longtext::synthesize_auto_joined(&mut engine, root, &job.text, &job, None, "", 0.0, 1.0, cancel) {
+        Ok((result, chunk_count)) => {
+            if chunk_count > 1 {
+                println!("長文をモデル上限に合わせて {} チャンクに分割し、順番に生成して結合しました。", chunk_count);
+            }
             let mut samples = result.audio;
             let sr = result.sample_rate;
             if effects.pause_adjust_active() {
