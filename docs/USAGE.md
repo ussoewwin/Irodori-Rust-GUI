@@ -75,7 +75,7 @@ The window consists of **six regions** from top to bottom and left to right:
 | 1 | **Top bar** | Rabbit icon, `Irodori-Rust v1.0.2`, `Device: [Auto (GPU first) ▼]`, `Idle` | Always visible on every tab. While a job (generation, download, voice design) is running it shows a spinner, the task label, a **Stop** button and a progress bar with %. Errors and completion messages appear directly under this bar (red for errors, gray otherwise). |
 | 2 | **Left navigation menu** | Six tab buttons, `Open output folder`, `Voices: N`, `Models: X / 9`, and the rabbit logo at the bottom | Switches the main panel. Shows the registered voice count and `Models: X / 9` (`X` = currently downloaded models, `9` = total supported models). `X` updates in real time (checked every 0.5 s without launching external tools) when models are added or removed via the GUI, MCP, CLI, or file explorer. Opens the export folder (`outputs/exports` by default) in Windows Explorer. The rabbit logo appears when enough vertical space remains. |
 | 3 | **Script toolbar (row 1 & 2)** | `Script name:`, `New script`, `Save`, `↶ Undo`, `↷ Redo` / `Save input data…`, `Load input data…`, `Save combined WAV…`, `Save combined MP3…`, `Save combined ZIP…`, `■ Stop playback` | Script-level operations (see 6.1 for each button). Only shown on the **Audio** tab. |
-| 4 | **Line selector & edit buttons** | `Lines: 1. ...`, `2. ...`, `3. ...` / `+ Add`, `↑ Up`, `↓ Down`, `Duplicate`, `Delete`, `Auto-split long text` | Switch the active card or add/reorder/duplicate/delete cards, or run long-text auto-split generation. Only shown on the **Audio** tab. |
+| 4 | **Line selector & edit buttons** | `Lines: 1. ...`, `2. ...`, `3. ...` / `+ Add`, `↑ Up`, `↓ Down`, `Duplicate`, `Delete` | Switch the active card or add/reorder/duplicate/delete cards. Only shown on the **Audio** tab. |
 | 5 | **Voice effects panel** | `Voice effects (volume, pitch, intonation, pauses, emotion)` with 8 vertical sliders | Top of the card's scrollable area (open by default). Moves up when you scroll down. Detailed in **6.7**. |
 | 6 | **Text & voice settings (scrollable)** | `Text to read (tags allowed):` and the text box below it, plus the tag insert buttons and tag hint beneath (scroll further down for the rest) | The rest of the selected card's inputs: voice, Style Caption, continuation, speed, trailing silence, status, generation settings and the generate buttons. Detailed in **6.2** and **6.5**. |
 
@@ -227,13 +227,13 @@ Each candidate reads a **fixed Japanese sample sentence** (`REGISTRATION_SAMPLE_
 - **Row 2 (I/O and bundle buttons)**: **Save input data…**, **Load input data…**, separator, **Save combined WAV…**, **Save combined MP3…**, **Save combined ZIP…**, separator, **■ Stop playback** (stops preview audio playback; model cancellation during generation is done via **Stop** in the top bar). The **Load input data…** dialog opens in the workspace-relative `outputs/text` folder by default.
 
 - **Row 3 (`Lines:` selector)**: one clickable label per card showing its number and the first 18 characters of its text (e.g. `1. Good morning! What…`). The currently selected card's label is highlighted in blue. Clicking one switches which card is shown below without generating anything.
-- **Row 4 (Card edit buttons)**: **+ Add**, **↑ Up**, **↓ Down**, **Duplicate**, **Delete**, **Auto-split long text** (**↑ Up** is disabled on the first card, **Delete** is disabled when there is only one card).
+- **Row 4 (Card edit buttons)**: **+ Add**, **↑ Up**, **↓ Down**, **Duplicate**, **Delete** (**↑ Up** is disabled on the first card, **Delete** is disabled when there is only one card). The **Split, generate & join** button is **not** here; it sits in the bottom generate-button row.
 
 - **Script name**: name of the script (saved with it).
 - **Save**: saves to `projects/<script ID>.json` (auto-save continues as before) and also writes the script to `outputs/text/<script name>.json` relative to the workspace root (forbidden characters such as `/` in the script name become `_`; a default name is used if blank). The status bar shows the workspace-relative path `outputs/text/...`.
 - **New script**: saves the current script, then creates a new one with one empty card. The old script remains in `projects/`.
 - **↶ Undo / ↷ Redo**: walks the input history (see 6.6).
-- **Line list**: click a card to select it. **+ Add**, **↑ Up / ↓ Down**, **Duplicate**, **Delete**, and **Auto-split long text** are available.
+- **Line list**: click a card to select it. **+ Add**, **↑ Up / ↓ Down**, **Duplicate**, and **Delete** are available.
 - Each card corresponds to one synthesis (one line).
 
 > Scripts auto-save on every change. On launch the app restores `last_project` from `config/settings.json`. There is no UI to browse and open other saved scripts in v1.0.2 (their JSON remains under `projects/`).
@@ -265,13 +265,13 @@ Each candidate reads a **fixed Japanese sample sentence** (`REGISTRATION_SAMPLE_
 - **Speed:** (`1.00 × (0.75–1.50)`) and **Trailing silence:** (`0.2 s (0–10)` in the screenshot because this card was created with 0.2 s of trailing silence).
 - **Status: Not generated** — shown before any synthesis has been run on this card (internal status strings are stored in Japanese in the script file, and translated on screen via `status_label` — e.g. `未生成` → `Not generated`, `完了` → `Done`, `失敗` → `Failed`). Once a result exists, the status area also shows **seed**, a shortened WAV path (full path on hover), **▶ Play**, and the **exported path**.
 - **Generation settings (all lines)** — collapsed by default (6.4).
-- **Generate this line** and **Generate all** — action buttons at the bottom of the card area (6.5). While a job runs they become disabled and the top bar shows a **Stop** button.
+- **Generate this line**, **Generate all**, and **Split, generate & join** (Japanese UI: `長文を分割・生成・結合`) — action buttons in the bottom generate-button row (see 6.3 and 6.5). While a job runs all three become disabled and the top bar shows a **Stop** button.
 
 - If the reading dictionary is enabled and changes the text, the card shows `Text after dictionary: …` (Japanese UI: `読み辞書適用後: …`) plus estimated duration, tag-stripped character count, and the model's duration limit (60 s). Splitting itself is decided by actual token count and duration limits, not by this display.
 
-### 6.3 Auto-splitting long text
+### 6.3 Long text split, generate & join
 
-Pressing **Auto-split long text** (or **Generate this line**) renders the selected card. The card itself is **kept as a single card** (it is not replaced by multiple cards). The text is split automatically **only when it exceeds the model's own limits**; the individual parts are synthesized **one after another in order**, and everything is joined into **one audio file**.
+Pressing **Split, generate & join** (Japanese UI: **「長文を分割・生成・結合」**, placed in the bottom generate-button row right next to **Generate this line** and **Generate all**) renders the selected card (pressing **Generate this line** performs the same processing). The card itself is **kept as a single card** (it is not replaced by multiple cards). The text is split automatically **only when it exceeds the model's own limits**; the individual parts are synthesized **one after another in order**, and everything is joined into **one audio file**.
 
 - **Splitting criteria (model limits only; the old 50 s / 360-character guide thresholds were removed)** — a split happens only if either limit is exceeded:
   1. The model's text token limit (`max_text_tokens`). It is measured with the model's real tokenizer by opening the local GGUF via `speech_model_info_open` without loading model weights. (If the GGUF is not present locally, only the duration estimate is used.)
@@ -328,7 +328,7 @@ Expand **`Generation settings (all lines)`** (`▸ Generation settings (all line
 
 - Stores up to **100** input snapshots (all card inputs, generation settings, dictionary flag).
 - Each card's result/status/error is restored by card ID (inputs move without losing results).
-- Tracked: text, voice, Style Caption, continuation, speed, trailing silence, add/delete/move/duplicate cards, generation settings. (**Auto-split long text** keeps the card structure unchanged and only generates audio, so it does not create an undoable structural edit.)
+- Tracked: text, voice, Style Caption, continuation, speed, trailing silence, add/delete/move/duplicate cards, generation settings. (**Split, generate & join** keeps the card structure unchanged and only generates audio, so it does not create an undoable structural edit.)
 - Consecutive edits within 700 ms are coalesced into one undo step.
 - Use the **↶ Undo** / **↷ Redo** toolbar buttons, or `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`) when a text field is not focused.
 - Creating a new script clears history. Loading an input document is recorded as one undoable step.
@@ -373,7 +373,7 @@ The **Dictionary** tab manages local text → reading replacements.
 - Replacements apply to the **spoken text outside tag tokens**. In other words, tag markup such as `[calm]`, `<soft>`, and `</soft>` is never broken, but text **inside** `<soft>…</soft>` is normal spoken text and **is** replaced.
 - Longer entries match first (longest match).
 - The card text itself is not modified; the dictionary is applied only during generation.
-- Generate, Generate all, Auto-split, and signature checks all use the same applied text.
+- Generate this line, Generate all, Split, generate & join, and signature checks all use the same applied text.
 - Whether the dictionary is enabled is stored in the script JSON as `dictionary_enabled` (default `true`). The GUI has **no direct ON/OFF checkbox** for it on screen — it defaults to `true` (enabled), and loading an input document adopts that document's `dictionary_enabled` value (it can also be set via MCP `create_script` / `update_script` arguments).
 
 ---

@@ -408,12 +408,12 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "Eliminar"
     ),
     e!(
-        "長文を自動分割",
-        "Auto-split long text",
-        "自动拆分长文",
-        "自動分割長文",
-        "Découper le texte long",
-        "Dividir texto largo"
+        "長文を分割・生成・結合",
+        "Split, generate & join",
+        "长文拆分・生成・合并",
+        "長文分割・生成・合併",
+        "Découper, générer et fusionner",
+        "Dividir, generar y unir"
     ),
     e!(
         "モデルの上限を超える場合のみ分割し、順番に生成して1つの音声に結合します。",

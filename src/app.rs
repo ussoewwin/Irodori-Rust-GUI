@@ -560,14 +560,6 @@ impl App {
                 self.project.cards.remove(idx);
                 self.project.selected = self.project.cards[idx.min(self.project.cards.len() - 1)].id.clone();
             }
-            let can_split = !self.project.cards[idx].text.trim().is_empty();
-            if ui
-                .add_enabled(can_split, egui::Button::new(t("長文を自動分割")))
-                .on_hover_text(t("モデルの上限を超える場合のみ分割し、順番に生成して1つの音声に結合します。"))
-                .clicked()
-            {
-                self.split_selected_card();
-            }
         });
         ui.separator();
 
@@ -1001,6 +993,15 @@ impl App {
                         self.start_generate(true);
                         started_generation = true;
                     }
+                    if ui
+                        .add_enabled(!busy && !card.text.trim().is_empty(), egui::Button::new(t("長文を分割・生成・結合")).min_size(egui::vec2(220.0, 40.0)))
+                        .on_hover_text(t("モデルの上限を超える場合のみ分割し、順番に生成して1つの音声に結合します。"))
+                        .clicked()
+                    {
+                        self.project.cards[idx] = card.clone();
+                        self.start_generate_split_joined();
+                        started_generation = true;
+                    }
                 });
                 if self.busy.is_some() {
                     ui.small(t("生成中です。完了するか「停止」を押してください。"));
@@ -1012,7 +1013,7 @@ impl App {
         }
     }
 
-    fn split_selected_card(&mut self) {
+    fn start_generate_split_joined(&mut self) {
         let idx = self.project.selected_index();
         let card = self.project.cards[idx].clone();
         if card.text.trim().is_empty() {
