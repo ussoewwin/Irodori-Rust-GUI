@@ -1157,6 +1157,10 @@ Irodori-Rust-GUI/
   - 時間の実測: 人声抽出の子プロセス単体（モデル・ランタイム取得済み・64 秒動画）は **31.55 秒**。キャッシュのない 10 秒 MP4 を `CLI synth --ref-wav` に渡した場合（人声抽出＋クローン合成の合計）は **18.2 秒**（終了コード 0）。最初の 1 回（ランタイムと約 316 MB のモデルを自動 DL・SHA-256 検証込み）は **76.8 秒**で完了し、2 回目以降のキャッシュ再利用時の合成は **11.1 秒**でした。
   - MCP 実測（`tools/list` は **25 ツール**のまま・`register_voice`／`replace_voice_audio`／`synthesize` に任意引数 `extract_voice` が追加されていることを確認）: `register_voice` に動画を渡して `extract_voice` を省略すると既定で人声抽出が走り（`isError: false`・**26.8 秒**・保存 WAV は 48 kHz・モノラル・24-bit・63.994 秒）、その声での `synthesize` も成功（非発話部 RMS -46.0 dBFS）。`replace_voice_audio` に動画を渡した場合も省略時に人声抽出が走り成功（**26.7 秒**・`duration_seconds` 63.994）。`synthesize` に `reference_audio` で動画を直接渡す場合（`pdd-4`・`extract_voice` 省略）も成功（キャッシュ使用で **2.7 秒**・非発話部 RMS -49.9 dBFS）。WAV を `extract_voice` 省略で登録した場合は従来の簡易変換経路（0.06 秒）のままであること（非回帰）も確認済みです。検証で作った一時の声・フォルダ・ジャンクションはすべて削除し、元の `voices/index.json`・`settings.json`・`projects` はバイト一致で復元済みです。
 
+- **参照フィットと Mel-Band-RoFormer CUDA 人声抽出の検証（`fb85ae9` / `1c4d9e2` 後）**:
+  - Phase 1（`speech.exe voice` + 3 WAV 合計 **118.5 秒**）: **exit 0**、出力 `voice_test.gguf` **379,936 バイト**（`out_of_range` なし）。
+  - Phase 2（RTX 5060 Ti・CUDA GPU、実声 8 秒＋前後 3 秒ステレオ BGM 計 14.00 秒、75% オーバーラップ 8 チャンク）: 実行時間 **5.23 秒**（`vocal-device:CUDA GPU`、`chunk0: 916 ms`）、イントロ BGM 抑圧 **117.5 dB**（0.1084 → 0.000000）、アウトロ **60.7 dB**（0.000099）、クリーン原音声との相関 **0.9949**、SDR **19.9 dB**、RMS 0.0249 → 0.0247、peak **0.1902**、clip **0**、`finite: True`。
+
 ## 制限
 
 - HTTP の `response_format` は `wav`・`pcm`・非ストリーミングの `mp3` のみ対応（FLAC / OGG 出力は非対応。`mp3` は `stream: true` と併用不可）。すべての MP3 出力（GUI 自動書き出し・まとめMP3保存・CLI・HTTP・MCP）には `libmp3lame` 搭載の FFmpeg が必要です
@@ -1177,7 +1181,7 @@ Irodori-Rust-GUI/
 - フォント: **Zen Maru Gothic**（SIL Open Font License 1.1）。中国語 UI とアイコンは Windows のシステムフォント（Microsoft YaHei / Microsoft JhengHei / Segoe UI Symbol）を実行時に使用（同梱なし）
 - 音声変換: **FFmpeg**（LGPL ビルドをシステムから利用）
 - タグ候補: **Aratako / Irodori-TTS** の `docs/tags.csv`（MIT）
-- 人声分離: **Mel-Band-RoFormer vocals ONNX モデル**（`nyatori/mel-band-roformer-vocals-onnx`・`smank/mel-band-roformer-vocals-onnx`／`KimberleyJSN/melbandroformer` の FP16 fused-Attention 変換・MIT）と **ONNX Runtime GPU 1.32.0**（`Microsoft.ML.OnnxRuntime.Gpu.Windows`・MIT・CUDA Execution Provider と自動 CPU フォールバック。初回の人声抽出時に別途自動取得）
+- 人声分離: **Mel-Band-RoFormer vocals ONNX モデル**（Kim Vocal 2・`nyatori/mel-band-roformer-vocals-onnx`・`smank/mel-band-roformer-vocals-onnx`／`KimberleyJSN/melbandroformer` の FP16 fused-Attention 変換・MIT）と **ONNX Runtime GPU 1.32.0**（`Microsoft.ML.OnnxRuntime.Gpu.Windows`・MIT・CUDA Execution Provider と自動 CPU フォールバック。初回の人声抽出時に別途自動取得）
 
 詳細は `licenses/THIRD-PARTY-NOTICES.md` を参照してください。
 

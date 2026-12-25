@@ -1147,6 +1147,10 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
   - Timing and paths: vocal-extraction subprocess alone took **31.55 s** for the 64 s clip (assets already downloaded); an uncached 10 s video MP4 through `CLI synth --ref-wav` (vocal extraction + TTS synthesis) finished in **18.2 s** (exit 0). The first-ever `CLI synth --ref-wav <video>` (including automatic NuGet runtime + ~316 MB model download with SHA-256 verification) succeeded in **76.8 s**, and subsequent cached-reference synthesis took **11.1 s**.
   - MCP verification (`tools/list` still **25 tools**, `extract_voice` added as optional property on `register_voice`, `replace_voice_audio`, `synthesize`): `register_voice` with the video and `extract_voice` omitted defaulted to vocal separation (`isError: false`, **26.8 s**, stored WAV 48 kHz / mono / 24-bit / 63.994 s; synthesis with that voice succeeded, non-speech RMS -46.0 dBFS). `replace_voice_audio` with the video and `extract_voice` omitted also succeeded (**26.7 s**, `duration_seconds` 63.994). Direct `synthesize` with `reference_audio` = video on `pdd-4` and `extract_voice` omitted succeeded (cached path, **2.7 s**, non-speech RMS -49.9 dBFS). Passing a WAV without `extract_voice` kept the simple non-separation path (0.06 s, non-regression confirmed). All temporary test voices, folders and junctions were removed and original `voices/index.json` / `settings.json` / `projects` restored byte-identically.
 
+- **Reference fitting and Mel-Band-RoFormer CUDA vocal extraction verification (after `fb85ae9` / `1c4d9e2`)**:
+  - Phase 1 (`speech.exe voice` + 3 WAVs totaling **118.5 s**): **exit 0**, output `voice_test.gguf` **379,936 bytes** (no `out_of_range`).
+  - Phase 2 (RTX 5060 Ti, CUDA GPU; real voice 8 s with 3 s stereo BGM before/after = 14.00 s total; 75% overlap, 8 chunks): **5.23 s** wall time (`vocal-device:CUDA GPU`, `chunk0: 916 ms`); intro BGM suppression **117.5 dB** (0.1084 → 0.000000), outro **60.7 dB** (0.000099); correlation with the clean original **0.9949**, SDR **19.9 dB**, RMS 0.0249 → 0.0247, peak **0.1902**, clip **0**, `finite: True`.
+
 ## Limitations
 
 - HTTP `response_format` supports `wav`, `pcm` and non-streaming `mp3` (no flac/ogg output; `mp3` cannot be combined with `stream: true`). All MP3 output (GUI auto-export, Save combined MP3, CLI, HTTP, MCP) requires FFmpeg with `libmp3lame`
@@ -1167,7 +1171,7 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 - Font: **Zen Maru Gothic** (SIL Open Font License 1.1); Chinese UI and icons use Windows system fonts (Microsoft YaHei / Microsoft JhengHei / Segoe UI Symbol) loaded at runtime (not bundled)
 - Audio processing: **FFmpeg** (LGPL build used from the system)
 - Tag suggestions: **Aratako / Irodori-TTS** `docs/tags.csv` (MIT)
-- Vocal separation: **Mel-Band-RoFormer vocals ONNX model** (`nyatori/mel-band-roformer-vocals-onnx`, FP16 fused-Attention conversion of `smank/mel-band-roformer-vocals-onnx` / `KimberleyJSN/melbandroformer`, MIT) running on **ONNX Runtime GPU 1.32.0** (`Microsoft.ML.OnnxRuntime.Gpu.Windows`, MIT; CUDA Execution Provider with automatic CPU fallback), downloaded separately at first use
+- Vocal separation: **Mel-Band-RoFormer vocals ONNX model** (Kim Vocal 2, `nyatori/mel-band-roformer-vocals-onnx`, FP16 fused-Attention conversion of `smank/mel-band-roformer-vocals-onnx` / `KimberleyJSN/melbandroformer`, MIT) running on **ONNX Runtime GPU 1.32.0** (`Microsoft.ML.OnnxRuntime.Gpu.Windows`, MIT; CUDA Execution Provider with automatic CPU fallback), downloaded separately at first use
 
 See `licenses/THIRD-PARTY-NOTICES.md` for details.
 
