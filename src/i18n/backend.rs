@@ -1335,5 +1335,205 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "擷取的音訊為空。",
         "L'audio extrait est vide.",
         "El audio extraído está vacío."
+    ),
+    e!(
+        "学習データセットを作成しました（{} 件 / 合計 {} 秒）。文字起こしを確認してください。",
+        "Dataset created ({} clips / {} s total). Please review the transcripts.",
+        "已创建训练数据集（{} 个片段 / 共 {} 秒）。请核对转写文本。",
+        "已建立訓練資料集（{} 個片段 / 共 {} 秒）。請核對轉寫文字。",
+        "Jeu de données créé ({} clips / {} s). Veuillez vérifier les transcriptions.",
+        "Dataset creado ({} clips / {} s total). Revisa las transcripciones."
+    ),
+    e!(
+        "学習素材の音声・動画ファイルを追加してください。",
+        "Please add at least one source audio or video file.",
+        "请添加训练素材的音频或视频文件。",
+        "請新增訓練素材的音訊或影片檔案。",
+        "Veuillez ajouter au moins un fichier audio ou vidéo source.",
+        "Añade al menos un archivo de audio o vídeo de origen."
+    ),
+    e!(
+        "データセットを保存できません: {}",
+        "Could not save dataset: {}",
+        "无法保存数据集：{}",
+        "無法儲存資料集：{}",
+        "Impossible d'enregistrer le jeu de données : {}",
+        "No se puede guardar el dataset: {}"
+    ),
+    e!(
+        "データセットを読み込めません: {}",
+        "Could not read dataset: {}",
+        "无法读取数据集：{}",
+        "無法讀取資料集：{}",
+        "Impossible de lire le jeu de données : {}",
+        "No se puede leer el dataset: {}"
+    ),
+    e!(
+        "データセット形式が不正です: {}",
+        "Invalid dataset format: {}",
+        "数据集格式无效：{}",
+        "資料集格式無效：{}",
+        "Format de jeu de données invalide : {}",
+        "Formato de dataset no válido: {}"
+    ),
+    e!(
+        "音声を正規化中… ({}/{})",
+        "Normalizing audio… ({}/{})",
+        "正在归一化音频…（{}/{}）",
+        "正在正規化音訊…（{}/{}）",
+        "Normalisation audio… ({}/{})",
+        "Normalizando audio… ({}/{})"
+    ),
+    e!(
+        "ノイズ・残響を除去中… ({}/{})",
+        "Removing noise/reverb… ({}/{})",
+        "正在降噪去混响…（{}/{}）",
+        "正在降噪去殘響…（{}/{}）",
+        "Réduction bruit/réverbération… ({}/{})",
+        "Eliminando ruido/reverberación… ({}/{})"
+    ),
+    e!(
+        "ノイズ除去に失敗しました",
+        "Noise reduction failed",
+        "降噪失败",
+        "降噪失敗",
+        "Échec de la réduction de bruit",
+        "Error en la reducción de ruido"
+    ),
+    e!(
+        "発話区間を分割中（VAD）… ({}/{})",
+        "Slicing speech segments (VAD)… ({}/{})",
+        "正在切分语音片段（VAD）…（{}/{}）",
+        "正在切分語音片段（VAD）…（{}/{}）",
+        "Découpage vocal (VAD)… ({}/{})",
+        "Recortando segmentos de voz (VAD)… ({}/{})"
+    ),
+    e!(
+        "発話区間の分割（VAD）に失敗しました",
+        "VAD slicing failed",
+        "语音切分（VAD）失败",
+        "語音切分（VAD）失敗",
+        "Échec du découpage VAD",
+        "Error en el recorte VAD"
+    ),
+    e!(
+        "有効な発話クリップが見つかりませんでした（1～25秒）。",
+        "No valid speech clips (1–25 s) were found.",
+        "未找到有效的语音片段（1～25 秒）。",
+        "未找到有效的語音片段（1～25 秒）。",
+        "Aucun clip vocal valide (1–25 s) trouvé.",
+        "No se encontraron clips de voz válidos (1–25 s)."
+    ),
+    e!(
+        "文字起こし中（ReazonSpeech v2）… ({}/{})",
+        "Transcribing (ReazonSpeech v2)… ({}/{})",
+        "正在转写（ReazonSpeech v2）…（{}/{}）",
+        "正在轉寫（ReazonSpeech v2）…（{}/{}）",
+        "Transcription (ReazonSpeech v2)… ({}/{})",
+        "Transcribiendo (ReazonSpeech v2)… ({}/{})"
+    ),
+    e!(
+        "文字起こし（ASR）に失敗しました",
+        "ASR transcription failed",
+        "语音转写（ASR）失败",
+        "語音轉寫（ASR）失敗",
+        "Échec de la transcription ASR",
+        "Error en la transcripción ASR"
+    ),
+    e!(
+        "irodori-trainer.exe が見つかりません（アプリと同じフォルダに配置してください）。",
+        "irodori-trainer.exe not found (place it next to the app executable).",
+        "未找到 irodori-trainer.exe（请将其与主程序放在同一目录）。",
+        "未找到 irodori-trainer.exe（請將其與主程式放在同一資料夾）。",
+        "irodori-trainer.exe introuvable (placez-le à côté de l'application).",
+        "No se encuentra irodori-trainer.exe (colócalo junto a la aplicación)."
+    ),
+    e!(
+        "有効かつ文字起こし済みのクリップがありません。",
+        "No enabled clips with transcripts are available.",
+        "没有已启用且已完成转写的片段。",
+        "沒有已啟用且已完成轉寫的片段。",
+        "Aucun clip activé avec transcription n'est disponible.",
+        "No hay clips activados con transcripción."
+    ),
+    e!(
+        "モデルが見つかりません。",
+        "Model not found.",
+        "未找到模型。",
+        "找不到模型。",
+        "Modèle introuvable.",
+        "Modelo no encontrado."
+    ),
+    e!(
+        "音声潜在ベクトルを事前変換中… ({}/{})",
+        "Pre-encoding audio latents… ({}/{})",
+        "正在预编码音频潜向量…（{}/{}）",
+        "正在預編碼音訊潛向量…（{}/{}）",
+        "Pré-encodage des latents audio… ({}/{})",
+        "Precodificando latentes de audio… ({}/{})"
+    ),
+    e!(
+        "学習プロセスを起動できません: {}",
+        "Could not start trainer process: {}",
+        "无法启动训练进程：{}",
+        "無法啟動訓練程序：{}",
+        "Impossible de lancer le processus d'entraînement : {}",
+        "No se puede iniciar el proceso de entrenamiento: {}"
+    ),
+    e!(
+        "学習プロセスの監視に失敗しました: {}",
+        "Failed to monitor trainer process: {}",
+        "监控训练进程失败：{}",
+        "監控訓練程序失敗：{}",
+        "Échec de la surveillance de l'entraînement : {}",
+        "Error al supervisar el entrenamiento: {}"
+    ),
+    e!(
+        "Speaker Inversion 学習に失敗しました: {}",
+        "Speaker Inversion training failed: {}",
+        "Speaker Inversion 训练失败：{}",
+        "Speaker Inversion 訓練失敗：{}",
+        "Échec de l'entraînement Speaker Inversion : {}",
+        "Error en el entrenamiento Speaker Inversion: {}"
+    ),
+    e!(
+        "学習結果ファイル（.speaker.safetensors）が見つかりません。",
+        "Output embedding file (.speaker.safetensors) was not found.",
+        "未找到训练输出文件（.speaker.safetensors）。",
+        "未找到訓練輸出檔案（.speaker.safetensors）。",
+        "Fichier de sortie (.speaker.safetensors) introuvable.",
+        "No se encontró el archivo de salida (.speaker.safetensors)."
+    ),
+    e!(
+        "学習した埋め込みを話者として登録中…",
+        "Registering learned embedding as a voice…",
+        "正在将训练好的嵌入注册为说话人…",
+        "正在將訓練好的嵌入註冊為說話者…",
+        "Enregistrement de l'embedding comme voix…",
+        "Registrando el embedding como voz…"
+    ),
+    e!(
+        "学習を途中保存しました: {}",
+        "Training stopped and saved checkpoint: {}",
+        "训练已中途保存：{}",
+        "訓練已中途儲存：{}",
+        "Entraînement arrêté et sauvegardé : {}",
+        "Entrenamiento detenido y guardado: {}"
+    ),
+    e!(
+        "Speaker Inversion 学習と自動話者登録が完了しました: {}",
+        "Speaker Inversion training and voice registration complete: {}",
+        "Speaker Inversion 训练及自动注册已完成：{}",
+        "Speaker Inversion 訓練與自動註冊已完成：{}",
+        "Entraînement Speaker Inversion et enregistrement terminés : {}",
+        "Entrenamiento Speaker Inversion y registro completados: {}"
+    ),
+    e!(
+        "Speaker Inversion 学習が完了しました: {}",
+        "Speaker Inversion training complete: {}",
+        "Speaker Inversion 训练已完成：{}",
+        "Speaker Inversion 訓練已完成：{}",
+        "Entraînement Speaker Inversion terminé : {}",
+        "Entrenamiento Speaker Inversion completado: {}"
     )
 ];

@@ -31,6 +31,7 @@ use crate::store::{
 enum Tab {
     Editor,
     Voices,
+    Train,
     Models,
     Dictionary,
     Settings,
@@ -97,6 +98,34 @@ pub struct App {
     design_style: String,
     design_candidates: i64,
     design_paths: Vec<String>,
+
+    // train tab (Speaker Inversion)
+    train_speaker_name: String,
+    train_model: String,
+    train_style: String,
+    train_sources: Vec<String>,
+    train_extract_vocals: bool,
+    train_enhance_audio: bool,
+    train_min_speech_ms: u32,
+    train_max_speech_s: f64,
+    train_min_silence_ms: u32,
+    train_speech_pad_ms: u32,
+    train_dataset: Option<crate::train::TrainDataset>,
+    train_tokens: usize,
+    train_steps: usize,
+    train_lr: f64,
+    train_batch_size: usize,
+    train_seed: u64,
+    train_init_embed: String,
+    train_auto_register: bool,
+    train_device: String,
+    train_stage: String,
+    train_step: usize,
+    train_total_steps: usize,
+    train_loss: f32,
+    train_avg_loss: f32,
+    train_sps: f32,
+    train_last_output: String,
 
     // dictionary tab
     dict_word: String,
@@ -193,6 +222,32 @@ impl App {
             design_style: String::new(),
             design_candidates: 1,
             design_paths: Vec::new(),
+            train_speaker_name: String::new(),
+            train_model: default_model.clone(),
+            train_style: String::new(),
+            train_sources: Vec::new(),
+            train_extract_vocals: true,
+            train_enhance_audio: false,
+            train_min_speech_ms: 250,
+            train_max_speech_s: 15.0,
+            train_min_silence_ms: 300,
+            train_speech_pad_ms: 150,
+            train_dataset: None,
+            train_tokens: 16,
+            train_steps: 600,
+            train_lr: 0.01,
+            train_batch_size: 4,
+            train_seed: 0,
+            train_init_embed: String::new(),
+            train_auto_register: true,
+            train_device: String::new(),
+            train_stage: String::new(),
+            train_step: 0,
+            train_total_steps: 0,
+            train_loss: 0.0,
+            train_avg_loss: 0.0,
+            train_sps: 0.0,
+            train_last_output: String::new(),
             dict_word: String::new(),
             dict_reading: String::new(),
             dict_ime_composing: false,
@@ -303,6 +358,50 @@ impl App {
                 JobMsg::ModelDone { .. } => {
                     self.refresh_models();
                 }
+                JobMsg::TrainDatasetReady { dataset } => {
+                    if !dataset.name.is_empty() {
+                        self.train_speaker_name = dataset.name.clone();
+                    }
+                    if !dataset.model_id.is_empty() {
+                        self.train_model = dataset.model_id.clone();
+                    }
+                    self.train_style = dataset.style_caption.clone();
+                    self.train_dataset = Some(dataset);
+                }
+                JobMsg::TrainProgress {
+                    step,
+                    total,
+                    loss,
+                    avg_loss,
+                    sps,
+                    device,
+                    stage,
+                } => {
+                    if !device.is_empty() {
+                        self.train_device = device;
+                    }
+                    if !stage.is_empty() {
+                        self.train_stage = stage;
+                    }
+                    if total > 0 {
+                        self.train_total_steps = total;
+                    }
+                    if step > 0 {
+                        self.train_step = step;
+                        self.train_loss = loss;
+                        self.train_avg_loss = avg_loss;
+                        self.train_sps = sps;
+                    }
+                }
+                JobMsg::TrainFinished {
+                    safetensors_path,
+                    registered_voice_id: _,
+                } => {
+                    self.train_last_output = safetensors_path.to_string_lossy().into_owned();
+                    if let Some(ds) = self.train_dataset.as_mut() {
+                        ds.output_safetensors = Some(self.train_last_output.clone());
+                    }
+                }
                 JobMsg::JobDone { message, error } => {
                     self.busy = None;
                     self.progress = 0.0;
@@ -401,6 +500,7 @@ impl App {
                 for (tab, label) in [
                     (Tab::Editor, t("音声作成")),
                     (Tab::Voices, t("声の登録・管理")),
+                    (Tab::Train, t("学習")),
                     (Tab::Models, t("モデル")),
                     (Tab::Dictionary, t("読み辞書")),
                     (Tab::Settings, t("オプション設定")),
@@ -1544,6 +1644,421 @@ impl App {
             self.tx.clone(),
             self.cancel.clone(),
         );
+    }
+
+    // ------------------------------------------------------------------ train tab (Speaker Inversion)
+
+    fn train_tab(&mut self, ui: &mut egui::Ui) {
+        let dropped: Vec<PathBuf> = ui.ctx().input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .filter(|p| {
+                    let ext = p
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .map(|e| e.to_ascii_lowercase())
+                        .unwrap_or_default();
+                    audio::REFERENCE_AUDIO_EXTS.contains(&ext.as_str())
+                        || audio::REFERENCE_VIDEO_EXTS.contains(&ext.as_str())
+                })
+                .collect()
+        });
+        if !dropped.is_empty() {
+            let added = append_unique_paths(&mut self.train_sources, &dropped);
+            if added > 0 {
+                self.set_status(trf!("{} 件のファイルを追加しました。", added));
+            }
+        }
+
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ui.heading(t("Speaker Inversion 学習（.speaker.safetensors 生成）"));
+            ui.small(t("同一話者の音声・動画（数分〜数十分推奨）から BGM 除去 → 発話分割 → 日本語文字起こし → Speaker Inversion 学習までをローカル完結で実行します。ベースモデルの表現力を壊さず、作成したファイルはそのまま話者として使えます。"));
+            ui.add_space(8.0);
+
+            // Step 1: Source files -> dataset auto-build
+            ui.group(|ui| {
+                ui.strong(t("1. 学習素材（音声・動画）→ データセット自動作成"));
+                ui.add_space(4.0);
+                egui::Grid::new("train_step1_grid").num_columns(2).show(ui, |ui| {
+                    ui.label(t("名前"));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.train_speaker_name)
+                            .desired_width(280.0)
+                            .hint_text(t("例: 山岸理子")),
+                    );
+                    ui.end_row();
+                });
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(t("＋ ファイルを追加…")).clicked() {
+                        let mut exts: Vec<&str> = audio::REFERENCE_AUDIO_EXTS.to_vec();
+                        exts.extend_from_slice(audio::REFERENCE_VIDEO_EXTS);
+                        if let Some(paths) = rfd::FileDialog::new()
+                            .add_filter(t("音声・動画"), &exts)
+                            .pick_files()
+                        {
+                            let added = append_unique_paths(&mut self.train_sources, &paths);
+                            if added > 0 {
+                                self.set_status(trf!("{} 件のファイルを追加しました。", added));
+                            }
+                        }
+                    }
+                    if ui
+                        .add_enabled(!self.train_sources.is_empty(), egui::Button::new(t("すべてクリア")))
+                        .clicked()
+                    {
+                        self.train_sources.clear();
+                    }
+                    if ui.button(t("既存データセットを開く…")).clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("dataset.json", &["json"])
+                            .set_directory(self.root.join("training"))
+                            .pick_file()
+                        {
+                            match crate::train::load_dataset(&path) {
+                                Ok(ds) => {
+                                    let count = ds.clips.len();
+                                    let name = ds.name.clone();
+                                    self.train_speaker_name = ds.name.clone();
+                                    if !ds.model_id.is_empty() {
+                                        self.train_model = ds.model_id.clone();
+                                    }
+                                    self.train_style = ds.style_caption.clone();
+                                    if let Some(out) = &ds.output_safetensors {
+                                        self.train_last_output = out.clone();
+                                    }
+                                    self.train_dataset = Some(ds);
+                                    self.set_status(trf!(
+                                        "データセットを読み込みました: {}（{} 件）",
+                                        name,
+                                        count
+                                    ));
+                                }
+                                Err(e) => self.set_error(e),
+                            }
+                        }
+                    }
+                });
+                ui.small(t("audio/video ファイルを複数選択またはドラッグ＆ドロップできます。"));
+
+                if !self.train_sources.is_empty() {
+                    ui.small(trf!("選択中: {} 件", self.train_sources.len()));
+                    let mut move_up = None;
+                    let mut move_down = None;
+                    let mut remove_idx = None;
+                    let len = self.train_sources.len();
+                    for (idx, pstr) in self.train_sources.iter().enumerate() {
+                        let fname = Path::new(pstr)
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or(pstr.as_str());
+                        ui.horizontal(|ui| {
+                            if ui.add_enabled(idx > 0, egui::Button::new("↑").small()).clicked() {
+                                move_up = Some(idx);
+                            }
+                            if ui.add_enabled(idx + 1 < len, egui::Button::new("↓").small()).clicked() {
+                                move_down = Some(idx);
+                            }
+                            if ui.add(egui::Button::new("×").small()).clicked() {
+                                remove_idx = Some(idx);
+                            }
+                            ui.small(format!("{}. {}", idx + 1, fname)).on_hover_text(pstr);
+                        });
+                    }
+                    if let Some(i) = move_up {
+                        self.train_sources.swap(i - 1, i);
+                    } else if let Some(i) = move_down {
+                        self.train_sources.swap(i, i + 1);
+                    } else if let Some(i) = remove_idx {
+                        self.train_sources.remove(i);
+                    }
+                }
+
+                ui.checkbox(&mut self.train_extract_vocals, t("人声のみ抽出（BGM・音楽を除去）"));
+                ui.checkbox(&mut self.train_enhance_audio, t("残ノイズ・残響除去（RE-USE）"));
+                ui.collapsing(t("VAD（発話分割）詳細設定"), |ui| {
+                    egui::Grid::new("train_vad_opts").num_columns(2).show(ui, |ui| {
+                        ui.label(t("最小発話 ms:"));
+                        ui.add(egui::DragValue::new(&mut self.train_min_speech_ms).range(100..=5000).speed(50.0));
+                        ui.end_row();
+                        ui.label(t("最大発話 秒:"));
+                        ui.add(egui::DragValue::new(&mut self.train_max_speech_s).range(2.0..=25.0).speed(0.5));
+                        ui.end_row();
+                        ui.label(t("無音区切り ms:"));
+                        ui.add(egui::DragValue::new(&mut self.train_min_silence_ms).range(100..=3000).speed(50.0));
+                        ui.end_row();
+                        ui.label(t("前後の余白 ms:"));
+                        ui.add(egui::DragValue::new(&mut self.train_speech_pad_ms).range(0..=1000).speed(25.0));
+                        ui.end_row();
+                    });
+                });
+
+                ui.add_space(4.0);
+                let can_build = self.busy.is_none()
+                    && !self.train_speaker_name.trim().is_empty()
+                    && !self.train_sources.is_empty();
+                if ui
+                    .add_enabled(
+                        can_build,
+                        egui::Button::new(t("データセットを自動作成（分離 → 分割 → 文字起こし）")),
+                    )
+                    .clicked()
+                {
+                    let cfg = crate::train::DatasetBuildConfig {
+                        speaker_name: self.train_speaker_name.trim().to_string(),
+                        model_id: self.train_model.clone(),
+                        style_caption: self.train_style.trim().to_string(),
+                        sources: self.train_sources.iter().map(PathBuf::from).collect(),
+                        extract_vocals: self.train_extract_vocals,
+                        enhance_audio: self.train_enhance_audio,
+                        min_speech_ms: self.train_min_speech_ms,
+                        max_speech_s: self.train_max_speech_s,
+                        min_silence_ms: self.train_min_silence_ms,
+                        speech_pad_ms: self.train_speech_pad_ms,
+                    };
+                    self.error_message.clear();
+                    self.cancel = Arc::new(AtomicBool::new(false));
+                    self.busy = Some(t("データセット作成中…").to_string());
+                    self.progress = 0.0;
+                    self.progress_label = t("データセット作成中…").to_string();
+                    crate::train::spawn_build_dataset(
+                        self.root.clone(),
+                        cfg,
+                        self.tx.clone(),
+                        self.cancel.clone(),
+                    );
+                }
+            });
+
+            ui.add_space(8.0);
+
+            // Step 2: Clip & transcript review/edit
+            ui.group(|ui| {
+                ui.strong(t("2. クリップ＆文字起こし確認・編集"));
+                ui.add_space(4.0);
+                let mut save_clicked = false;
+                let mut preview_path: Option<PathBuf> = None;
+                let mut err_msg: Option<String> = None;
+                if let Some(ds) = self.train_dataset.as_mut() {
+                    let total_n = ds.clips.len();
+                    let enabled_n = ds
+                        .clips
+                        .iter()
+                        .filter(|c| c.enabled && !c.text.trim().is_empty())
+                        .count();
+                    let enabled_dur: f64 = ds
+                        .clips
+                        .iter()
+                        .filter(|c| c.enabled && !c.text.trim().is_empty())
+                        .map(|c| c.duration)
+                        .sum();
+                    let summary = trf!(
+                        "クリップ数: {} 件（有効 {} 件 / 合計 {} 秒）",
+                        total_n,
+                        enabled_n,
+                        format!("{:.1}", enabled_dur)
+                    );
+                    let color = if enabled_dur >= 120.0 {
+                        egui::Color32::from_rgb(35, 140, 70)
+                    } else if enabled_dur < 60.0 {
+                        egui::Color32::from_rgb(190, 120, 0)
+                    } else {
+                        ui.visuals().text_color()
+                    };
+                    ui.colored_label(color, summary);
+                    ui.small(t("文字起こしが空または誤っている箇所はここで修正すると学習精度が上がります（合計 1〜2 分以上推奨）。"));
+                    ui.horizontal(|ui| {
+                        if ui.button(t("データセット保存")).clicked() {
+                            save_clicked = true;
+                        }
+                        if ui.button(t("全選択")).clicked() {
+                            for c in &mut ds.clips {
+                                c.enabled = !c.text.trim().is_empty();
+                            }
+                        }
+                        if ui.button(t("全解除")).clicked() {
+                            for c in &mut ds.clips {
+                                c.enabled = false;
+                            }
+                        }
+                    });
+                    let mut remove_idx: Option<usize> = None;
+                    egui::ScrollArea::vertical()
+                        .id_salt("train_clips_scroll")
+                        .max_height(260.0)
+                        .show(ui, |ui| {
+                            for (idx, clip) in ds.clips.iter_mut().enumerate() {
+                                ui.horizontal(|ui| {
+                                    ui.checkbox(&mut clip.enabled, "");
+                                    if ui.small_button("▶").clicked() {
+                                        preview_path = Some(PathBuf::from(&clip.wav_path));
+                                    }
+                                    ui.small(format!("{:.1}s", clip.duration));
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut clip.text)
+                                            .desired_width((ui.available_width() - 36.0).max(160.0)),
+                                    );
+                                    if ui.small_button("×").clicked() {
+                                        remove_idx = Some(idx);
+                                    }
+                                });
+                            }
+                        });
+                    if let Some(ri) = remove_idx {
+                        ds.clips.remove(ri);
+                    }
+                    if save_clicked {
+                        ds.name = self.train_speaker_name.trim().to_string();
+                        ds.model_id = self.train_model.clone();
+                        ds.style_caption = self.train_style.trim().to_string();
+                        match crate::train::save_dataset(ds) {
+                            Ok(p) => {
+                                self.set_status(trf!("データセットを保存しました: {}", p.display()));
+                            }
+                            Err(e) => err_msg = Some(e),
+                        }
+                    }
+                } else {
+                    ui.weak(t("まだデータセットがありません。上の「データセットを自動作成」または「既存データセットを開く…」から読み込んでください。"));
+                }
+                if let Some(p) = preview_path {
+                    if let Err(e) = audio::play_audio(&p) {
+                        self.set_error(e);
+                    }
+                }
+                if let Some(e) = err_msg {
+                    self.set_error(e);
+                }
+            });
+
+            ui.add_space(8.0);
+
+            // Step 3: Speaker Inversion training
+            ui.group(|ui| {
+                ui.strong(t("3. Speaker Inversion 学習（.speaker.safetensors 生成）"));
+                ui.add_space(4.0);
+                egui::Grid::new("train_step3_grid").num_columns(2).show(ui, |ui| {
+                    ui.label(t("モデル"));
+                    model_combo(ui, "train_base_model", &mut self.train_model);
+                    ui.end_row();
+                    ui.label(t("話し方（Style Caption・任意）"));
+                    ui.add(egui::TextEdit::singleline(&mut self.train_style).desired_width(320.0));
+                    ui.end_row();
+                    ui.label(t("トークン数:"));
+                    ui.add(egui::DragValue::new(&mut self.train_tokens).range(4..=64));
+                    ui.end_row();
+                    ui.label(t("学習ステップ数:"));
+                    ui.add(egui::DragValue::new(&mut self.train_steps).range(50..=10000).speed(50.0));
+                    ui.end_row();
+                    ui.label(t("学習率 (lr):"));
+                    ui.add(egui::DragValue::new(&mut self.train_lr).range(0.0001..=0.1).speed(0.001));
+                    ui.end_row();
+                    ui.label(t("バッチサイズ:"));
+                    ui.add(egui::DragValue::new(&mut self.train_batch_size).range(1..=16));
+                    ui.end_row();
+                    ui.label(t("シード:"));
+                    ui.add(egui::DragValue::new(&mut self.train_seed).range(0..=999999));
+                    ui.end_row();
+                    ui.label(t("継続学習用の初期 .speaker.safetensors（任意）:"));
+                    ui.horizontal(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut self.train_init_embed).desired_width(240.0));
+                        if ui.button(t("選ぶ…")).clicked() {
+                            if let Some(p) = rfd::FileDialog::new()
+                                .add_filter("Speaker Inversion", &["safetensors"])
+                                .pick_file()
+                            {
+                                self.train_init_embed = p.to_string_lossy().into_owned();
+                            }
+                        }
+                    });
+                    ui.end_row();
+                });
+                ui.checkbox(&mut self.train_auto_register, t("学習完了後に自動で話者登録する"));
+
+                let has_enabled = self
+                    .train_dataset
+                    .as_ref()
+                    .map(|ds| ds.clips.iter().any(|c| c.enabled && !c.text.trim().is_empty()))
+                    .unwrap_or(false);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            self.busy.is_none() && has_enabled,
+                            egui::Button::new(t("学習を開始する")),
+                        )
+                        .clicked()
+                    {
+                        if let Some(mut ds) = self.train_dataset.clone() {
+                            if !self.train_speaker_name.trim().is_empty() {
+                                ds.name = self.train_speaker_name.trim().to_string();
+                            }
+                            ds.model_id = self.train_model.clone();
+                            ds.style_caption = self.train_style.trim().to_string();
+                            let cfg = crate::train::SpeakerTrainConfig {
+                                dataset: ds,
+                                tokens: self.train_tokens,
+                                steps: self.train_steps,
+                                lr: self.train_lr,
+                                batch_size: self.train_batch_size,
+                                seed: self.train_seed,
+                                init_embed: self.train_init_embed.clone(),
+                                auto_register: self.train_auto_register,
+                            };
+                            self.error_message.clear();
+                            self.train_step = 0;
+                            self.train_total_steps = self.train_steps;
+                            self.train_loss = 0.0;
+                            self.train_avg_loss = 0.0;
+                            self.train_sps = 0.0;
+                            self.train_stage.clear();
+                            self.cancel = Arc::new(AtomicBool::new(false));
+                            self.busy = Some(t("Speaker Inversion 学習中…").to_string());
+                            self.progress = 0.0;
+                            self.progress_label = t("Speaker Inversion 学習中…").to_string();
+                            crate::train::spawn_train_speaker(
+                                self.engine.clone(),
+                                self.root.clone(),
+                                cfg,
+                                self.tx.clone(),
+                                self.cancel.clone(),
+                            );
+                        }
+                    }
+                    if self.busy.is_some() && ui.button(t("中止")).clicked() {
+                        self.cancel.store(true, Ordering::Relaxed);
+                    }
+                });
+
+                if !self.train_device.is_empty() || self.train_step > 0 || !self.train_stage.is_empty() {
+                    ui.add_space(4.0);
+                    if self.train_step > 0 {
+                        ui.label(trf!(
+                            "実行機器: {} / Step {}/{} / Loss: {} / Avg: {} / {} it/s",
+                            self.train_device,
+                            self.train_step,
+                            self.train_total_steps,
+                            format!("{:.5}", self.train_loss),
+                            format!("{:.5}", self.train_avg_loss),
+                            format!("{:.2}", self.train_sps)
+                        ));
+                    } else if !self.train_stage.is_empty() {
+                        ui.weak(format!("[{}] {}", self.train_device, self.train_stage));
+                    }
+                }
+                if !self.train_last_output.is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.label(t("学習結果:"));
+                        ui.small(&self.train_last_output);
+                        if ui.button(t("フォルダを開く")).clicked() {
+                            if let Some(dir) = Path::new(&self.train_last_output).parent() {
+                                let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
+                            }
+                        }
+                    });
+                }
+            });
+        });
     }
 
     // ------------------------------------------------------------------ voices tab
@@ -3474,6 +3989,7 @@ impl eframe::App for App {
         egui::CentralPanel::default().show(ui, |ui| match self.tab {
             Tab::Editor => self.editor_tab(ui),
             Tab::Voices => self.voices_tab(ui),
+            Tab::Train => self.train_tab(ui),
             Tab::Models => self.models_tab(ui),
             Tab::Dictionary => self.dictionary_tab(ui),
             Tab::Settings => self.settings_tab(ui),

@@ -2998,5 +2998,301 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "已選：{} 個（WAV 總計 {} 秒）",
         "Sélectionnés : {} fichier(s) (total WAV {} s)",
         "Seleccionados: {} archivo(s) (total WAV {} s)"
+    ),
+    e!(
+        "学習",
+        "Train",
+        "训练",
+        "訓練",
+        "Entraînement",
+        "Entrenar"
+    ),
+    e!(
+        "Speaker Inversion 学習（.speaker.safetensors 生成）",
+        "Speaker Inversion training (generate .speaker.safetensors)",
+        "Speaker Inversion 训练（生成 .speaker.safetensors）",
+        "Speaker Inversion 訓練（產生 .speaker.safetensors）",
+        "Entraînement Speaker Inversion (génère .speaker.safetensors)",
+        "Entrenamiento Speaker Inversion (genera .speaker.safetensors)"
+    ),
+    e!(
+        "同一話者の音声・動画（数分〜数十分推奨）から BGM 除去 → 発話分割 → 日本語文字起こし → Speaker Inversion 学習までをローカル完結で実行します。ベースモデルの表現力を壊さず、作成したファイルはそのまま話者として使えます。",
+        "Runs BGM removal → VAD slicing → Japanese transcription → Speaker Inversion training locally from several minutes of same-speaker audio/video. Preserves base-model expressiveness; the output file can be registered directly as a voice.",
+        "从同一说话人的音视频（建议数分钟至数十分钟）在本地完整执行 BGM 去除 → 语音切分 → 日语转写 → Speaker Inversion 训练。不破坏底模表现力，生成的 .speaker.safetensors 可直接作为说话人使用。",
+        "從同一說話者的音影片（建議數分鐘至數十分鐘）於本機完整執行 BGM 去除 → 語音切分 → 日語轉寫 → Speaker Inversion 訓練。不破壞底模表現力，產生的 .speaker.safetensors 可直接作為說話者使用。",
+        "Exécute localement suppression BGM → découpage VAD → transcription japonaise → entraînement Speaker Inversion à partir de plusieurs minutes du même locuteur. Préserve l'expressivité du modèle de base.",
+        "Ejecuta localmente eliminación de BGM → recorte VAD → transcripción japonesa → entrenamiento Speaker Inversion desde varios minutos del mismo locutor. Preserva la expresividad del modelo base."
+    ),
+    e!(
+        "1. 学習素材（音声・動画）→ データセット自動作成",
+        "1. Source audio/video → Auto-build dataset",
+        "1. 训练素材（音频/视频）→ 自动构建数据集",
+        "1. 訓練素材（音訊/影片）→ 自動建立資料集",
+        "1. Sources audio/vidéo → Création auto du jeu de données",
+        "1. Audio/vídeo de origen → Crear dataset automáticamente"
+    ),
+    e!(
+        "既存データセットを開く…",
+        "Open existing dataset…",
+        "打开已有数据集…",
+        "開啟既有資料集…",
+        "Ouvrir un jeu de données…",
+        "Abrir dataset existente…"
+    ),
+    e!(
+        "残ノイズ・残響除去（RE-USE）",
+        "Remove residual noise/reverb (RE-USE)",
+        "去除残留噪声/混响（RE-USE）",
+        "去除殘留雜訊/殘響（RE-USE）",
+        "Supprimer bruit/réverbération résiduels (RE-USE)",
+        "Eliminar ruido/reverberación residuales (RE-USE)"
+    ),
+    e!(
+        "VAD（発話分割）詳細設定",
+        "VAD slicing options",
+        "VAD（语音切分）高级设置",
+        "VAD（語音切分）進階設定",
+        "Options avancées VAD",
+        "Opciones avanzadas de VAD"
+    ),
+    e!(
+        "最小発話 ms:",
+        "Min speech (ms):",
+        "最短语音 (ms)：",
+        "最短語音 (ms)：",
+        "Parole min (ms) :",
+        "Voz mín (ms):"
+    ),
+    e!(
+        "最大発話 秒:",
+        "Max speech (s):",
+        "最长语音 (秒)：",
+        "最長語音 (秒)：",
+        "Parole max (s) :",
+        "Voz máx (s):"
+    ),
+    e!(
+        "無音区切り ms:",
+        "Min silence (ms):",
+        "静音分隔 (ms)：",
+        "靜音分隔 (ms)：",
+        "Silence min (ms) :",
+        "Silencio mín (ms):"
+    ),
+    e!(
+        "前後の余白 ms:",
+        "Speech padding (ms):",
+        "前后留白 (ms)：",
+        "前後留白 (ms)：",
+        "Marge parole (ms) :",
+        "Margen voz (ms):"
+    ),
+    e!(
+        "データセットを自動作成（分離 → 分割 → 文字起こし）",
+        "Auto-build dataset (isolate → slice → transcribe)",
+        "自动构建数据集（分离 → 切分 → 转写）",
+        "自動建立資料集（分離 → 切分 → 轉寫）",
+        "Créer le jeu (isolation → découpe → transcription)",
+        "Crear dataset (aislar → recortar → transcribir)"
+    ),
+    e!(
+        "2. クリップ＆文字起こし確認・編集",
+        "2. Review & edit clips and transcripts",
+        "2. 检查并编辑片段与转写文本",
+        "2. 檢查並編輯片段與轉寫文字",
+        "2. Vérifier et éditer clips et transcriptions",
+        "2. Revisar y editar clips y transcripciones"
+    ),
+    e!(
+        "まだデータセットがありません。上の「データセットを自動作成」または「既存データセットを開く…」から読み込んでください。",
+        "No dataset loaded yet. Build one above or open an existing dataset.json.",
+        "尚未加载数据集。请在上方自动构建或打开已有的 dataset.json。",
+        "尚未載入資料集。請在上方自動建立或開啟既有的 dataset.json。",
+        "Aucun jeu chargé. Créez-en un ci-dessus ou ouvrez un dataset.json existant.",
+        "Aún no hay dataset. Crea uno arriba o abre un dataset.json existente."
+    ),
+    e!(
+        "クリップ数: {} 件（有効 {} 件 / 合計 {} 秒）",
+        "Clips: {} ({} enabled / {} s total)",
+        "片段数：{}（启用 {} / 共 {} 秒）",
+        "片段數：{}（啟用 {} / 共 {} 秒）",
+        "Clips : {} ({} actifs / {} s au total)",
+        "Clips: {} ({} activos / {} s total)"
+    ),
+    e!(
+        "データセット保存",
+        "Save dataset",
+        "保存数据集",
+        "儲存資料集",
+        "Enregistrer le jeu",
+        "Guardar dataset"
+    ),
+    e!(
+        "全選択",
+        "Select all",
+        "全选",
+        "全選",
+        "Tout sélectionner",
+        "Seleccionar todo"
+    ),
+    e!(
+        "全解除",
+        "Clear selection",
+        "取消全选",
+        "取消全選",
+        "Tout désélectionner",
+        "Deseleccionar todo"
+    ),
+    e!(
+        "文字起こしが空または誤っている箇所はここで修正すると学習精度が上がります（合計 1〜2 分以上推奨）。",
+        "Fix empty or inaccurate transcripts here to improve training quality (1–2+ min total recommended).",
+        "在此修正空白或有误的转写文本可提高训练精度（建议总计 1〜2 分钟以上）。",
+        "在此修正空白或有誤的轉寫文字可提高訓練精度（建議總計 1〜2 分鐘以上）。",
+        "Corrigez ici les transcriptions vides ou erronées pour améliorer la qualité (1 à 2+ min recommandées).",
+        "Corrige aquí las transcripciones vacías o erróneas para mejorar la calidad (1–2+ min recomendados)."
+    ),
+    e!(
+        "3. Speaker Inversion 学習（.speaker.safetensors 生成）",
+        "3. Speaker Inversion training (export .speaker.safetensors)",
+        "3. Speaker Inversion 训练（输出 .speaker.safetensors）",
+        "3. Speaker Inversion 訓練（輸出 .speaker.safetensors）",
+        "3. Entraînement Speaker Inversion (.speaker.safetensors)",
+        "3. Entrenamiento Speaker Inversion (.speaker.safetensors)"
+    ),
+    e!(
+        "トークン数:",
+        "Tokens:",
+        "Token 数：",
+        "Token 數：",
+        "Jetons :",
+        "Tokens:"
+    ),
+    e!(
+        "学習ステップ数:",
+        "Training steps:",
+        "训练步数：",
+        "訓練步數：",
+        "Étapes d'entraînement :",
+        "Pasos de entrenamiento:"
+    ),
+    e!(
+        "学習率 (lr):",
+        "Learning rate (lr):",
+        "学习率 (lr)：",
+        "學習率 (lr)：",
+        "Taux d'apprentissage (lr) :",
+        "Tasa de aprendizaje (lr):"
+    ),
+    e!(
+        "バッチサイズ:",
+        "Batch size:",
+        "批大小：",
+        "批次大小：",
+        "Taille de lot :",
+        "Tamaño de lote:"
+    ),
+    e!(
+        "シード:",
+        "Seed:",
+        "随机种子：",
+        "隨機種子：",
+        "Graine :",
+        "Semilla:"
+    ),
+    e!(
+        "継続学習用の初期 .speaker.safetensors（任意）:",
+        "Initial .speaker.safetensors to resume from (optional):",
+        "用于继续训练的初始 .speaker.safetensors（可选）：",
+        "用於繼續訓練的初始 .speaker.safetensors（可選）：",
+        ".speaker.safetensors initial pour reprendre (optionnel) :",
+        ".speaker.safetensors inicial para continuar (opcional):"
+    ),
+    e!(
+        "学習完了後に自動で話者登録する",
+        "Auto-register as a voice when finished",
+        "训练完成后自动注册为说话人",
+        "訓練完成後自動註冊為說話者",
+        "Enregistrer automatiquement comme voix à la fin",
+        "Registrar automáticamente como voz al finalizar"
+    ),
+    e!(
+        "学習を開始する",
+        "Start training",
+        "开始训练",
+        "開始訓練",
+        "Démarrer l'entraînement",
+        "Iniciar entrenamiento"
+    ),
+    e!(
+        "データセット作成中…",
+        "Building dataset…",
+        "正在构建数据集…",
+        "正在建立資料集…",
+        "Création du jeu de données…",
+        "Creando dataset…"
+    ),
+    e!(
+        "Speaker Inversion 学習中…",
+        "Training Speaker Inversion…",
+        "正在训练 Speaker Inversion…",
+        "正在訓練 Speaker Inversion…",
+        "Entraînement Speaker Inversion en cours…",
+        "Entrenando Speaker Inversion…"
+    ),
+    e!(
+        "学習結果:",
+        "Output:",
+        "训练结果：",
+        "訓練結果：",
+        "Résultat :",
+        "Resultado:"
+    ),
+    e!(
+        "実行機器: {} / Step {}/{} / Loss: {} / Avg: {} / {} it/s",
+        "Device: {} / Step {}/{} / Loss: {} / Avg: {} / {} it/s",
+        "设备：{} / Step {}/{} / Loss：{} / Avg：{} / {} it/s",
+        "裝置：{} / Step {}/{} / Loss：{} / Avg：{} / {} it/s",
+        "Appareil : {} / Étape {}/{} / Loss : {} / Moy : {} / {} it/s",
+        "Dispositivo: {} / Paso {}/{} / Loss: {} / Prom: {} / {} it/s"
+    ),
+    e!(
+        "データセットを保存しました: {}",
+        "Dataset saved: {}",
+        "已保存数据集：{}",
+        "已儲存資料集：{}",
+        "Jeu enregistré : {}",
+        "Dataset guardado: {}"
+    ),
+    e!(
+        "データセットを読み込みました: {}（{} 件）",
+        "Loaded dataset: {} ({} clips)",
+        "已加载数据集：{}（{} 个片段）",
+        "已載入資料集：{}（{} 個片段）",
+        "Jeu chargé : {} ({} clips)",
+        "Dataset cargado: {} ({} clips)"
+    ),
+    e!(
+        "フォルダを開く",
+        "Open folder",
+        "打开文件夹",
+        "開啟資料夾",
+        "Ouvrir le dossier",
+        "Abrir carpeta"
+    ),
+    e!(
+        "例: 山岸理子",
+        "e.g. Speaker A",
+        "例：说话人 A",
+        "例：說話者 A",
+        "ex. Voix A",
+        "ej. Locutor A"
+    ),
+    e!(
+        "audio/video ファイルを複数選択またはドラッグ＆ドロップできます。",
+        "Select or drag & drop multiple audio/video files.",
+        "可多选或拖放多个音频/视频文件。",
+        "可多選或拖放多個音訊/影片檔案。",
+        "Sélectionnez ou glissez-déposez plusieurs fichiers audio/vidéo.",
+        "Selecciona o arrastra y suelta varios archivos de audio/vídeo."
     )
 ];

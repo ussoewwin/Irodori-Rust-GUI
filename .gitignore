@@ -21,3 +21,6 @@
 *.safetensors
 *.zip
 /outputs/text/*.json
+/training/
+/trainer/target/
+/irodori-trainer.exe

@@ -11,6 +11,7 @@ mod models;
 mod server;
 mod speech;
 mod store;
+mod train;
 mod vocal_extract;
 
 use std::path::PathBuf;

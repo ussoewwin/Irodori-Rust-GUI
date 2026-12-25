@@ -29,6 +29,20 @@ pub enum JobMsg {
     DesignDone { paths: Vec<String> },
     ModelProgress { model_id: String, downloaded: u64, total: u64 },
     ModelDone { model_id: String, ok: bool, error: Option<String> },
+    TrainDatasetReady { dataset: crate::train::TrainDataset },
+    TrainProgress {
+        step: usize,
+        total: usize,
+        loss: f32,
+        avg_loss: f32,
+        sps: f32,
+        device: String,
+        stage: String,
+    },
+    TrainFinished {
+        safetensors_path: PathBuf,
+        registered_voice_id: Option<String>,
+    },
     JobDone { message: String, error: Option<String> },
 }
 

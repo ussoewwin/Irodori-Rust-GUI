@@ -53,3 +53,9 @@ Irodori-Rust-GUI is licensed under the MIT License (see `../LICENSE`).
 
 The application depends on crates from crates.io (see `Cargo.lock`). Their licenses are
 listed in their respective package metadata.
+
+## Standalone Speaker Inversion trainer (`trainer/` → `irodori-trainer.exe`)
+
+- `candle-core` / `candle-nn` 0.11 (Hugging Face) — MIT OR Apache-2.0
+- `safetensors` 0.5 (Hugging Face) — Apache-2.0
+- Optional dataset-prep models via `speech.exe`: Silero VAD (MIT), ReazonSpeech NeMo v2 (Apache-2.0), NVIDIA NemotronLabs RE-USE (CC-BY-4.0 / NVIDIA Open Model License)
