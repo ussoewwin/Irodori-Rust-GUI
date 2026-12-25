@@ -45,10 +45,11 @@ fn limits_from_info(info: &FileModelInfo<'_>, model_id: &str) -> ModelLimits {
     out
 }
 
-/// Whether model-limit auto-splitting is allowed for this request. Manual `seconds` disables
-/// splitting so each chunk never receives a stretched fixed duration.
-pub fn should_auto_split(generation: &Generation) -> bool {
-    generation.seconds.is_none()
+/// Whether model-limit auto-splitting is allowed for this request. Manual `seconds` or
+/// continuation disables splitting so each chunk never receives a stretched fixed duration
+/// or breaks continuation context (matching official `RequestPlan.can_split`).
+pub fn should_auto_split(generation: &Generation, has_continuation: bool) -> bool {
+    generation.seconds.is_none() && !has_continuation
 }
 
 /// Plan chunks on already-prepared condition text (`condition_text` = exact string that will
@@ -61,12 +62,11 @@ pub fn plan_condition_chunks(
     condition_text: &str,
     original_text: Option<&str>,
     generation: &Generation,
+    has_continuation: bool,
 ) -> Result<(Vec<String>, ModelLimits, bool), String> {
     let fallback = limits_fallback(model_id);
-    // Manual `seconds` is an explicit per-utterance duration from the user: never auto-split a
-    // request that sets it (splitting and passing the same `seconds` to every chunk would stretch
-    // each part unnaturally). The model's own token limit still applies in a single pass.
-    if !should_auto_split(generation) {
+    // Manual `seconds` or continuation keeps the request in a single pass.
+    if !should_auto_split(generation, has_continuation) {
         if let Some(spec) = models::find_model(model_id) {
             if let Some(gguf) = models::local_model_file(root, spec) {
                 if let Ok(limits) =
@@ -259,12 +259,133 @@ fn tag_end(s: &str, i: usize) -> Option<usize> {
     }
 }
 
+/// Compute the per-chunk seed matching official `used_seed + chunk_index` progression.
+pub fn chunk_seed(base_seed: Option<i64>, first_seed: i64, chunk_index: usize) -> Option<i64> {
+    if chunk_index == 0 {
+        return base_seed;
+    }
+    base_seed
+        .or_else(|| (first_seed >= 0).then_some(first_seed))
+        .map(|s| (s.saturating_add(chunk_index as i64)).rem_euclid(store::MAX_SEED + 1))
+}
+
+/// Extract a clean, trimmed active-speech excerpt from chunk 1 for speaker anchoring.
+/// Returns `None` when the chunk is too quiet or has less than 2.0 s of active speech so
+/// we never anchor on silence, noise, or a tiny breath/fragment.
+/// - Trims leading/trailing silence below `(peak * 0.01).max(0.0005)`.
+/// - Caps excerpt at 12.0 s (clean timbre without accumulating artifacts).
+/// - Softly scales down only if peak > 0.98 (prevents clipping into the encoder).
+/// - Applies a 10 ms cosine fade-in/out so the codec encoder sees no step discontinuity.
+pub fn extract_clean_anchor_samples(samples: &[f32], sample_rate: u32) -> Option<Vec<f32>> {
+    if samples.is_empty() || sample_rate == 0 {
+        return None;
+    }
+    let peak = samples.iter().fold(0.0f32, |m, &s| {
+        if s.is_finite() { m.max(s.abs()) } else { m }
+    });
+    if peak < 0.02 {
+        return None;
+    }
+    let threshold = (peak * 0.01).max(0.0005);
+    let first = samples.iter().position(|&s| s.abs() >= threshold)?;
+    let last = samples.iter().rposition(|&s| s.abs() >= threshold)?;
+    if last <= first {
+        return None;
+    }
+    let min_samples = (sample_rate as usize).saturating_mul(2); // >= 2.0 s active speech
+    let max_samples = (sample_rate as usize).saturating_mul(12); // <= 12.0 s cap
+    let active_len = last - first + 1;
+    if active_len < min_samples {
+        return None;
+    }
+    let end = first + active_len.min(max_samples);
+    let mut out = samples[first..end].to_vec();
+    if peak > 0.98 {
+        let gain = 0.95 / peak;
+        for s in &mut out {
+            *s *= gain;
+        }
+    }
+    let fade_len = ((sample_rate as f64 * 0.010).round() as usize).min(out.len() / 8);
+    if fade_len > 1 {
+        let denom = (fade_len - 1) as f64;
+        for k in 0..fade_len {
+            let w = (0.5 * (1.0 - (std::f64::consts::PI * k as f64 / denom).cos())) as f32;
+            out[k] *= w;
+            let tail_i = out.len() - 1 - k;
+            out[tail_i] *= w;
+        }
+    }
+    Some(out)
+}
+
+/// Join synthesized chunk waveforms. When `pause_seconds <= 0.0` (or non-finite), chunks
+/// are concatenated losslessly with zero padding. When `pause_seconds > 0.0` (clamped to
+/// `0.0..=2.0`), inserts `pause_seconds` of silence between adjacent chunks with a smooth
+/// 3 ms cosine fade-out/fade-in at chunk boundaries to avoid any clicks or pops.
+pub fn join_chunk_waveforms(chunks: &[&[f32]], sample_rate: u32, pause_seconds: f32) -> Vec<f32> {
+    if chunks.is_empty() {
+        return Vec::new();
+    }
+    let pause = if pause_seconds.is_finite() {
+        pause_seconds.clamp(0.0, 2.0)
+    } else {
+        0.0
+    };
+    if pause <= 0.0 || chunks.len() == 1 || sample_rate == 0 {
+        let total_len: usize = chunks.iter().map(|c| c.len()).sum();
+        let mut out = Vec::with_capacity(total_len);
+        for c in chunks {
+            out.extend_from_slice(c);
+        }
+        return out;
+    }
+    let pause_n = (pause * sample_rate as f32).round() as usize;
+    let max_fade = (sample_rate as f64 * 0.003).round() as usize;
+    let total_len: usize =
+        chunks.iter().map(|c| c.len()).sum::<usize>() + pause_n.saturating_mul(chunks.len() - 1);
+    let mut out = Vec::with_capacity(total_len);
+    for (i, chunk) in chunks.iter().enumerate() {
+        let start_idx = out.len();
+        out.extend_from_slice(chunk);
+        let len = chunk.len();
+        if len > 1 && max_fade > 1 {
+            let fade_len = max_fade.min(len / 4);
+            if fade_len > 1 {
+                let denom = (fade_len - 1) as f64;
+                if i > 0 {
+                    for k in 0..fade_len {
+                        let w = (0.5 * (1.0 - (std::f64::consts::PI * k as f64 / denom).cos())) as f32;
+                        out[start_idx + k] *= w;
+                    }
+                }
+                if i + 1 < chunks.len() {
+                    for k in 0..fade_len {
+                        let w = (0.5 * (1.0 - (std::f64::consts::PI * k as f64 / denom).cos())) as f32;
+                        out[start_idx + len - 1 - k] *= w;
+                    }
+                }
+            }
+        }
+        if i + 1 < chunks.len() && pause_n > 0 {
+            out.extend(std::iter::repeat(0.0f32).take(pause_n));
+        }
+    }
+    out
+}
+
 /// Synthesize one logical text to one raw waveform: if `condition_text` fits model limits,
-/// run a single pass (with `tx` progress); otherwise split minimally, synthesize chunks one
-/// after another in order (each chunk generated independently; no continuation chaining of
-/// synthesized audio, only chunk 1 inherits user-requested continuation), joined directly without extra padding.
-/// Returned audio has NO effects/speed/silence applied so the caller applies them once to the
-/// joined audio.
+/// run a single pass (with `tx` progress); otherwise split minimally and synthesize chunks one
+/// after another in order.
+///
+/// Quality-first speaker consistency:
+/// - When the caller provided a speaker reference (`reference_wav`, `reference_wavs`, or
+///   `ref_embed`), every chunk uses that exact original reference untouched.
+/// - When NO speaker reference was given (speaker `None` or `voice_caption`), once a chunk
+///   yields a clean active-speech excerpt (2-12 s, trimmed, peak <= 0.95, 10 ms fades), it is
+///   compiled once into a `.gguf` voice file on CPU (`--keep-loudness`, 99 dB SNR parity) and
+///   reused for all subsequent chunks with conservative speaker guidance (`cfg_scale_speaker <= 3.0`,
+///   `speaker_kv_scale = None`). The anchor is never overwritten by later chunks.
 pub fn synthesize_auto_joined(
     eng: &mut Engine,
     root: &Path,
@@ -276,6 +397,7 @@ pub fn synthesize_auto_joined(
     span: f32,
     cancel: Arc<AtomicBool>,
 ) -> Result<(SynthAudio, usize), String> {
+    let has_continuation = base_job.continuation_wav.is_some();
     let (chunks, limits, _) = plan_condition_chunks(
         eng,
         root,
@@ -283,6 +405,7 @@ pub fn synthesize_auto_joined(
         condition_text,
         base_job.original_text.as_deref(),
         &base_job.generation,
+        has_continuation,
     )?;
 
     if chunks.len() <= 1 {
@@ -294,10 +417,16 @@ pub fn synthesize_auto_joined(
     let work_dir = root.join("outputs/internal").join(format!("longtext_{}", store::uid()));
     std::fs::create_dir_all(&work_dir).map_err(|e| trf!("保存先を作成できません: {}", e))?;
 
-    let mut combined: Vec<f32> = Vec::new();
+    let should_anchor = base_job.reference_wav.is_none()
+        && base_job.reference_wavs.is_empty()
+        && base_job.ref_embed.is_none();
+    let mut anchor_voice: Option<std::path::PathBuf> = None;
+
+    let mut chunk_waveforms: Vec<Vec<f32>> = Vec::with_capacity(total);
     let mut rate: u32 = 0;
-    let mut first_seed = 0i64;
+    let mut first_seed = -1i64;
     let mut last_device = String::new();
+    let base_seed = base_job.seed.or(base_job.generation.seed);
 
     for (i, chunk) in chunks.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
@@ -310,32 +439,53 @@ pub fn synthesize_auto_joined(
             });
         }
 
-        // Independent generation per chunk: never chain model output into the next chunk's
-        // continuation (chaining synthesized audio degrades audio quality downstream).
-        let generation = base_job.generation.clone();
-        let (cont_wav, orig_text) = if i == 0 {
-            (base_job.continuation_wav.clone(), base_job.original_text.clone())
-        } else {
-            (None, None)
-        };
+        let mut generation = base_job.generation.clone();
+        let (reference_wav, reference_wavs, ref_embed, voice_caption, ref_normalize_db, ref_keep_loudness) =
+            if should_anchor {
+                if let Some(anchor_gguf) = &anchor_voice {
+                    // Conservative guidance cap for synthetic anchor audio prevents amplifying
+                    // codec round-trip artifacts while preserving speaker identity.
+                    generation.cfg_scale_speaker = generation.cfg_scale_speaker.min(3.0);
+                    generation.speaker_kv_scale = None;
+                    (Some(anchor_gguf.clone()), Vec::new(), None, String::new(), None, false)
+                } else {
+                    (None, Vec::new(), None, base_job.voice_caption.clone(), None, false)
+                }
+            } else {
+                (
+                    base_job.reference_wav.clone(),
+                    base_job.reference_wavs.clone(),
+                    base_job.ref_embed.clone(),
+                    base_job.voice_caption.clone(),
+                    base_job.ref_normalize_db,
+                    base_job.ref_keep_loudness,
+                )
+            };
+
+        let seed = chunk_seed(base_seed, first_seed, i);
         let synth = SynthJob {
             text: chunk.clone(),
             model_id: base_job.model_id.clone(),
             device: base_job.device.clone(),
-            voice_caption: base_job.voice_caption.clone(),
+            voice_caption,
             style_caption: base_job.style_caption.clone(),
-            reference_wav: base_job.reference_wav.clone(),
+            reference_wav,
+            reference_wavs,
+            ref_embed,
+            ref_normalize_db,
+            ref_keep_loudness,
             extract_ref_voice: base_job.extract_ref_voice,
-            continuation_wav: cont_wav.clone(),
-            original_text: orig_text.clone(),
-            generation: generation.clone(),
+            continuation_wav: None,
+            original_text: None,
+            generation,
             codec_decoder: base_job.codec_decoder.clone(),
-            seed: generation.seed,
+            seed,
             max_seconds: if base_job.max_seconds < limits.max_seconds {
                 base_job.max_seconds
             } else {
                 limits.max_seconds
             },
+            chunk_pause_seconds: base_job.chunk_pause_seconds,
         };
 
         let chunk_offset = offset + span * (i as f32 / total as f32) * 0.8;
@@ -368,8 +518,37 @@ pub fn synthesize_auto_joined(
         let raw_path = work_dir.join(format!("chunk_{:03}.wav", i + 1));
         audio::write_wav_pcm24(&raw_path, &out.audio, out.sample_rate)?;
 
-        combined.extend_from_slice(&out.audio);
+        // Build the 1st-generation CPU anchor voice file exactly once when no speaker ref was given.
+        if should_anchor && anchor_voice.is_none() && i + 1 < total {
+            if let Some(clean_excerpt) = extract_clean_anchor_samples(&out.audio, out.sample_rate) {
+                let model_gguf = eng
+                    .loaded_model_path()
+                    .map(|p| p.to_path_buf())
+                    .or_else(|| models::find_model(&base_job.model_id).and_then(|s| models::local_model_file(root, s)));
+                if let Some(model_path) = model_gguf {
+                    let anchor_wav = work_dir.join("anchor_clean.wav");
+                    let anchor_gguf = work_dir.join("anchor_voice.gguf");
+                    if audio::write_wav_pcm24(&anchor_wav, &clean_excerpt, out.sample_rate).is_ok() {
+                        if let Ok(()) = crate::engine::build_voice_file(
+                            root,
+                            &model_path,
+                            &[anchor_wav],
+                            &anchor_gguf,
+                            None,
+                            true, // --keep-loudness: avoid boosting quiet/whisper noise floor
+                        ) {
+                            anchor_voice = Some(anchor_gguf);
+                        }
+                    }
+                }
+            }
+        }
+
+        chunk_waveforms.push(out.audio);
     }
+
+    let slices: Vec<&[f32]> = chunk_waveforms.iter().map(|v| v.as_slice()).collect();
+    let combined = join_chunk_waveforms(&slices, rate, base_job.chunk_pause_seconds);
 
     Ok((
         SynthAudio {
@@ -431,22 +610,70 @@ mod tests {
     }
 
     #[test]
-    fn manual_seconds_disables_auto_split() {
+    fn manual_seconds_and_continuation_disable_auto_split() {
         let mut g = Generation::default();
-        assert!(should_auto_split(&g));
+        assert!(should_auto_split(&g, false));
+        assert!(!should_auto_split(&g, true), "continuation must disable auto-split");
         g.seconds = Some(45.0);
-        assert!(!should_auto_split(&g), "manual seconds must disable auto-split");
+        assert!(!should_auto_split(&g, false), "manual seconds must disable auto-split");
     }
 
     #[test]
-    fn join_concatenates_without_extra_silence_padding() {
+    fn join_concatenates_without_extra_silence_padding_and_supports_pause() {
         let a = vec![0.5f32; 4800];
         let b = vec![-0.5f32; 2400];
-        let mut combined = Vec::new();
-        combined.extend_from_slice(&a);
-        combined.extend_from_slice(&b);
+        let combined = join_chunk_waveforms(&[&a, &b], 48_000, 0.0);
         assert_eq!(combined.len(), 4800 + 2400);
         assert_eq!(&combined[..4800], &a[..]);
         assert_eq!(&combined[4800..], &b[..]);
+
+        let paused = join_chunk_waveforms(&[&a, &b], 48_000, 0.3);
+        let pause_n = (0.3f32 * 48_000.0).round() as usize;
+        assert_eq!(paused.len(), 4800 + pause_n + 2400);
+        // Boundaries fade smoothly to zero to avoid clicks.
+        assert!(paused[4800 - 1].abs() < 1e-4);
+        assert!(paused[4800 + pause_n].abs() < 1e-4);
+        assert!(paused[4800..4800 + pause_n].iter().all(|&x| x == 0.0));
+        // Interior samples remain untouched.
+        assert!((paused[1000] - 0.5).abs() < 1e-6);
+        assert!((paused[4800 + pause_n + 1000] - (-0.5)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn chunk_seed_progression_matches_official() {
+        assert_eq!(chunk_seed(Some(42), -1, 0), Some(42));
+        assert_eq!(chunk_seed(Some(42), 42, 1), Some(43));
+        assert_eq!(chunk_seed(Some(42), 42, 2), Some(44));
+        assert_eq!(chunk_seed(None, -1, 0), None);
+        assert_eq!(chunk_seed(None, 1000, 1), Some(1001));
+        assert_eq!(chunk_seed(Some(store::MAX_SEED), store::MAX_SEED, 1), Some(0));
+    }
+
+    #[test]
+    fn clean_anchor_extractor_filters_silence_short_and_clips() {
+        let sr = 48_000u32;
+        // Too quiet -> None
+        assert!(extract_clean_anchor_samples(&vec![0.005; sr as usize * 3], sr).is_none());
+        // Too short (< 2.0 s active speech) -> None
+        let mut short = vec![0.0f32; sr as usize * 3];
+        for s in &mut short[1000..1000 + sr as usize] {
+            *s = 0.5;
+        }
+        assert!(extract_clean_anchor_samples(&short, sr).is_none());
+        // Clean 4 s active speech surrounded by 1 s silence on each side, peak > 0.98
+        let mut loud = vec![0.0f32; sr as usize * 6];
+        for s in &mut loud[sr as usize..sr as usize * 5] {
+            *s = 0.99;
+        }
+        let excerpt = extract_clean_anchor_samples(&loud, sr).expect("valid excerpt");
+        assert_eq!(excerpt.len(), sr as usize * 4);
+        let max_amp = excerpt.iter().fold(0.0f32, |m, &x| m.max(x.abs()));
+        assert!(max_amp <= 0.951, "peak should be scaled down to <= 0.95, got {max_amp}");
+        assert!(excerpt[0].abs() < 1e-4, "fade-in applied");
+        assert!(excerpt[excerpt.len() - 1].abs() < 1e-4, "fade-out applied");
+        // Capped at 12.0 s
+        let long = vec![0.4f32; sr as usize * 20];
+        let capped = extract_clean_anchor_samples(&long, sr).expect("capped excerpt");
+        assert_eq!(capped.len(), sr as usize * 12);
     }
 }

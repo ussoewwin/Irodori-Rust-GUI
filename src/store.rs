@@ -312,6 +312,8 @@ pub struct Settings {
     pub pattern: String,
     pub txt: bool,
     pub bundle_gap_seconds: f32,
+    /// Silence inserted between chunks during long-text splitting (0.0 = direct join, 0.3 = official).
+    pub chunk_pause_seconds: f32,
     /// Per-line long-text split/generate/join is enabled for generation.
     pub long_split_enabled: bool,
     pub last_project: String,
@@ -347,6 +349,7 @@ impl Default for Settings {
             pattern: "$連番$_$話者名$_$日付$".to_string(),
             txt: false,
             bundle_gap_seconds: 0.0,
+            chunk_pause_seconds: 0.0,
             long_split_enabled: false,
             last_project: String::new(),
             http_api_enabled: false,
@@ -384,6 +387,9 @@ impl Settings {
         }
         if !settings.bundle_gap_seconds.is_finite() || !(0.0..=5.0).contains(&settings.bundle_gap_seconds) {
             settings.bundle_gap_seconds = 0.0;
+        }
+        if !settings.chunk_pause_seconds.is_finite() || !(0.0..=2.0).contains(&settings.chunk_pause_seconds) {
+            settings.chunk_pause_seconds = 0.0;
         }
         if settings.http_api_port == 0 {
             settings.http_api_port = 9880;
@@ -440,12 +446,46 @@ pub fn is_valid_device_setting(value: &str) -> bool {
 
 // ------------------------------------------------------------------------ generation
 
+fn default_t_schedule_mode() -> String {
+    "linear".to_string()
+}
+
+fn default_one_i64() -> i64 {
+    1
+}
+
+fn default_speaker_uncond_mode() -> String {
+    "mask".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_tail_window_size() -> i64 {
+    20
+}
+
+fn default_tail_std_threshold() -> f64 {
+    0.05
+}
+
+fn default_tail_mean_threshold() -> f64 {
+    0.1
+}
+
+fn default_speaker_mode() -> String {
+    "voice".to_string()
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Generation {
     pub steps: Option<i64>,
     pub duration_scale: f64,
     pub seed: Option<i64>,
+    #[serde(default = "default_one_i64")]
+    pub num_candidates: i64,
     pub cfg_scale_text: f64,
     pub cfg_scale_speaker: f64,
     pub cfg_scale_voice: f64,
@@ -457,12 +497,26 @@ pub struct Generation {
     pub cfg_min_t_voice: f64,
     pub cfg_min_t_style: f64,
     pub cfg_min_t_tag: f64,
+    #[serde(default = "default_t_schedule_mode")]
+    pub t_schedule_mode: String,
     pub sway_coeff: f64,
     pub seconds: Option<f64>,
+    #[serde(default = "default_speaker_uncond_mode")]
+    pub speaker_uncond_mode: String,
     pub speaker_kv_scale: Option<f64>,
+    pub speaker_kv_min_t: Option<f64>,
+    pub speaker_kv_max_layers: Option<i64>,
     pub truncation_factor: Option<f64>,
     pub rescale_k: Option<f64>,
     pub rescale_sigma: Option<f64>,
+    #[serde(default = "default_true")]
+    pub trim_tail: bool,
+    #[serde(default = "default_tail_window_size")]
+    pub tail_window_size: i64,
+    #[serde(default = "default_tail_std_threshold")]
+    pub tail_std_threshold: f64,
+    #[serde(default = "default_tail_mean_threshold")]
+    pub tail_mean_threshold: f64,
 }
 
 impl Default for Generation {
@@ -471,6 +525,7 @@ impl Default for Generation {
             steps: None,
             duration_scale: 1.0,
             seed: None,
+            num_candidates: 1,
             cfg_scale_text: 3.0,
             cfg_scale_speaker: 5.0,
             cfg_scale_voice: 3.0,
@@ -482,20 +537,41 @@ impl Default for Generation {
             cfg_min_t_voice: 0.7,
             cfg_min_t_style: 0.7,
             cfg_min_t_tag: 0.7,
+            t_schedule_mode: default_t_schedule_mode(),
             sway_coeff: -1.0,
             seconds: None,
+            speaker_uncond_mode: default_speaker_uncond_mode(),
             speaker_kv_scale: None,
+            speaker_kv_min_t: None,
+            speaker_kv_max_layers: None,
             truncation_factor: None,
             rescale_k: None,
             rescale_sigma: None,
+            trim_tail: true,
+            tail_window_size: default_tail_window_size(),
+            tail_std_threshold: default_tail_std_threshold(),
+            tail_mean_threshold: default_tail_mean_threshold(),
         }
     }
 }
 
 impl Generation {
+    /// Effective `sway_coeff` sent to `speech.dll`: `0.0` for `linear` (official uniform grid),
+    /// `self.sway_coeff` when `t_schedule_mode == "sway"`.
+    pub fn effective_sway_coeff(&self) -> f64 {
+        if self.t_schedule_mode == "sway" {
+            self.sway_coeff
+        } else {
+            0.0
+        }
+    }
+
     pub fn validate(&mut self) -> Result<(), String> {
-        if !(0.5..=1.5).contains(&self.duration_scale) || !self.duration_scale.is_finite() {
-            return Err(t("duration_scale は 0.5～1.5 で指定してください。").to_string());
+        if !(0.5..=2.0).contains(&self.duration_scale) || !self.duration_scale.is_finite() {
+            return Err(t("duration_scale は 0.5～2.0 で指定してください。").to_string());
+        }
+        if !(1..=32).contains(&self.num_candidates) {
+            return Err(t("候補数（num_candidates）は 1～32 で指定してください。").to_string());
         }
         for (name, value) in [
             ("cfg_scale_text", self.cfg_scale_text),
@@ -522,8 +598,16 @@ impl Generation {
         if self.cfg_min_t > self.cfg_max_t {
             return Err(t("条件反映の開始位置は終了位置以下にしてください。").to_string());
         }
+        self.t_schedule_mode = self.t_schedule_mode.trim().to_ascii_lowercase();
+        if !matches!(self.t_schedule_mode.as_str(), "linear" | "sway") {
+            return Err(t("時間スケジュール（t_schedule_mode）は linear または sway を指定してください。").to_string());
+        }
         if !self.sway_coeff.is_finite() || !(-1.0..=1.5).contains(&self.sway_coeff) {
             return Err(t("sway_coeff は -1～1.5 で指定してください。").to_string());
+        }
+        self.speaker_uncond_mode = self.speaker_uncond_mode.trim().to_ascii_lowercase();
+        if !matches!(self.speaker_uncond_mode.as_str(), "mask" | "noise") {
+            return Err(t("speaker_uncond_mode は mask または noise を指定してください。").to_string());
         }
         if !matches!(self.cfg_guidance_mode.as_str(), "independent" | "alternating") {
             return Err(t("条件反映方式が不正です。").to_string());
@@ -545,6 +629,7 @@ impl Generation {
         }
         for (name, value, low, high) in [
             ("speaker_kv_scale", self.speaker_kv_scale, 0.01, 10.0),
+            ("speaker_kv_min_t", self.speaker_kv_min_t, 0.0, 1.0),
             ("truncation_factor", self.truncation_factor, 0.01, 10.0),
             ("rescale_k", self.rescale_k, 0.01, 100.0),
             ("rescale_sigma", self.rescale_sigma, 0.01, 100.0),
@@ -555,8 +640,22 @@ impl Generation {
                 }
             }
         }
+        if let Some(layers) = self.speaker_kv_max_layers {
+            if !(1..=12).contains(&layers) {
+                return Err(trf!("{} は {}～{} で指定してください。", "speaker_kv_max_layers", 1, 12));
+            }
+        }
         if self.rescale_k.is_some() != self.rescale_sigma.is_some() {
             return Err(t("再スケーリングの2項目は両方指定してください。").to_string());
+        }
+        if !(1..=1500).contains(&self.tail_window_size) {
+            return Err(trf!("{} は {}～{} で指定してください。", "tail_window_size", 1, 1500));
+        }
+        if !self.tail_std_threshold.is_finite() || !(1e-6..=10.0).contains(&self.tail_std_threshold) {
+            return Err(trf!("{} は {}～{} で指定してください。", "tail_std_threshold", 1e-6, 10.0));
+        }
+        if !self.tail_mean_threshold.is_finite() || !(1e-6..=10.0).contains(&self.tail_mean_threshold) {
+            return Err(trf!("{} は {}～{} で指定してください。", "tail_mean_threshold", 1e-6, 10.0));
         }
         Ok(())
     }
@@ -637,6 +736,8 @@ pub struct CardResult {
     pub exported: Option<String>,
     pub export_error: Option<String>,
     pub signature: String,
+    #[serde(default)]
+    pub candidates: Vec<String>,
 }
 
 impl Default for CardResult {
@@ -649,6 +750,7 @@ impl Default for CardResult {
             exported: None,
             export_error: None,
             signature: String::new(),
+            candidates: Vec::new(),
         }
     }
 }
@@ -749,6 +851,15 @@ pub struct Card {
     pub id: String,
     pub text: String,
     pub voice_id: String,
+    /// Speaker source: `"voice"` (registered voice), `"none"` (unconstrained auto), or `"voice_caption"`.
+    #[serde(default = "default_speaker_mode")]
+    pub speaker_mode: String,
+    /// Model id used when `speaker_mode` is `"none"` or `"voice_caption"`.
+    #[serde(default)]
+    pub model_id: String,
+    /// Voice description used when `speaker_mode` is `"voice_caption"`.
+    #[serde(default)]
+    pub voice_caption: String,
     pub style_caption: String,
     pub continuation: bool,
     pub speed: f32,
@@ -773,6 +884,9 @@ impl Card {
             id: uid(),
             text: String::new(),
             voice_id: String::new(),
+            speaker_mode: default_speaker_mode(),
+            model_id: String::new(),
+            voice_caption: String::new(),
             style_caption: String::new(),
             continuation: false,
             speed: 1.0,
@@ -832,6 +946,9 @@ impl Project {
         for card in &mut self.cards {
             if card.id.len() != 32 {
                 card.id = uid();
+            }
+            if !matches!(card.speaker_mode.as_str(), "voice" | "none" | "voice_caption") {
+                card.speaker_mode = default_speaker_mode();
             }
             if card.status == "待機中" || card.status == "生成中" {
                 card.status = "中断（再生成できます）".to_string();
@@ -2727,7 +2844,44 @@ mod tests {
         let legacy = Settings::load(&dir);
         assert_eq!(legacy.output_format, "wav");
         assert_eq!(legacy.mp3_mode, "vbr");
+        assert_eq!(legacy.chunk_pause_seconds, 0.0);
+        // Out-of-range chunk_pause_seconds sanitizes to 0.0
+        fs::write(dir.join("config/settings.json"), b"{\"chunk_pause_seconds\":9.0}").unwrap();
+        assert_eq!(Settings::load(&dir).chunk_pause_seconds, 0.0);
+        fs::write(dir.join("config/settings.json"), b"{\"chunk_pause_seconds\":0.3}").unwrap();
+        assert!((Settings::load(&dir).chunk_pause_seconds - 0.3).abs() < 1e-6);
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn generation_defaults_and_legacy_deserialization() {
+        let mut g: Generation = serde_json::from_str("{}").unwrap();
+        assert_eq!(g.t_schedule_mode, "linear");
+        assert_eq!(g.effective_sway_coeff(), 0.0);
+        assert_eq!(g.num_candidates, 1);
+        assert_eq!(g.speaker_uncond_mode, "mask");
+        assert!(g.trim_tail);
+        assert_eq!(g.tail_window_size, 20);
+        assert!((g.tail_std_threshold - 0.05).abs() < 1e-9);
+        assert!((g.tail_mean_threshold - 0.1).abs() < 1e-9);
+        assert!(g.validate().is_ok());
+
+        g.t_schedule_mode = "sway".to_string();
+        g.sway_coeff = -1.0;
+        assert_eq!(g.effective_sway_coeff(), -1.0);
+        g.duration_scale = 2.0;
+        assert!(g.validate().is_ok());
+        g.duration_scale = 2.1;
+        assert!(g.validate().is_err());
+        g.duration_scale = 1.0;
+        g.speaker_kv_max_layers = Some(13);
+        assert!(g.validate().is_err());
+        g.speaker_kv_max_layers = Some(12);
+        g.speaker_uncond_mode = "noise".to_string();
+        assert!(g.validate().is_ok());
+
+        let c: Card = serde_json::from_str(r#"{"text":"hi"}"#).unwrap();
+        assert_eq!(c.speaker_mode, "voice");
     }
 
     #[test]

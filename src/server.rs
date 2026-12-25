@@ -251,6 +251,10 @@ struct ParsedRequest {
     voice_caption: String,
     style_caption: String,
     reference_audio: Option<PathBuf>,
+    reference_wavs: Vec<PathBuf>,
+    ref_embed: Option<PathBuf>,
+    ref_normalize_db: Option<f64>,
+    ref_keep_loudness: bool,
     extract_ref_voice: bool,
     continuation_wav: Option<PathBuf>,
     original_text: Option<String>,
@@ -261,6 +265,7 @@ struct ParsedRequest {
     mp3_opts: audio::Mp3Options,
     stream: bool,
     framed: bool,
+    chunk_pause_seconds: f32,
 }
 
 fn field<'a>(body: &'a Value, extra: Option<&'a Value>, key: &str) -> Option<&'a Value> {
@@ -363,6 +368,12 @@ fn parse_generation(body: &Value, extra: Option<&Value>) -> Result<Generation, S
     if let Some(s) = as_string(field(body, extra, "cfg_guidance_mode"), "cfg_guidance_mode")? {
         g.cfg_guidance_mode = s;
     }
+    if let Some(s) = as_string(field(body, extra, "t_schedule_mode"), "t_schedule_mode")? {
+        g.t_schedule_mode = s;
+    }
+    if let Some(s) = as_string(field(body, extra, "speaker_uncond_mode"), "speaker_uncond_mode")? {
+        g.speaker_uncond_mode = s;
+    }
     let steps = as_i64(field(body, extra, "steps"), "steps")?.or(as_i64(field(body, extra, "num_steps"), "num_steps")?);
     if let Some(v) = steps {
         g.steps = Some(v);
@@ -376,6 +387,12 @@ fn parse_generation(body: &Value, extra: Option<&Value>) -> Result<Generation, S
     if let Some(v) = as_f64(field(body, extra, "speaker_kv_scale"), "speaker_kv_scale")? {
         g.speaker_kv_scale = Some(v);
     }
+    if let Some(v) = as_f64(field(body, extra, "speaker_kv_min_t"), "speaker_kv_min_t")? {
+        g.speaker_kv_min_t = Some(v);
+    }
+    if let Some(v) = as_i64(field(body, extra, "speaker_kv_max_layers"), "speaker_kv_max_layers")? {
+        g.speaker_kv_max_layers = Some(v);
+    }
     if let Some(v) = as_f64(field(body, extra, "truncation_factor"), "truncation_factor")? {
         g.truncation_factor = Some(v);
     }
@@ -384,6 +401,20 @@ fn parse_generation(body: &Value, extra: Option<&Value>) -> Result<Generation, S
     }
     if let Some(v) = as_f64(field(body, extra, "rescale_sigma"), "rescale_sigma")? {
         g.rescale_sigma = Some(v);
+    }
+    if let Some(v) = field(body, extra, "trim_tail") {
+        g.trim_tail = as_flag(Some(v), "trim_tail")?;
+    } else if let Some(v) = field(body, extra, "keep_tail") {
+        g.trim_tail = !as_flag(Some(v), "keep_tail")?;
+    }
+    if let Some(v) = as_i64(field(body, extra, "tail_window_size"), "tail_window_size")? {
+        g.tail_window_size = v;
+    }
+    if let Some(v) = as_f64(field(body, extra, "tail_std_threshold"), "tail_std_threshold")? {
+        g.tail_std_threshold = v;
+    }
+    if let Some(v) = as_f64(field(body, extra, "tail_mean_threshold"), "tail_mean_threshold")? {
+        g.tail_mean_threshold = v;
     }
     g.validate()?;
     Ok(g)
@@ -420,10 +451,34 @@ fn parse_request(root: &Path, body: &Value) -> Result<ParsedRequest, String> {
     let mut style_caption = as_string(field(body, extra, "style_caption"), "style_caption")?
         .or(as_string(field(body, extra, "instructions"), "instructions")?)
         .unwrap_or_default();
-    let mut reference_audio = path_field(root, field(body, extra, "reference_audio"), "reference_audio")?;
-    if reference_audio.is_none() {
+    let mut reference_wavs: Vec<PathBuf> = Vec::new();
+    if let Some(Value::Array(arr)) = field(body, extra, "ref_wavs") {
+        for item in arr {
+            if let Some(p) = path_field(root, Some(item), "ref_wavs")? {
+                reference_wavs.push(p);
+            }
+        }
+    }
+    let mut reference_audio = match field(body, extra, "reference_audio") {
+        Some(Value::Array(arr)) if arr.len() > 1 => {
+            for item in arr {
+                if let Some(p) = path_field(root, Some(item), "reference_audio")? {
+                    reference_wavs.push(p);
+                }
+            }
+            None
+        }
+        other => path_field(root, other, "reference_audio")?,
+    };
+    if reference_audio.is_none() && reference_wavs.is_empty() {
         reference_audio = path_field(root, field(body, extra, "ref_wav"), "ref_wav")?;
     }
+    let ref_embed = path_field(root, field(body, extra, "ref_embed"), "ref_embed")?;
+    let (ref_normalize_db, ref_keep_loudness) = match field(body, extra, "ref_normalize_db") {
+        None => (None, false),
+        Some(Value::String(s)) if matches!(s.trim().to_ascii_lowercase().as_str(), "none" | "null" | "off" | "disable" | "disabled") => (None, true),
+        Some(v) => (as_f64(Some(v), "ref_normalize_db")?, false),
+    };
     let explicit_reference_audio = reference_audio.clone();
 
     let voice_key = as_string(field(body, extra, "voice_id"), "voice_id")?
@@ -449,7 +504,8 @@ fn parse_request(root: &Path, body: &Value) -> Result<ParsedRequest, String> {
 
     let spec = models::find_model(&model_id)
         .ok_or_else(|| format!("Invalid model: {model_id}"))?;
-    if reference_audio.is_some() && !voice_caption.trim().is_empty() {
+    let has_any_ref = reference_audio.is_some() || !reference_wavs.is_empty() || ref_embed.is_some();
+    if has_any_ref && !voice_caption.trim().is_empty() {
         return Err("Cannot combine reference audio and voice_caption.".to_string());
     }
     if !voice_caption.trim().is_empty() && !spec.supports_voice_design {
@@ -458,6 +514,16 @@ fn parse_request(root: &Path, body: &Value) -> Result<ParsedRequest, String> {
     if let Some(path) = &reference_audio {
         if !path.is_file() {
             return Err(format!("Reference audio not found: {}", path.display()));
+        }
+    }
+    for path in &reference_wavs {
+        if !path.is_file() {
+            return Err(format!("Reference audio not found: {}", path.display()));
+        }
+    }
+    if let Some(path) = &ref_embed {
+        if !path.is_file() {
+            return Err(format!("Speaker embedding not found: {}", path.display()));
         }
     }
 
@@ -550,6 +616,12 @@ fn parse_request(root: &Path, body: &Value) -> Result<ParsedRequest, String> {
     }
     mp3_opts.validate()?;
 
+    let chunk_pause_seconds = as_f64(field(body, extra, "chunk_pause_seconds"), "chunk_pause_seconds")?
+        .unwrap_or(settings.chunk_pause_seconds as f64) as f32;
+    if !chunk_pause_seconds.is_finite() || !(0.0..=2.0).contains(&chunk_pause_seconds) {
+        return Err("chunk_pause_seconds must be between 0.0 and 2.0.".to_string());
+    }
+
     Ok(ParsedRequest {
         text,
         model: spec,
@@ -569,6 +641,10 @@ fn parse_request(root: &Path, body: &Value) -> Result<ParsedRequest, String> {
             }
         },
         reference_audio,
+        reference_wavs,
+        ref_embed,
+        ref_normalize_db,
+        ref_keep_loudness,
         continuation_wav,
         original_text,
         generation,
@@ -578,6 +654,7 @@ fn parse_request(root: &Path, body: &Value) -> Result<ParsedRequest, String> {
         mp3_opts,
         stream,
         framed,
+        chunk_pause_seconds,
     })
 }
 
@@ -662,6 +739,10 @@ fn make_job(parsed: &ParsedRequest, text: &str) -> SynthJob {
         voice_caption: parsed.voice_caption.clone(),
         style_caption: parsed.style_caption.clone(),
         reference_wav: parsed.reference_audio.clone(),
+        reference_wavs: parsed.reference_wavs.clone(),
+        ref_embed: parsed.ref_embed.clone(),
+        ref_normalize_db: parsed.ref_normalize_db,
+        ref_keep_loudness: parsed.ref_keep_loudness,
         extract_ref_voice: parsed.extract_ref_voice,
         continuation_wav: parsed.continuation_wav.clone(),
         original_text: parsed.original_text.clone(),
@@ -669,6 +750,7 @@ fn make_job(parsed: &ParsedRequest, text: &str) -> SynthJob {
         codec_decoder: parsed.codec_decoder.clone(),
         seed: None,
         max_seconds: parsed.model.max_seconds,
+        chunk_pause_seconds: parsed.chunk_pause_seconds,
     }
 }
 

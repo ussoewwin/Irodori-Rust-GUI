@@ -2670,5 +2670,189 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "所有請求都需要認證權杖（Authorization: Bearer 或 X-Irodori-Token）。Host 僅允許 127.0.0.1、localhost、::1，Origin 僅允許本地來源。權杖每次啟動都會變更。",
         "Chaque requête exige le jeton d'authentification (Authorization: Bearer ou X-Irodori-Token). L'en-tête Host doit être 127.0.0.1, localhost ou ::1, et l'Origin doit être local. Le jeton change à chaque démarrage du serveur.",
         "Todas las solicitudes requieren el token de autenticación (Authorization: Bearer o X-Irodori-Token). Host debe ser 127.0.0.1, localhost o ::1, y Origin debe ser local. El token cambia en cada inicio del servidor."
+    ),
+    e!(
+        "話者ソース:",
+        "Speaker source:",
+        "说话人来源：",
+        "說話者來源：",
+        "Source de voix :",
+        "Fuente de voz:"
+    ),
+    e!(
+        "登録済み話者",
+        "Registered voice",
+        "已注册说话人",
+        "已註冊說話者",
+        "Voix enregistrée",
+        "Voz registrada"
+    ),
+    e!(
+        "話者なし（自動）",
+        "None (auto)",
+        "无说话人（自动）",
+        "無說話者（自動）",
+        "Aucune (auto)",
+        "Ninguna (auto)"
+    ),
+    e!(
+        "声の説明から作成",
+        "Voice caption",
+        "从声音描述生成",
+        "從聲音描述產生",
+        "Description de voix",
+        "Descripción de voz"
+    ),
+    e!(
+        "モデル:",
+        "Model:",
+        "模型：",
+        "模型：",
+        "Modèle :",
+        "Modelo:"
+    ),
+    e!(
+        "候補数:",
+        "Candidates:",
+        "候选数：",
+        "候選數：",
+        "Candidats :",
+        "Candidatos:"
+    ),
+    e!(
+        "末尾無音トリム（trim_tail）",
+        "Tail trimming (trim_tail)",
+        "尾部静音裁剪（trim_tail）",
+        "尾部靜音裁剪（trim_tail）",
+        "Rognage de fin (trim_tail)",
+        "Recorte final (trim_tail)"
+    ),
+    e!(
+        "末尾のフラット区間をトリムする",
+        "Trim trailing flat region",
+        "裁剪末尾平坦静音区间",
+        "裁剪末尾平坦靜音區間",
+        "Rogner la zone plate finale",
+        "Recortar la zona plana final"
+    ),
+    e!(
+        "事前エンコード済み音声（.gguf）は試聴再生できません。",
+        "Pre-encoded voice files (.gguf) cannot be previewed directly.",
+        "预编码语音文件（.gguf）无法直接试听。",
+        "預編碼語音檔案（.gguf）無法直接試聽。",
+        "Les fichiers de voix pré-encodés (.gguf) ne peuvent pas être écoutés directement.",
+        "Los archivos de voz pre-codificados (.gguf) no se pueden reproducir directamente."
+    ),
+    e!(
+        "手元の音声・動画からクローン登録（1〜120秒・複数可）",
+        "Clone from local audio/video (1–120 s, multiple allowed)",
+        "从本地音频/视频克隆注册（1〜120 秒，支持多选）",
+        "從本機音訊/影片克隆註冊（1〜120 秒，支援多選）",
+        "Cloner depuis audio/vidéo local (1–120 s, multiple)",
+        "Clonar desde audio/vídeo local (1–120 s, varios)"
+    ),
+    e!(
+        "複数ファイル結合（{} 件）",
+        "Multiple files combined ({})",
+        "合并多个文件（{} 个）",
+        "合併多個檔案（{} 個）",
+        "Plusieurs fichiers combinés ({})",
+        "Varios archivos combinados ({})"
+    ),
+    e!(
+        "参照ラウドネス:",
+        "Reference loudness:",
+        "参考响度：",
+        "參考響度：",
+        "Sonie de référence :",
+        "Sonoridad de referencia:"
+    ),
+    e!(
+        "元の音量を維持",
+        "Keep original loudness",
+        "保留原始音量",
+        "保留原始音量",
+        "Conserver le volume d'origine",
+        "Mantener volumen original"
+    ),
+    e!(
+        "カスタム LUFS",
+        "Custom LUFS",
+        "自定义 LUFS",
+        "自訂 LUFS",
+        "LUFS personnalisé",
+        "LUFS personalizado"
+    ),
+    e!(
+        "標準 (-16 LUFS)",
+        "Standard (-16 LUFS)",
+        "标准 (-16 LUFS)",
+        "標準 (-16 LUFS)",
+        "Standard (-16 LUFS)",
+        "Estándar (-16 LUFS)"
+    ),
+    e!(
+        "Speaker Inversion 埋め込み（.speaker.safetensors）から登録",
+        "Register from Speaker Inversion embedding (.speaker.safetensors)",
+        "从 Speaker Inversion 嵌入（.speaker.safetensors）注册",
+        "從 Speaker Inversion 嵌入（.speaker.safetensors）註冊",
+        "Enregistrer depuis un embedding Speaker Inversion (.speaker.safetensors)",
+        "Registrar desde un embedding Speaker Inversion (.speaker.safetensors)"
+    ),
+    e!(
+        "埋め込みファイル:",
+        "Embedding file:",
+        "嵌入文件：",
+        "嵌入檔案：",
+        "Fichier d'embedding :",
+        "Archivo de embedding:"
+    ),
+    e!(
+        "選択中のモデルを使って CPU 上で .gguf 音声ファイルへ変換して登録します（モデル取得済みが必要）。",
+        "Converts to a .gguf voice file on CPU using the selected model (model must be downloaded).",
+        "使用所选模型在 CPU 上转换为 .gguf 语音文件并注册（需先下载模型）。",
+        "使用所選模型在 CPU 上轉換為 .gguf 語音檔案並註冊（需先下載模型）。",
+        "Convertit en fichier de voix .gguf sur CPU avec le modèle sélectionné (modèle téléchargé requis).",
+        "Convierte a un archivo de voz .gguf en CPU con el modelo seleccionado (requiere modelo descargado)."
+    ),
+    e!(
+        "埋め込みから登録",
+        "Register from embedding",
+        "从嵌入注册",
+        "從嵌入註冊",
+        "Enregistrer depuis l'embedding",
+        "Registrar desde embedding"
+    ),
+    e!(
+        "話者を登録中…",
+        "Registering voice…",
+        "正在注册说话人…",
+        "正在註冊說話者…",
+        "Enregistrement de la voix…",
+        "Registrando voz…"
+    ),
+    e!(
+        "長文分割チャンク間の無音",
+        "Pause between long-text chunks",
+        "长文本分段间的静音",
+        "長文本分段間的靜音",
+        "Pause entre segments longs",
+        "Pausa entre fragmentos largos"
+    ),
+    e!(
+        "長文分割時にチャンク間へ挿入する無音秒数（0.0 秒で直結、0.3 秒で公式既定と同じ間合い）。",
+        "Silence inserted between chunks when splitting long text (0.0 s direct join, 0.3 s official default).",
+        "长文本分割时在分段之间插入的静音秒数（0.0 秒直接拼接，0.3 秒与官方默认一致）。",
+        "長文本分割時在分段之間插入的靜音秒數（0.0 秒直接拼接，0.3 秒與官方預設一致）。",
+        "Silence inséré entre les segments lors du découpage de texte long (0,0 s jointure directe, 0,3 s officiel).",
+        "Silencio insertado entre fragmentos al dividir texto largo (0,0 s unión directa, 0,3 s oficial)."
+    ),
+    e!(
+        "0.30 s (公式)",
+        "0.30 s (official)",
+        "0.30 s (官方)",
+        "0.30 s (官方)",
+        "0,30 s (officiel)",
+        "0,30 s (oficial)"
     )
 ];

@@ -22,6 +22,9 @@ pub struct CardInput {
     pub id: String,
     pub text: String,
     pub voice_id: String,
+    pub speaker_mode: String,
+    pub model_id: String,
+    pub voice_caption: String,
     pub style_caption: String,
     pub continuation: bool,
     pub speed: f32,
@@ -56,6 +59,9 @@ pub fn project_input_state(project: &Project) -> InputState {
                 id: c.id.clone(),
                 text: c.text.clone(),
                 voice_id: c.voice_id.clone(),
+                speaker_mode: c.speaker_mode.clone(),
+                model_id: c.model_id.clone(),
+                voice_caption: c.voice_caption.clone(),
                 style_caption: c.style_caption.clone(),
                 continuation: c.continuation,
                 speed: c.speed,
@@ -81,6 +87,9 @@ pub fn apply_input_state(
         card.id = ci.id.clone();
         card.text = ci.text.clone();
         card.voice_id = ci.voice_id.clone();
+        card.speaker_mode = ci.speaker_mode.clone();
+        card.model_id = ci.model_id.clone();
+        card.voice_caption = ci.voice_caption.clone();
         card.style_caption = ci.style_caption.clone();
         card.continuation = ci.continuation;
         card.speed = ci.speed;
@@ -130,8 +139,18 @@ pub fn card_signature(
     };
     let reading = apply_dictionary_preserving_tags(&card.text, dict);
     let voice = voices.iter().find(|v| v.id == card.voice_id);
-    let voice_model = voice.map(|v| v.model.clone()).unwrap_or_default();
-    let voice_rev = voice.map(|v| v.sound_revision.max(v.revision)).unwrap_or(0);
+    let voice_model = if card.speaker_mode == "voice" {
+        voice.map(|v| v.model.clone()).unwrap_or_default()
+    } else if !card.model_id.trim().is_empty() {
+        crate::models::normalize_model_id(&card.model_id)
+    } else {
+        crate::models::DEFAULT_MODEL_ID.to_string()
+    };
+    let voice_rev = if card.speaker_mode == "voice" {
+        voice.map(|v| v.sound_revision.max(v.revision)).unwrap_or(0)
+    } else {
+        0
+    };
     let continuation_key = if card.continuation && index > 0 {
         let prev = &project.cards[index - 1];
         let prev_res = prev.result.as_ref();
@@ -151,9 +170,11 @@ pub fn card_signature(
     };
     let value = serde_json::json!([
         card.text,
+        card.speaker_mode,
         card.voice_id,
         voice_model,
         voice_rev,
+        card.voice_caption.trim(),
         card.style_caption.trim(),
         card.continuation,
         continuation_key,
@@ -172,11 +193,21 @@ pub fn card_signature(
 
 pub const INPUT_FORMAT: &str = "irodori-input";
 
+fn default_doc_speaker_mode() -> String {
+    "voice".to_string()
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct InputCardDoc {
     pub text: String,
     pub voice_id: String,
     pub voice_name: String,
+    #[serde(default = "default_doc_speaker_mode")]
+    pub speaker_mode: String,
+    #[serde(default)]
+    pub model_id: String,
+    #[serde(default)]
+    pub voice_caption: String,
     pub style_caption: String,
     pub continuation: bool,
     pub speed: f32,
@@ -208,6 +239,9 @@ pub fn pack_input_data(project: &Project, voices: &[Voice]) -> InputDocument {
                 text: c.text.clone(),
                 voice_id: c.voice_id.clone(),
                 voice_name: name,
+                speaker_mode: c.speaker_mode.clone(),
+                model_id: c.model_id.clone(),
+                voice_caption: c.voice_caption.clone(),
                 style_caption: c.style_caption.clone(),
                 continuation: c.continuation,
                 speed: c.speed,
@@ -288,6 +322,28 @@ pub fn unpack_input_data(
         if vid.chars().count() > 100 || name.chars().count() > 80 {
             return Err(t("話者の指定が不正です。").to_string());
         }
+        let speaker_mode = match item.get("speaker_mode") {
+            None | Some(serde_json::Value::Null) => "voice".to_string(),
+            Some(serde_json::Value::String(s)) => {
+                let m = s.trim().to_ascii_lowercase();
+                if matches!(m.as_str(), "voice" | "none" | "voice_caption") {
+                    m
+                } else {
+                    return Err(t("話者モードの指定が不正です。").to_string());
+                }
+            }
+            _ => return Err(t("話者モードの指定が不正です。").to_string()),
+        };
+        let model_id = match item.get("model_id") {
+            None | Some(serde_json::Value::Null) => String::new(),
+            Some(serde_json::Value::String(s)) => s.trim().chars().take(100).collect(),
+            _ => return Err(t("モデルの指定が不正です。").to_string()),
+        };
+        let voice_caption = match item.get("voice_caption") {
+            None | Some(serde_json::Value::Null) => String::new(),
+            Some(serde_json::Value::String(s)) => s.chars().take(2000).collect(),
+            _ => return Err(t("声の説明（Voice Caption）の形式が不正です。").to_string()),
+        };
         let style = match item.get("style_caption") {
             None | Some(serde_json::Value::Null) => String::new(),
             Some(serde_json::Value::String(s)) => s.chars().take(2000).collect(),
@@ -328,20 +384,25 @@ pub fn unpack_input_data(
         };
         let mut card = Card::new();
         card.text = text.to_string();
+        card.speaker_mode = speaker_mode.clone();
+        card.model_id = model_id;
+        card.voice_caption = voice_caption;
         card.style_caption = style;
         card.continuation = continuation;
         card.speed = speed;
         card.silence = silence;
         card.effects = effects;
-        if ids.contains(vid.as_str()) {
-            card.voice_id = vid;
-        } else if !vid.is_empty() || !name.is_empty() {
-            card.missing_voice_name = if name.is_empty() {
-                t("未登録の声").to_string()
-            } else {
-                name
-            };
-            missing += 1;
+        if speaker_mode == "voice" {
+            if ids.contains(vid.as_str()) {
+                card.voice_id = vid;
+            } else if !vid.is_empty() || !name.is_empty() {
+                card.missing_voice_name = if name.is_empty() {
+                    t("未登録の声").to_string()
+                } else {
+                    name
+                };
+                missing += 1;
+            }
         }
         cards.push(card);
     }
@@ -371,9 +432,16 @@ pub fn ready_bundle_items(
         if card.text.trim().is_empty() {
             continue;
         }
-        let Some(voice) = voices.iter().find(|v| v.id == card.voice_id) else {
-            missing.push(ordinal.to_string());
-            continue;
+        let voice_name = match card.speaker_mode.as_str() {
+            "none" => "auto".to_string(),
+            "voice_caption" => "voice_design".to_string(),
+            _ => match voices.iter().find(|v| v.id == card.voice_id) {
+                Some(v) => v.name.clone(),
+                None => {
+                    missing.push(ordinal.to_string());
+                    continue;
+                }
+            },
         };
         let Some(result) = &card.result else {
             missing.push(ordinal.to_string());
@@ -392,7 +460,7 @@ pub fn ready_bundle_items(
         }
         items.push(BundleItem {
             card: card.clone(),
-            voice_name: voice.name.clone(),
+            voice_name,
             ordinal,
             path: std::path::PathBuf::from(&result.path),
         });

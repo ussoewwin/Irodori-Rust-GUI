@@ -33,6 +33,7 @@ pub enum JobMsg {
 
 struct LoadedModel {
     id: String,
+    model_path: PathBuf,
     target_device: String,
     handle: *mut std::ffi::c_void,
     actual_device: String,
@@ -147,6 +148,10 @@ impl Engine {
         }
     }
 
+    pub fn loaded_model_path(&self) -> Option<&Path> {
+        self.model.as_ref().map(|m| m.model_path.as_path())
+    }
+
     fn ensure_loaded(
         &mut self,
         root: &Path,
@@ -198,6 +203,7 @@ impl Engine {
         };
         self.model = Some(LoadedModel {
             id: spec.id.to_string(),
+            model_path: path,
             target_device: target,
             handle,
             actual_device: actual,
@@ -222,82 +228,194 @@ impl Engine {
             .ok_or_else(|| t("対応していないモデルです。Irodori v5 のモデルを選んでください。").to_string())?;
         self.ensure_loaded(root, spec, &job.device, tx, label, offset, span, &cancel)?;
 
-        let handle = self
+        let (handle, model_path) = self
             .model
             .as_ref()
-            .map(|m| m.handle)
+            .map(|m| (m.handle, m.model_path.clone()))
             .ok_or_else(|| t("モデルが読み込まれていません。").to_string())?;
 
-        // Voice registration for the reference audio.
+        // Collect speaker reference inputs.
+        let mut all_refs: Vec<PathBuf> = Vec::new();
+        if let Some(p) = &job.reference_wav {
+            all_refs.push(p.clone());
+        }
+        for p in &job.reference_wavs {
+            if !all_refs.iter().any(|existing| existing == p) {
+                all_refs.push(p.clone());
+            }
+        }
+        let has_any_ref = job.ref_embed.is_some() || !all_refs.is_empty();
+        if has_any_ref && !job.voice_caption.trim().is_empty() {
+            return Err(t("お手本音声と声の説明（Voice Caption）は同時に指定できません。").to_string());
+        }
+
+        // Voice registration for the reference audio / voice file / speaker embedding.
         let mut voice_name = "none".to_string();
-        if let Some(ref_wav) = &job.reference_wav {
-            if !ref_wav.is_file() {
-                return Err(t("お手本音声ファイルが見つかりません。話者を登録し直してください。").to_string());
-            }
-            let meta = std::fs::metadata(ref_wav).map_err(|e| trf!("お手本音声を読めません: {}", e))?;
-            let mtime = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_nanos())
-                .unwrap_or(0);
-            let mut h = Sha256::new();
-            h.update(format!("{}|{}|{}", ref_wav.display(), meta.len(), mtime).as_bytes());
-            let sig = format!("{:x}", h.finalize());
-            let name = format!("v_{}", &sig[..16]);
-            let is_wav_ext = ref_wav
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|e| e.eq_ignore_ascii_case("wav"))
-                .unwrap_or(false);
-            let ffi_ref: PathBuf = if job.extract_ref_voice {
-                let cache_dir = root.join("temp");
-                std::fs::create_dir_all(&cache_dir)
-                    .map_err(|e| trf!("お手本音声を読めません: {}", e))?;
-                let cached = cache_dir.join(format!("ref_vocal_{}.wav", &sig[..16]));
-                let reuse = cached.is_file()
-                    && audio::wav_duration_seconds(&cached).map(|d| d > 0.0).unwrap_or(false);
-                if !reuse {
-                    let cancel_ref: &AtomicBool = &cancel;
-                    crate::vocal_extract::extract_clean_voice(
-                        root,
-                        ref_wav,
-                        &cached,
-                        &mut |_label: &str, _f: f32| {},
-                        cancel_ref,
-                    )
-                    .map_err(|e| trf!("お手本音声の読み込みに失敗しました ({}): {}", ref_wav.display(), e))?;
-                }
-                cached
-            } else if is_wav_ext {
-                ref_wav.clone()
+        if has_any_ref {
+            let embed_from_ref = if job.ref_embed.is_none() && all_refs.len() == 1 && is_speaker_embed_file(&all_refs[0]) {
+                Some(all_refs[0].clone())
             } else {
+                None
+            };
+            let embed_path = job.ref_embed.as_ref().or(embed_from_ref.as_ref());
+
+            if let Some(embed) = embed_path {
+                if !embed.is_file() {
+                    return Err(t("Speaker Inversion 埋め込みファイルが見つかりません。").to_string());
+                }
+                let sig = file_hash_sig(&[embed.clone()], Some(&model_path), None, false)?;
+                let name = format!("v_{}", &sig[..16]);
                 let cache_dir = root.join("temp");
                 std::fs::create_dir_all(&cache_dir)
                     .map_err(|e| trf!("お手本音声を読めません: {}", e))?;
-                let cached = cache_dir.join(format!("ref_norm_{}.wav", &sig[..16]));
-                let reuse = cached.is_file()
-                    && audio::wav_duration_seconds(&cached).map(|d| d > 0.0).unwrap_or(false);
-                if !reuse {
-                    audio::normalize_to_wav(root, ref_wav, &cached)
-                        .map_err(|e| trf!("お手本音声の読み込みに失敗しました ({}): {}", ref_wav.display(), e))?;
+                let cached_gguf = cache_dir.join(format!("ref_voice_{}.gguf", &sig[..16]));
+                if !cached_gguf.is_file() {
+                    build_voice_file(root, &model_path, &[embed.clone()], &cached_gguf, None, false)?;
                 }
-                cached
-            };
-            let already = self
-                .model
-                .as_ref()
-                .map(|m| m.added_voices.contains(&name))
-                .unwrap_or(false);
-            if !already {
-                self.lib
-                    .add_voice(handle, &name, &ffi_ref)
-                    .map_err(|e| trf!("お手本音声を登録できません: {}", e))?;
-                if let Some(m) = self.model.as_mut() {
-                    m.added_voices.insert(name.clone());
+                let already = self
+                    .model
+                    .as_ref()
+                    .map(|m| m.added_voices.contains(&name))
+                    .unwrap_or(false);
+                if !already {
+                    self.lib
+                        .add_voice(handle, &name, &cached_gguf)
+                        .map_err(|e| trf!("お手本音声を登録できません: {}", e))?;
+                    if let Some(m) = self.model.as_mut() {
+                        m.added_voices.insert(name.clone());
+                    }
                 }
+                voice_name = name;
+            } else if all_refs.len() == 1 && is_gguf_file(&all_refs[0]) {
+                // Pre-built voice file (.gguf): pass directly to speech.dll (never touch with FFmpeg).
+                let gguf_voice = &all_refs[0];
+                if !gguf_voice.is_file() {
+                    return Err(t("お手本音声ファイルが見つかりません。話者を登録し直してください。").to_string());
+                }
+                let sig = file_hash_sig(&[gguf_voice.clone()], None, None, false)?;
+                let name = format!("v_{}", &sig[..16]);
+                let already = self
+                    .model
+                    .as_ref()
+                    .map(|m| m.added_voices.contains(&name))
+                    .unwrap_or(false);
+                if !already {
+                    self.lib
+                        .add_voice(handle, &name, gguf_voice)
+                        .map_err(|e| trf!("お手本音声を登録できません: {}", e))?;
+                    if let Some(m) = self.model.as_mut() {
+                        m.added_voices.insert(name.clone());
+                    }
+                }
+                voice_name = name;
+            } else {
+                // Check all reference files exist first.
+                for p in &all_refs {
+                    if !p.is_file() {
+                        return Err(t("お手本音声ファイルが見つかりません。話者を登録し直してください。").to_string());
+                    }
+                }
+                let needs_voice_builder = all_refs.len() > 1
+                    || job.ref_normalize_db.is_some()
+                    || job.ref_keep_loudness;
+
+                let mut prepared_inputs: Vec<PathBuf> = Vec::with_capacity(all_refs.len());
+                for ref_path in &all_refs {
+                    if is_gguf_file(ref_path) {
+                        prepared_inputs.push(ref_path.clone());
+                        continue;
+                    }
+                    let meta = std::fs::metadata(ref_path).map_err(|e| trf!("お手本音声を読めません: {}", e))?;
+                    let mtime = meta
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(0);
+                    let mut h = Sha256::new();
+                    h.update(format!("{}|{}|{}", ref_path.display(), meta.len(), mtime).as_bytes());
+                    let ps = format!("{:x}", h.finalize());
+                    let is_wav_ext = ref_path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .map(|e| e.eq_ignore_ascii_case("wav"))
+                        .unwrap_or(false);
+                    let prepared: PathBuf = if job.extract_ref_voice {
+                        let cache_dir = root.join("temp");
+                        std::fs::create_dir_all(&cache_dir)
+                            .map_err(|e| trf!("お手本音声を読めません: {}", e))?;
+                        let cached = cache_dir.join(format!("ref_vocal_{}.wav", &ps[..16]));
+                        let reuse = cached.is_file()
+                            && audio::wav_duration_seconds(&cached).map(|d| d > 0.0).unwrap_or(false);
+                        if !reuse {
+                            let cancel_ref: &AtomicBool = &cancel;
+                            crate::vocal_extract::extract_clean_voice(
+                                root,
+                                ref_path,
+                                &cached,
+                                &mut |_label: &str, _f: f32| {},
+                                cancel_ref,
+                            )
+                            .map_err(|e| trf!("お手本音声の読み込みに失敗しました ({}): {}", ref_path.display(), e))?;
+                        }
+                        cached
+                    } else if is_wav_ext {
+                        ref_path.clone()
+                    } else {
+                        let cache_dir = root.join("temp");
+                        std::fs::create_dir_all(&cache_dir)
+                            .map_err(|e| trf!("お手本音声を読めません: {}", e))?;
+                        let cached = cache_dir.join(format!("ref_norm_{}.wav", &ps[..16]));
+                        let reuse = cached.is_file()
+                            && audio::wav_duration_seconds(&cached).map(|d| d > 0.0).unwrap_or(false);
+                        if !reuse {
+                            audio::normalize_to_wav(root, ref_path, &cached)
+                                .map_err(|e| trf!("お手本音声の読み込みに失敗しました ({}): {}", ref_path.display(), e))?;
+                        }
+                        cached
+                    };
+                    prepared_inputs.push(prepared);
+                }
+
+                let (sig, ffi_ref) = if needs_voice_builder {
+                    let sig = file_hash_sig(&prepared_inputs, Some(&model_path), job.ref_normalize_db, job.ref_keep_loudness)?;
+                    let cache_dir = root.join("temp");
+                    std::fs::create_dir_all(&cache_dir)
+                        .map_err(|e| trf!("お手本音声を読めません: {}", e))?;
+                    let cached_gguf = cache_dir.join(format!("ref_voice_{}.gguf", &sig[..16]));
+                    if !cached_gguf.is_file() {
+                        build_voice_file(
+                            root,
+                            &model_path,
+                            &prepared_inputs,
+                            &cached_gguf,
+                            job.ref_normalize_db,
+                            job.ref_keep_loudness,
+                        )?;
+                    }
+                    (sig, cached_gguf)
+                } else {
+                    let single = prepared_inputs.into_iter().next().unwrap();
+                    let sig = file_hash_sig(&[single.clone()], None, None, false)?;
+                    (sig, single)
+                };
+
+                let name = format!("v_{}", &sig[..16]);
+                let already = self
+                    .model
+                    .as_ref()
+                    .map(|m| m.added_voices.contains(&name))
+                    .unwrap_or(false);
+                if !already {
+                    self.lib
+                        .add_voice(handle, &name, &ffi_ref)
+                        .map_err(|e| trf!("お手本音声を登録できません: {}", e))?;
+                    if let Some(m) = self.model.as_mut() {
+                        m.added_voices.insert(name.clone());
+                    }
+                }
+                voice_name = name;
             }
-            voice_name = name;
         }
 
         let full_text = match &job.original_text {
@@ -368,6 +486,117 @@ impl Engine {
     }
 }
 
+pub fn is_gguf_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("gguf"))
+        .unwrap_or(false)
+}
+
+pub fn is_speaker_embed_file(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    name.ends_with(".speaker.safetensors") || name.ends_with(".safetensors")
+}
+
+fn file_hash_sig(
+    inputs: &[PathBuf],
+    model_path: Option<&Path>,
+    lufs: Option<f64>,
+    keep_loudness: bool,
+) -> Result<String, String> {
+    let mut h = Sha256::new();
+    for p in inputs {
+        let meta = std::fs::metadata(p).map_err(|e| trf!("お手本音声を読めません: {}", e))?;
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        h.update(format!("{}|{}|{}\n", p.display(), meta.len(), mtime).as_bytes());
+    }
+    if let Some(mp) = model_path {
+        h.update(format!("model:{}\n", mp.display()).as_bytes());
+    }
+    h.update(format!("lufs:{:?}|keep:{}\n", lufs, keep_loudness).as_bytes());
+    Ok(format!("{:x}", h.finalize()))
+}
+
+/// Compile one or more reference WAV/voice `.gguf` files, or a single Speaker Inversion
+/// `.speaker.safetensors` embedding, into a reusable `.gguf` voice file using `speech.exe voice`
+/// on CPU (99 dB SNR parity with the official encoder).
+pub fn build_voice_file(
+    root: &Path,
+    model_gguf: &Path,
+    inputs: &[PathBuf],
+    out_gguf: &Path,
+    lufs: Option<f64>,
+    keep_loudness: bool,
+) -> Result<(), String> {
+    if inputs.is_empty() {
+        return Err(t("参照音声ファイルが見つかりません。").to_string());
+    }
+    let exe = models::speech_exe(root);
+    if !exe.is_file() {
+        return Err(trf!("speech.exe が見つかりません: {}", exe.display()));
+    }
+    if let Some(parent) = out_gguf.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| trf!("保存先を作成できません: {}", e))?;
+    }
+    let partial = out_gguf.with_file_name(format!(
+        ".{}.{}.partial.gguf",
+        out_gguf.file_stem().and_then(|s| s.to_str()).unwrap_or("voice"),
+        &store::uid()[..8]
+    ));
+    let mut cmd = std::process::Command::new(&exe);
+    cmd.arg("voice").arg(model_gguf);
+    for input in inputs {
+        cmd.arg(input);
+    }
+    cmd.arg(&partial).args(["--device", "cpu"]);
+    if keep_loudness {
+        cmd.arg("--keep-loudness");
+    } else if let Some(db) = lufs {
+        cmd.args(["--lufs", &format!("{db:.2}")]);
+    }
+    cmd.env("SPEECH_MODEL_DIR", root.join("models"))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let output = cmd.output().map_err(|e| trf!("speech.exe を起動できません: {}", e))?;
+    if !output.status.success() {
+        let _ = std::fs::remove_file(&partial);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let detail = stderr.trim();
+        return Err(trf!(
+            "音声ファイル（.gguf）の生成に失敗しました: {}",
+            if detail.is_empty() { "unknown error" } else { detail }
+        ));
+    }
+    let size = std::fs::metadata(&partial).map(|m| m.len()).unwrap_or(0);
+    if size == 0 {
+        let _ = std::fs::remove_file(&partial);
+        return Err(t("生成された音声ファイル（.gguf）が空でした。").to_string());
+    }
+    if out_gguf.exists() {
+        let _ = std::fs::remove_file(out_gguf);
+    }
+    std::fs::rename(&partial, out_gguf).map_err(|e| {
+        let _ = std::fs::remove_file(&partial);
+        trf!("保存できません {}: {}", out_gguf.display(), e)
+    })?;
+    Ok(())
+}
+
 pub struct SynthJob {
     pub text: String,
     pub model_id: String,
@@ -375,6 +604,10 @@ pub struct SynthJob {
     pub voice_caption: String,
     pub style_caption: String,
     pub reference_wav: Option<PathBuf>,
+    pub reference_wavs: Vec<PathBuf>,
+    pub ref_embed: Option<PathBuf>,
+    pub ref_normalize_db: Option<f64>,
+    pub ref_keep_loudness: bool,
     pub extract_ref_voice: bool,
     pub continuation_wav: Option<PathBuf>,
     pub original_text: Option<String>,
@@ -382,6 +615,7 @@ pub struct SynthJob {
     pub codec_decoder: String,
     pub seed: Option<i64>,
     pub max_seconds: f64,
+    pub chunk_pause_seconds: f32,
 }
 
 pub struct SynthAudio {
@@ -391,32 +625,62 @@ pub struct SynthAudio {
     pub device: String,
 }
 
-fn build_options(job: &SynthJob, spec: &ModelSpec, voice_name: &str) -> Vec<(String, OptValue)> {
+pub(crate) fn build_options(job: &SynthJob, spec: &ModelSpec, voice_name: &str) -> Vec<(String, OptValue)> {
     let g = &job.generation;
+    let has_speaker = voice_name != "none";
+    let has_voice_caption = !job.voice_caption.trim().is_empty();
+    let has_style_caption = !job.style_caption.trim().is_empty();
+
     let mut opts: Vec<(String, OptValue)> = Vec::new();
     opts.push(("voice".into(), OptValue::Str(voice_name.to_string())));
     opts.push(("duration_scale".into(), OptValue::Float(g.duration_scale)));
     opts.push(("max_seconds".into(), OptValue::Float(job.max_seconds)));
+
     if spec.supports_cfg {
         opts.extend([
             ("cfg_scale_text".into(), OptValue::Float(g.cfg_scale_text)),
-            ("cfg_scale_speaker".into(), OptValue::Float(g.cfg_scale_speaker)),
-            ("cfg_scale_voice_caption".into(), OptValue::Float(g.cfg_scale_voice)),
-            ("cfg_scale_instructions".into(), OptValue::Float(g.cfg_scale_style)),
             ("cfg_scale_tag".into(), OptValue::Float(g.cfg_scale_tag)),
             ("cfg_guidance_mode".into(), OptValue::Str(g.cfg_guidance_mode.clone())),
             ("cfg_min_t".into(), OptValue::Float(g.cfg_min_t)),
             ("cfg_max_t".into(), OptValue::Float(g.cfg_max_t)),
-            ("cfg_min_t_voice_caption".into(), OptValue::Float(g.cfg_min_t_voice)),
-            ("cfg_min_t_instructions".into(), OptValue::Float(g.cfg_min_t_style)),
             ("cfg_min_t_tag".into(), OptValue::Float(g.cfg_min_t_tag)),
-            ("sway_coeff".into(), OptValue::Float(g.sway_coeff)),
+            ("sway_coeff".into(), OptValue::Float(g.effective_sway_coeff())),
         ]);
+        // Only emit condition-specific CFG options when that condition is actually present.
+        if has_speaker {
+            opts.push(("cfg_scale_speaker".into(), OptValue::Float(g.cfg_scale_speaker)));
+            opts.push(("speaker_uncond_mode".into(), OptValue::Str(g.speaker_uncond_mode.clone())));
+            if let Some(v) = g.speaker_kv_scale {
+                opts.push(("speaker_kv_scale".into(), OptValue::Float(v)));
+                if let Some(min_t) = g.speaker_kv_min_t {
+                    opts.push(("speaker_kv_min_t".into(), OptValue::Float(min_t)));
+                }
+                if let Some(max_layers) = g.speaker_kv_max_layers {
+                    opts.push(("speaker_kv_max_layers".into(), OptValue::Int(max_layers)));
+                }
+            }
+        }
+        if has_voice_caption {
+            opts.push(("cfg_scale_voice_caption".into(), OptValue::Float(g.cfg_scale_voice)));
+            opts.push(("cfg_min_t_voice_caption".into(), OptValue::Float(g.cfg_min_t_voice)));
+        }
+        if has_style_caption {
+            opts.push(("cfg_scale_instructions".into(), OptValue::Float(g.cfg_scale_style)));
+            opts.push(("cfg_min_t_instructions".into(), OptValue::Float(g.cfg_min_t_style)));
+        }
+        if let Some(v) = g.truncation_factor {
+            opts.push(("truncation_factor".into(), OptValue::Float(v)));
+        }
+        if let (Some(k), Some(s)) = (g.rescale_k, g.rescale_sigma) {
+            opts.push(("rescale_k".into(), OptValue::Float(k)));
+            opts.push(("rescale_sigma".into(), OptValue::Float(s)));
+        }
     }
-    if !job.voice_caption.trim().is_empty() {
+
+    if has_voice_caption {
         opts.push(("voice_caption".into(), OptValue::Str(job.voice_caption.trim().to_string())));
     }
-    if !job.style_caption.trim().is_empty() {
+    if has_style_caption {
         opts.push(("instructions".into(), OptValue::Str(job.style_caption.trim().to_string())));
     }
     if !job.codec_decoder.is_empty() && job.codec_decoder != "original" {
@@ -436,15 +700,13 @@ fn build_options(job: &SynthJob, spec: &ModelSpec, voice_name: &str) -> Vec<(Str
     if let Some(seconds) = g.seconds {
         opts.push(("seconds".into(), OptValue::Float(seconds)));
     }
-    if let Some(v) = g.speaker_kv_scale {
-        opts.push(("speaker_kv_scale".into(), OptValue::Float(v)));
-    }
-    if let Some(v) = g.truncation_factor {
-        opts.push(("truncation_factor".into(), OptValue::Float(v)));
-    }
-    if let (Some(k), Some(s)) = (g.rescale_k, g.rescale_sigma) {
-        opts.push(("rescale_k".into(), OptValue::Float(k)));
-        opts.push(("rescale_sigma".into(), OptValue::Float(s)));
+
+    // Tail trimming controls (speech.cpp `keep_tail` is the inverse of official `trim_tail`).
+    opts.push(("keep_tail".into(), OptValue::Bool(!g.trim_tail)));
+    if g.trim_tail {
+        opts.push(("tail_window_size".into(), OptValue::Int(g.tail_window_size)));
+        opts.push(("tail_std_threshold".into(), OptValue::Float(g.tail_std_threshold)));
+        opts.push(("tail_mean_threshold".into(), OptValue::Float(g.tail_mean_threshold)));
     }
     opts
 }
@@ -516,7 +778,8 @@ pub struct GenerateCardJob {
     pub condition_text: String,
     pub voice_name: String,
     pub voice_model: String,
-    pub voice_audio: PathBuf,
+    pub voice_audio: Option<PathBuf>,
+    pub voice_caption: String,
     pub style_caption: String,
     pub continuation: bool,
     pub prev_card_id: Option<String>,
@@ -531,6 +794,47 @@ pub struct GenerateCardJob {
     pub signature: String,
     /// When true, split the text at model limits, synthesize chunks in order and join them.
     pub split_long: bool,
+}
+
+fn post_process_card_audio(
+    root: &Path,
+    raw_path: &Path,
+    folder: &Path,
+    prefix: &str,
+    effects: &VoiceEffects,
+    speed: f32,
+    silence: f32,
+) -> Result<PathBuf, String> {
+    let mut current = raw_path.to_path_buf();
+    let pause_active = effects.pause_adjust_active();
+    let volume_active = (effects.volume - 1.0).abs() > 1e-4;
+    let into_active = (effects.intonation - 1.0).abs() > 0.02;
+    if pause_active || volume_active || into_active {
+        let (mut samples, sr) = audio::read_wav_mono(&current)?;
+        if pause_active {
+            samples = audio::adjust_pauses(
+                &samples,
+                sr,
+                effects.short_pause_ms,
+                effects.long_pause_ms,
+            );
+        }
+        if into_active {
+            audio::apply_intonation_dynamics(&mut samples, sr, effects.intonation);
+        }
+        if volume_active {
+            audio::apply_volume(&mut samples, effects.volume);
+        }
+        let p = folder.join(format!("{prefix}_fx.wav"));
+        audio::write_wav_pcm24(&p, &samples, sr)?;
+        current = p;
+    }
+    if (effects.pitch - 1.0).abs() > 1e-3 {
+        current = audio::change_pitch(root, &current, effects.pitch)?;
+    }
+    current = audio::change_speed(root, &current, speed)?;
+    current = audio::add_silence(&current, silence)?;
+    Ok(current)
 }
 
 pub fn spawn_generate(
@@ -553,13 +857,13 @@ pub fn spawn_generate(
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            let label = if total > 1 {
+            let base_label = if total > 1 {
                 trf!("セリフ {}（{}/{}）：", req.ordinal, i + 1, total)
             } else {
                 trf!("セリフ {}：", req.ordinal)
             };
-            let offset = i as f32 / total as f32;
-            let span = 1.0 / total as f32;
+            let card_offset = i as f32 / total as f32;
+            let card_span = 1.0 / total as f32;
 
             let mut cont_wav = req.prev_raw.clone();
             let mut orig_text = req.prev_text.clone();
@@ -588,198 +892,186 @@ pub fn spawn_generate(
                 }
             }
 
-            let job = SynthJob {
-                text: req.condition_text.clone(),
-                model_id: req.voice_model.clone(),
-                device: settings.device.clone(),
-                voice_caption: String::new(),
-                style_caption: req.style_caption.clone(),
-                reference_wav: Some(req.voice_audio.clone()),
-                extract_ref_voice: false,
-                continuation_wav: cont_wav,
-                original_text: orig_text,
-                generation: req.generation.clone(),
-                codec_decoder: req.codec_decoder.clone(),
-                seed: req.generation.seed,
-                max_seconds: req.max_seconds,
-            };
+            let num_candidates = req.generation.num_candidates.clamp(1, 32) as usize;
+            let folder = root.join("outputs/internal").join(&run_id);
+            let mut candidate_paths: Vec<String> = Vec::with_capacity(num_candidates);
+            let mut first_raw_path: Option<PathBuf> = None;
+            let mut first_seed: i64 = -1;
+            let mut total_chunks_generated = 1usize;
+            let mut card_err: Option<String> = None;
 
-            let result = if req.split_long {
-                synthesize_card_with_auto_split(
-                    &root,
-                    &engine,
-                    &req.card_text,
-                    &job,
-                    &settings,
-                    &tx,
-                    &label,
-                    offset,
-                    span,
-                    cancel.clone(),
-                )
-            } else {
-                match engine.lock() {
-                    Ok(mut guard) => guard
-                        .synthesize(&root, &job, Some(&tx), &label, offset, span, cancel.clone())
-                        .map(|out| (out, 1)),
-                    Err(e) => Err(trf!("エンジンのロックに失敗しました: {}", e)),
+            for cand in 0..num_candidates {
+                if cancel.load(Ordering::Relaxed) {
+                    card_err = Some(t("音声生成を中止しました。").to_string());
+                    break;
                 }
-            };
+                let cand_label = if num_candidates > 1 {
+                    format!("{base_label}[{}/{}] ", cand + 1, num_candidates)
+                } else {
+                    base_label.clone()
+                };
+                let offset = card_offset + card_span * (cand as f32 / num_candidates as f32);
+                let span = card_span / num_candidates as f32;
+                let seed = if cand == 0 {
+                    req.generation.seed
+                } else {
+                    let base = req.generation.seed.or_else(|| (first_seed >= 0).then_some(first_seed));
+                    base.map(|s| (s.saturating_add((cand as i64) * 100_000)).rem_euclid(store::MAX_SEED + 1))
+                };
+                let job = SynthJob {
+                    text: req.condition_text.clone(),
+                    model_id: req.voice_model.clone(),
+                    device: settings.device.clone(),
+                    voice_caption: req.voice_caption.clone(),
+                    style_caption: req.style_caption.clone(),
+                    reference_wav: req.voice_audio.clone(),
+                    reference_wavs: Vec::new(),
+                    ref_embed: None,
+                    ref_normalize_db: None,
+                    ref_keep_loudness: false,
+                    extract_ref_voice: false,
+                    continuation_wav: cont_wav.clone(),
+                    original_text: orig_text.clone(),
+                    generation: req.generation.clone(),
+                    codec_decoder: req.codec_decoder.clone(),
+                    seed,
+                    max_seconds: req.max_seconds,
+                    chunk_pause_seconds: settings.chunk_pause_seconds,
+                };
 
-            match result {
-                Ok((out, chunks_generated)) => {
-                    let folder = root.join("outputs/internal").join(&run_id);
-                    let raw_path = folder.join(format!("{:02}.wav", i + 1));
-                    if let Err(e) = audio::write_wav_pcm24(&raw_path, &out.audio, out.sample_rate) {
-                        let _ = tx.send(JobMsg::CardError {
-                            card_id: req.card_id.clone(),
-                            error: e.clone(),
-                        });
-                        failed += 1;
-                        if first_error.is_none() {
-                            first_error = Some(e);
-                        }
-                        continue;
+                let result = if req.split_long {
+                    synthesize_card_with_auto_split(
+                        &root,
+                        &engine,
+                        &req.card_text,
+                        &job,
+                        &settings,
+                        &tx,
+                        &cand_label,
+                        offset,
+                        span,
+                        cancel.clone(),
+                    )
+                } else {
+                    match engine.lock() {
+                        Ok(mut guard) => guard
+                            .synthesize(&root, &job, Some(&tx), &cand_label, offset, span, cancel.clone())
+                            .map(|out| (out, 1)),
+                        Err(e) => Err(trf!("エンジンのロックに失敗しました: {}", e)),
                     }
-                    let effect_result = (|| -> Result<PathBuf, String> {
-                        let mut current = raw_path.clone();
-                        let fx = &req.effects;
-                        let pause_active = fx.pause_adjust_active();
-                        let volume_active = (fx.volume - 1.0).abs() > 1e-4;
-                        let into_active = (fx.intonation - 1.0).abs() > 0.02;
-                        if pause_active || volume_active || into_active {
-                            let (mut samples, sr) = audio::read_wav_mono(&current)?;
-                            if pause_active {
-                                samples = audio::adjust_pauses(
-                                    &samples,
-                                    sr,
-                                    fx.short_pause_ms,
-                                    fx.long_pause_ms,
-                                );
-                            }
-                            if into_active {
-                                audio::apply_intonation_dynamics(&mut samples, sr, fx.intonation);
-                            }
-                            if volume_active {
-                                audio::apply_volume(&mut samples, fx.volume);
-                            }
-                            let p = folder.join(format!("{:02}_fx.wav", i + 1));
-                            audio::write_wav_pcm24(&p, &samples, sr)?;
-                            current = p;
-                        }
-                        if (fx.pitch - 1.0).abs() > 1e-3 {
-                            current = audio::change_pitch(&root, &current, fx.pitch)?;
-                        }
-                        Ok(current)
-                    })();
-                    let mut final_path = match effect_result {
-                        Ok(p) => p,
-                        Err(e) => {
-                            let _ = tx.send(JobMsg::CardError {
-                                card_id: req.card_id.clone(),
-                                error: e.clone(),
-                            });
-                            failed += 1;
-                            if first_error.is_none() {
-                                first_error = Some(e);
-                            }
-                            continue;
-                        }
-                    };
-                    match audio::change_speed(&root, &final_path, req.speed) {
-                        Ok(p) => final_path = p,
-                        Err(e) => {
-                            let _ = tx.send(JobMsg::CardError {
-                                card_id: req.card_id.clone(),
-                                error: e.clone(),
-                            });
-                            failed += 1;
-                            if first_error.is_none() {
-                                first_error = Some(e);
-                            }
-                            continue;
-                        }
-                    }
-                    match audio::add_silence(&final_path, req.silence) {
-                        Ok(p) => final_path = p,
-                        Err(e) => {
-                            let _ = tx.send(JobMsg::CardError {
-                                card_id: req.card_id.clone(),
-                                error: e.clone(),
-                            });
-                            failed += 1;
-                            if first_error.is_none() {
-                                first_error = Some(e);
-                            }
-                            continue;
-                        }
-                    }
+                };
 
-                    let mut exported = None;
-                    let mut export_error = None;
-                    if settings.auto_export || chunks_generated > 1 {
-                        let mut card = Card::new();
-                        card.text = req.card_text.clone();
-                        match store::export_audio(
+                match result {
+                    Ok((out, chunks_generated)) => {
+                        let prefix = if num_candidates > 1 {
+                            format!("{:02}_c{:02}", i + 1, cand + 1)
+                        } else {
+                            format!("{:02}", i + 1)
+                        };
+                        let raw_path = folder.join(format!("{prefix}.wav"));
+                        if let Err(e) = audio::write_wav_pcm24(&raw_path, &out.audio, out.sample_rate) {
+                            card_err = Some(e);
+                            break;
+                        }
+                        match post_process_card_audio(
                             &root,
-                            &final_path,
-                            &settings,
-                            &card,
-                            &req.voice_name,
-                            req.ordinal,
-                            &date,
+                            &raw_path,
+                            &folder,
+                            &prefix,
+                            &req.effects,
+                            req.speed,
+                            req.silence,
                         ) {
-                            Ok(outcome) => {
-                                exported = Some(outcome.path.to_string_lossy().into_owned());
-                                export_error = outcome.error;
+                            Ok(final_path) => {
+                                if cand == 0 {
+                                    first_raw_path = Some(raw_path);
+                                    first_seed = out.seed;
+                                    total_chunks_generated = chunks_generated;
+                                }
+                                candidate_paths.push(final_path.to_string_lossy().into_owned());
                             }
-                            Err(e) => export_error = Some(e),
+                            Err(e) => {
+                                card_err = Some(e);
+                                break;
+                            }
                         }
                     }
-                    let status = if export_error.is_some() {
-                        "生成完了・書き出し失敗".to_string()
-                    } else {
-                        "完了".to_string()
-                    };
-                    let error_text = export_error.clone().unwrap_or_default();
-                    let card_result = CardResult {
-                        path: final_path.to_string_lossy().into_owned(),
-                        raw_path: raw_path.to_string_lossy().into_owned(),
-                        seed: out.seed,
-                        record: run_id.clone(),
-                        exported,
-                        export_error,
-                        signature: req.signature.clone(),
-                    };
-                    let _ = tx.send(JobMsg::CardDone {
-                        card_id: req.card_id.clone(),
-                        result: card_result,
-                        status,
-                        error: error_text,
-                    });
-                    last_generated = Some((
-                        req.card_id.clone(),
-                        raw_path,
-                        req.condition_text.clone(),
-                    ));
-                    if let Some(sender) = Some(&tx) {
-                        let _ = sender.send(JobMsg::Progress {
-                            label: trf!("{}完了", label),
-                            fraction: Some((offset + span).min(1.0)),
-                        });
+                    Err(e) => {
+                        card_err = Some(e);
+                        break;
                     }
-                }
-                Err(e) => {
-                    failed += 1;
-                    if first_error.is_none() {
-                        first_error = Some(e.clone());
-                    }
-                    let _ = tx.send(JobMsg::CardError {
-                        card_id: req.card_id.clone(),
-                        error: e,
-                    });
                 }
             }
+
+            if let Some(e) = card_err {
+                failed += 1;
+                if first_error.is_none() {
+                    first_error = Some(e.clone());
+                }
+                let _ = tx.send(JobMsg::CardError {
+                    card_id: req.card_id.clone(),
+                    error: e,
+                });
+                continue;
+            }
+
+            let Some(raw_path) = first_raw_path else {
+                continue;
+            };
+            let final_path = PathBuf::from(&candidate_paths[0]);
+
+            let mut exported = None;
+            let mut export_error = None;
+            if settings.auto_export || total_chunks_generated > 1 {
+                let mut card = Card::new();
+                card.text = req.card_text.clone();
+                match store::export_audio(
+                    &root,
+                    &final_path,
+                    &settings,
+                    &card,
+                    &req.voice_name,
+                    req.ordinal,
+                    &date,
+                ) {
+                    Ok(outcome) => {
+                        exported = Some(outcome.path.to_string_lossy().into_owned());
+                        export_error = outcome.error;
+                    }
+                    Err(e) => export_error = Some(e),
+                }
+            }
+            let status = if export_error.is_some() {
+                "生成完了・書き出し失敗".to_string()
+            } else {
+                "完了".to_string()
+            };
+            let error_text = export_error.clone().unwrap_or_default();
+            let card_result = CardResult {
+                path: final_path.to_string_lossy().into_owned(),
+                raw_path: raw_path.to_string_lossy().into_owned(),
+                seed: first_seed,
+                record: run_id.clone(),
+                exported,
+                export_error,
+                signature: req.signature.clone(),
+                candidates: candidate_paths,
+            };
+            let _ = tx.send(JobMsg::CardDone {
+                card_id: req.card_id.clone(),
+                result: card_result,
+                status,
+                error: error_text,
+            });
+            last_generated = Some((
+                req.card_id.clone(),
+                raw_path,
+                req.condition_text.clone(),
+            ));
+            let _ = tx.send(JobMsg::Progress {
+                label: trf!("{}完了", base_label),
+                fraction: Some((card_offset + card_span).min(1.0)),
+            });
         }
 
         let message = if failed == 0 {
@@ -851,6 +1143,10 @@ pub fn spawn_design(
                 voice_caption: voice_caption.clone(),
                 style_caption: style_caption.clone(),
                 reference_wav: None,
+                reference_wavs: Vec::new(),
+                ref_embed: None,
+                ref_normalize_db: None,
+                ref_keep_loudness: false,
                 extract_ref_voice: false,
                 continuation_wav: None,
                 original_text: None,
@@ -858,6 +1154,7 @@ pub fn spawn_design(
                 codec_decoder: settings.codec_decoder.clone(),
                 seed,
                 max_seconds: spec.max_seconds,
+                chunk_pause_seconds: 0.0,
             };
             let result = match engine.lock() {
                 Ok(mut eng) => eng.synthesize(
@@ -1038,6 +1335,154 @@ pub fn register_voice_from_audio_with(
     Ok(voice)
 }
 
+/// Register a voice from one or more audio/video files, pre-built `.gguf` voice files,
+/// or a single Speaker Inversion `.speaker.safetensors` embedding.
+#[allow(clippy::too_many_arguments)]
+pub fn register_voice_from_sources(
+    root: &Path,
+    voices: &mut Vec<Voice>,
+    name: &str,
+    model_id: &str,
+    style_caption: &str,
+    sources: &[PathBuf],
+    extract_voice: bool,
+    lufs: Option<f64>,
+    keep_loudness: bool,
+    mut on_progress: Option<&mut dyn FnMut(&str, f32)>,
+    cancel: Option<&AtomicBool>,
+) -> Result<Voice, String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 80 {
+        return Err(t("話者名を1～80文字で入力してください。").to_string());
+    }
+    let spec = models::find_model(model_id).ok_or_else(|| t("使用するモデルを選んでください。").to_string())?;
+    if sources.is_empty() {
+        return Err(t("参照音声ファイルが見つかりません。").to_string());
+    }
+    for src in sources {
+        if !src.is_file() {
+            return Err(t("参照音声ファイルが見つかりません。").to_string());
+        }
+    }
+    let single_embed = sources.len() == 1 && is_speaker_embed_file(&sources[0]);
+    let single_gguf = sources.len() == 1 && is_gguf_file(&sources[0]);
+    if !single_embed && !single_gguf && sources.len() == 1 && lufs.is_none() && !keep_loudness {
+        return register_voice_from_audio_with(
+            root,
+            voices,
+            name,
+            model_id,
+            style_caption,
+            &sources[0],
+            extract_voice,
+            on_progress,
+            cancel,
+        );
+    }
+
+    let vid = store::uid();
+    let voice_dir = root.join("voices").join(&vid);
+    std::fs::create_dir_all(&voice_dir).map_err(|e| trf!("保存先を作成できません: {}", e))?;
+
+    let saved_path = if single_gguf {
+        let target = voice_dir.join(format!("{}.gguf", &store::uid()[..12]));
+        std::fs::copy(&sources[0], &target).map_err(|e| {
+            let _ = std::fs::remove_dir_all(&voice_dir);
+            trf!("保存できません {}: {}", target.display(), e)
+        })?;
+        target
+    } else if single_embed {
+        let model_gguf = models::local_model_file(root, spec)
+            .ok_or_else(|| trf!("モデル「{}」が未ダウンロードです。モデルタブからダウンロードしてください。", t(spec.name)))?;
+        let target = voice_dir.join(format!("{}.gguf", &store::uid()[..12]));
+        if let Some(cb) = on_progress.as_deref_mut() {
+            cb(t("音声ファイル（.gguf）を生成中…"), 0.5);
+        }
+        if let Err(e) = build_voice_file(root, &model_gguf, sources, &target, None, false) {
+            let _ = std::fs::remove_dir_all(&voice_dir);
+            return Err(e);
+        }
+        target
+    } else {
+        let model_gguf = models::local_model_file(root, spec)
+            .ok_or_else(|| trf!("モデル「{}」が未ダウンロードです。モデルタブからダウンロードしてください。", t(spec.name)))?;
+        let dummy_cancel = AtomicBool::new(false);
+        let cancel_ref: &AtomicBool = cancel.unwrap_or(&dummy_cancel);
+        let mut temp_files: Vec<PathBuf> = Vec::new();
+        let mut inputs: Vec<PathBuf> = Vec::with_capacity(sources.len());
+        let total_s = sources.len().max(1) as f32;
+        for (idx, src) in sources.iter().enumerate() {
+            if is_gguf_file(src) {
+                inputs.push(src.clone());
+                continue;
+            }
+            let tmp_wav = root.join("temp").join(format!("reg_{}_{}.wav", &vid[..8], idx));
+            let res = if extract_voice {
+                let mut forward = |label: &str, f: f32| {
+                    if let Some(cb) = on_progress.as_deref_mut() {
+                        cb(label, ((idx as f32) + f * 0.8) / total_s);
+                    }
+                };
+                crate::vocal_extract::extract_clean_voice(root, src, &tmp_wav, &mut forward, cancel_ref)
+            } else {
+                audio::normalize_to_wav(root, src, &tmp_wav)
+            };
+            if let Err(e) = res {
+                for tf in &temp_files {
+                    let _ = std::fs::remove_file(tf);
+                }
+                let _ = std::fs::remove_file(&tmp_wav);
+                let _ = std::fs::remove_dir_all(&voice_dir);
+                return Err(e);
+            }
+            let dur = audio::wav_duration_seconds(&tmp_wav).unwrap_or(0.0);
+            if !(1.0..=120.0).contains(&dur) {
+                for tf in &temp_files {
+                    let _ = std::fs::remove_file(tf);
+                }
+                let _ = std::fs::remove_file(&tmp_wav);
+                let _ = std::fs::remove_dir_all(&voice_dir);
+                return Err(t("参照音声は 1～120 秒にしてください。").to_string());
+            }
+            temp_files.push(tmp_wav.clone());
+            inputs.push(tmp_wav);
+        }
+        let target = voice_dir.join(format!("{}.gguf", &store::uid()[..12]));
+        if let Some(cb) = on_progress.as_deref_mut() {
+            cb(t("音声ファイル（.gguf）を生成中…"), 0.85);
+        }
+        let build_res = build_voice_file(root, &model_gguf, &inputs, &target, lufs, keep_loudness);
+        for tf in &temp_files {
+            let _ = std::fs::remove_file(tf);
+        }
+        if let Err(e) = build_res {
+            let _ = std::fs::remove_dir_all(&voice_dir);
+            return Err(e);
+        }
+        target
+    };
+
+    let rel = saved_path
+        .strip_prefix(root)
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| saved_path.to_string_lossy().into_owned());
+    let voice = Voice {
+        id: vid,
+        revision: 1,
+        name: name.to_string(),
+        model: spec.id.to_string(),
+        style_caption: style_caption.trim().chars().take(2000).collect(),
+        caption: style_caption.trim().chars().take(2000).collect(),
+        sound_revision: 1,
+        audio: rel,
+        avatar: String::new(),
+        creation: None,
+    };
+    voices.push(voice.clone());
+    store::save_voices(root, voices)?;
+    Ok(voice)
+}
+
 /// Replace a registered voice's reference audio (by voice id) and return the updated voice and duration.
 /// When `extract_voice` is true, runs the dedicated vocal-extraction circuit first.
 pub fn replace_voice_audio_with(
@@ -1093,4 +1538,109 @@ pub fn replace_voice_audio_with(
     voices[idx].sound_revision = voices[idx].revision;
     store::save_voices(root, &voices)?;
     Ok((voices[idx].clone(), duration))
+}
+
+#[cfg(test)]
+mod option_tests {
+    use super::*;
+
+    fn sample_job(voice_caption: &str, style_caption: &str, gen: Generation) -> SynthJob {
+        SynthJob {
+            text: "テスト".to_string(),
+            model_id: "irodori-tts-v5:f16".to_string(),
+            device: "auto".to_string(),
+            voice_caption: voice_caption.to_string(),
+            style_caption: style_caption.to_string(),
+            reference_wav: None,
+            reference_wavs: Vec::new(),
+            ref_embed: None,
+            ref_normalize_db: None,
+            ref_keep_loudness: false,
+            extract_ref_voice: false,
+            continuation_wav: None,
+            original_text: None,
+            generation: gen,
+            codec_decoder: "original".to_string(),
+            seed: None,
+            max_seconds: 60.0,
+            chunk_pause_seconds: 0.0,
+        }
+    }
+
+    fn has_opt(opts: &[(String, OptValue)], name: &str) -> bool {
+        opts.iter().any(|(k, _)| k == name)
+    }
+
+    fn find_opt<'a>(opts: &'a [(String, OptValue)], name: &str) -> Option<&'a OptValue> {
+        opts.iter().find(|(k, _)| k == name).map(|(_, v)| v)
+    }
+
+    #[test]
+    fn build_options_linear_schedule_and_conditional_cfg() {
+        let spec = models::find_model("irodori-tts-v5:f16").unwrap();
+        let gen = Generation::default();
+
+        // No speaker, no voice caption, no style caption: must omit condition-specific CFG.
+        let job_bare = sample_job("", "", gen.clone());
+        let opts = build_options(&job_bare, spec, "none");
+        match find_opt(&opts, "sway_coeff") {
+            Some(OptValue::Float(v)) => assert_eq!(*v, 0.0, "linear schedule must pass sway_coeff=0"),
+            other => panic!("unexpected sway_coeff: {other:?}"),
+        }
+        assert!(!has_opt(&opts, "cfg_scale_speaker"));
+        assert!(!has_opt(&opts, "speaker_uncond_mode"));
+        assert!(!has_opt(&opts, "cfg_scale_voice_caption"));
+        assert!(!has_opt(&opts, "cfg_min_t_voice_caption"));
+        assert!(!has_opt(&opts, "cfg_scale_instructions"));
+        assert!(!has_opt(&opts, "cfg_min_t_instructions"));
+        match find_opt(&opts, "keep_tail") {
+            Some(OptValue::Bool(v)) => assert!(!*v, "trim_tail=true maps to keep_tail=false"),
+            other => panic!("unexpected keep_tail: {other:?}"),
+        }
+        assert!(has_opt(&opts, "tail_window_size"));
+        assert!(has_opt(&opts, "tail_std_threshold"));
+        assert!(has_opt(&opts, "tail_mean_threshold"));
+
+        // With speaker + style + sway + speaker_kv + trim_tail=false:
+        let mut gen2 = Generation::default();
+        gen2.t_schedule_mode = "sway".to_string();
+        gen2.sway_coeff = -0.8;
+        gen2.speaker_uncond_mode = "noise".to_string();
+        gen2.speaker_kv_scale = Some(1.5);
+        gen2.speaker_kv_min_t = Some(0.85);
+        gen2.speaker_kv_max_layers = Some(8);
+        gen2.trim_tail = false;
+        let job_full = sample_job("", "明るく元気に", gen2);
+        let opts2 = build_options(&job_full, spec, "v_abc");
+        match find_opt(&opts2, "sway_coeff") {
+            Some(OptValue::Float(v)) => assert!((*v - (-0.8)).abs() < 1e-6),
+            other => panic!("unexpected sway_coeff: {other:?}"),
+        }
+        assert!(has_opt(&opts2, "cfg_scale_speaker"));
+        assert!(matches!(find_opt(&opts2, "speaker_uncond_mode"), Some(OptValue::Str(s)) if s == "noise"));
+        assert!(has_opt(&opts2, "speaker_kv_scale"));
+        assert!(has_opt(&opts2, "speaker_kv_min_t"));
+        assert!(matches!(find_opt(&opts2, "speaker_kv_max_layers"), Some(OptValue::Int(8))));
+        assert!(has_opt(&opts2, "cfg_scale_instructions"));
+        assert!(has_opt(&opts2, "cfg_min_t_instructions"));
+        assert!(!has_opt(&opts2, "cfg_scale_voice_caption"));
+        assert!(matches!(find_opt(&opts2, "keep_tail"), Some(OptValue::Bool(true))));
+        assert!(!has_opt(&opts2, "tail_window_size"));
+
+        // With voice caption only: emits voice caption CFG, omits speaker CFG.
+        let job_vc = sample_job("落ち着いた男性", "", Generation::default());
+        let opts3 = build_options(&job_vc, spec, "none");
+        assert!(has_opt(&opts3, "cfg_scale_voice_caption"));
+        assert!(has_opt(&opts3, "cfg_min_t_voice_caption"));
+        assert!(!has_opt(&opts3, "cfg_scale_speaker"));
+    }
+
+    #[test]
+    fn voice_extension_helpers_detect_gguf_and_safetensors() {
+        assert!(is_gguf_file(Path::new("voices/abc/01.gguf")));
+        assert!(is_gguf_file(Path::new("test.GGUF")));
+        assert!(!is_gguf_file(Path::new("test.wav")));
+        assert!(is_speaker_embed_file(Path::new("my_voice.speaker.safetensors")));
+        assert!(!is_speaker_embed_file(Path::new("my_voice.wav")));
+    }
 }

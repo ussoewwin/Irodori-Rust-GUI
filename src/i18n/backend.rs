@@ -1151,5 +1151,93 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "找不到 OrtGetApiBase：{}",
         "OrtGetApiBase introuvable : {}",
         "OrtGetApiBase no encontrado: {}"
+    ),
+    e!(
+        "duration_scale は 0.5～2.0 で指定してください。",
+        "duration_scale must be between 0.5 and 2.0.",
+        "duration_scale 必须在 0.5 到 2.0 之间。",
+        "duration_scale 必須在 0.5 到 2.0 之間。",
+        "duration_scale doit être compris entre 0,5 et 2,0.",
+        "duration_scale debe estar entre 0,5 y 2,0."
+    ),
+    e!(
+        "候補数（num_candidates）は 1～32 で指定してください。",
+        "num_candidates must be between 1 and 32.",
+        "候选数（num_candidates）必须在 1 到 32 之间。",
+        "候選數（num_candidates）必須在 1 到 32 之間。",
+        "num_candidates doit être compris entre 1 et 32.",
+        "num_candidates debe estar entre 1 y 32."
+    ),
+    e!(
+        "時間スケジュール（t_schedule_mode）は linear または sway を指定してください。",
+        "t_schedule_mode must be 'linear' or 'sway'.",
+        "时间调度（t_schedule_mode）必须为 linear 或 sway。",
+        "時間排程（t_schedule_mode）必須為 linear 或 sway。",
+        "t_schedule_mode doit être 'linear' ou 'sway'.",
+        "t_schedule_mode debe ser 'linear' o 'sway'."
+    ),
+    e!(
+        "speaker_uncond_mode は mask または noise を指定してください。",
+        "speaker_uncond_mode must be 'mask' or 'noise'.",
+        "speaker_uncond_mode 必须为 mask 或 noise。",
+        "speaker_uncond_mode 必須為 mask 或 noise。",
+        "speaker_uncond_mode doit être 'mask' ou 'noise'.",
+        "speaker_uncond_mode debe ser 'mask' o 'noise'."
+    ),
+    e!(
+        "話者モードの指定が不正です。",
+        "Invalid speaker mode.",
+        "说话人模式无效。",
+        "說話者模式無效。",
+        "Mode de voix invalide.",
+        "Modo de voz no válido."
+    ),
+    e!(
+        "モデルの指定が不正です。",
+        "Invalid model specification.",
+        "模型指定无效。",
+        "模型指定無效。",
+        "Spécification de modèle invalide.",
+        "Especificación de modelo no válida."
+    ),
+    e!(
+        "声の説明（Voice Caption）の形式が不正です。",
+        "Invalid Voice Caption format.",
+        "声音描述（Voice Caption）格式无效。",
+        "聲音描述（Voice Caption）格式無效。",
+        "Format de Voice Caption invalide.",
+        "Formato de Voice Caption no válido."
+    ),
+    e!(
+        "Speaker Inversion 埋め込みファイルが見つかりません。",
+        "Speaker Inversion embedding file not found.",
+        "找不到 Speaker Inversion 嵌入文件。",
+        "找不到 Speaker Inversion 嵌入檔案。",
+        "Fichier d'embedding Speaker Inversion introuvable.",
+        "No se encontró el archivo de embedding Speaker Inversion."
+    ),
+    e!(
+        "音声ファイル（.gguf）の生成に失敗しました: {}",
+        "Failed to build voice file (.gguf): {}",
+        "生成语音文件（.gguf）失败：{}",
+        "產生語音檔案（.gguf）失敗：{}",
+        "Échec de la création du fichier de voix (.gguf) : {}",
+        "Error al generar el archivo de voz (.gguf): {}"
+    ),
+    e!(
+        "生成された音声ファイル（.gguf）が空でした。",
+        "Generated voice file (.gguf) was empty.",
+        "生成的语音文件（.gguf）为空。",
+        "產生的語音檔案（.gguf）為空。",
+        "Le fichier de voix (.gguf) généré est vide.",
+        "El archivo de voz (.gguf) generado está vacío."
+    ),
+    e!(
+        "音声ファイル（.gguf）を生成中…",
+        "Building voice file (.gguf)…",
+        "正在生成语音文件（.gguf）…",
+        "正在產生語音檔案（.gguf）…",
+        "Génération du fichier de voix (.gguf)…",
+        "Generando archivo de voz (.gguf)…"
     )
 ];
