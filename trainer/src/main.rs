@@ -1,6 +1,7 @@
 mod dit;
 mod gguf_loader;
 mod modernbert;
+mod speaker_enc;
 mod tokenizer;
 
 use std::fs;
@@ -20,9 +21,13 @@ use crate::dit::{
 };
 use crate::gguf_loader::{load_voice_latent_f32, GgufModel};
 use crate::modernbert::ModernBertTextEncoder;
+use crate::speaker_enc::SpeakerEncoder;
 use crate::tokenizer::IrodoriTokenizer;
 
-const MAX_CLIP_FRAMES: usize = 500;
+const MAX_CLIP_FRAMES: usize = 750;
+const WARM_START_WINDOW_FRAMES: usize = 1500;
+const PROBE_MAX_CLIPS: usize = 16;
+const PROBE_TS: [f32; 3] = [0.25, 0.5, 0.75];
 
 #[derive(Debug, Deserialize)]
 struct TrainClipJob {
@@ -48,6 +53,10 @@ struct TrainJob {
     seed: u64,
     #[serde(default)]
     stop_file: Option<String>,
+    #[serde(default)]
+    random_init: bool,
+    #[serde(default)]
+    debug_clip0: bool,
     clips: Vec<TrainClipJob>,
 }
 
@@ -58,10 +67,10 @@ fn default_steps() -> usize {
     600
 }
 fn default_lr() -> f64 {
-    0.01
+    0.005
 }
 fn default_batch() -> usize {
-    4
+    8
 }
 
 fn erfinv(x: f64) -> f64 {
@@ -125,9 +134,92 @@ fn sample_normal_vec(len: usize, std_dev: f32, rng: &mut StdRng) -> Vec<f32> {
     out
 }
 
+fn pairwise_cos_mean(t: &Tensor) -> Result<f32> {
+    let cpu = t.to_device(&Device::Cpu)?;
+    let (n, d) = cpu.dims2()?;
+    if n < 2 {
+        return Ok(0.0);
+    }
+    let vals: Vec<f32> = cpu.flatten_all()?.to_vec1()?;
+    let mut norms = vec![0.0_f64; n];
+    for r in 0..n {
+        let row = &vals[r * d..(r + 1) * d];
+        norms[r] = row.iter().map(|&v| (v as f64) * (v as f64)).sum::<f64>().sqrt().max(1e-12);
+    }
+    let mut sum = 0.0_f64;
+    let mut count = 0usize;
+    for i in 0..n {
+        for j in (i + 1)..n {
+            let mut dot = 0.0_f64;
+            for c in 0..d {
+                dot += (vals[i * d + c] as f64) * (vals[j * d + c] as f64);
+            }
+            sum += dot / (norms[i] * norms[j]);
+            count += 1;
+        }
+    }
+    Ok((sum / count.max(1) as f64) as f32)
+}
+
+fn cosine_lr(base_lr: f64, step: usize, total_steps: usize) -> f64 {
+    if total_steps <= 1 {
+        return base_lr;
+    }
+    let warmup = ((total_steps as f64) * 0.05).round() as usize;
+    let warmup = warmup.clamp(1, 30.min(total_steps));
+    if step <= warmup {
+        return base_lr * (step as f64) / (warmup as f64);
+    }
+    let progress = ((step - warmup) as f64) / ((total_steps - warmup).max(1) as f64);
+    let progress = progress.clamp(0.0, 1.0);
+    let cosine = 0.5 * (1.0 + (std::f64::consts::PI * progress).cos());
+    base_lr * (0.1 + 0.9 * cosine)
+}
+
 fn emit(line: &str) {
     println!("{line}");
     let _ = io::stdout().flush();
+}
+
+struct PrecomputedClip {
+    x0_cpu: Tensor,
+    text_cpu: Tensor,
+    frames: usize,
+}
+
+struct ProbeItem {
+    x0_cpu: Tensor,
+    text_cpu: Tensor,
+    noise_cpu: Tensor,
+    t_len: usize,
+}
+
+fn eval_probe(
+    dit: &FrozenDit,
+    speaker_var: &Var,
+    probes: &[ProbeItem],
+    cos_full: &Tensor,
+    sin_full: &Tensor,
+    device: &Device,
+) -> Result<f64> {
+    if probes.is_empty() {
+        return Ok(0.0);
+    }
+    let mut sum = 0.0_f64;
+    let mut n = 0usize;
+    for p in probes {
+        let x0 = p.x0_cpu.unsqueeze(0)?.to_device(device)?;
+        let text = p.text_cpu.to_device(device)?;
+        let noise = p.noise_cpu.unsqueeze(0)?.to_device(device)?;
+        let cos_t = cos_full.narrow(1, 0, p.t_len)?;
+        let sin_t = sin_full.narrow(1, 0, p.t_len)?;
+        for &tv in &PROBE_TS {
+            let loss = dit.rf_loss_single(&x0, &text, speaker_var, tv, &noise, &cos_t, &sin_t)?;
+            sum += loss.to_scalar::<f32>()? as f64;
+            n += 1;
+        }
+    }
+    Ok(sum / n.max(1) as f64)
 }
 
 fn run_job(job_path: &Path) -> Result<()> {
@@ -161,12 +253,6 @@ fn run_job(job_path: &Path) -> Result<()> {
     let tok = IrodoriTokenizer::from_gguf(&gguf)?;
     let text_enc = ModernBertTextEncoder::load(&mut gguf, &device)?;
 
-    struct PrecomputedClip {
-        x0_cpu: Tensor,
-        text_cpu: Tensor,
-        frames: usize,
-    }
-
     let mut dataset: Vec<PrecomputedClip> = Vec::with_capacity(job.clips.len());
     for (idx, clip) in job.clips.iter().enumerate() {
         let ids = tok.encode(&clip.text, 1024);
@@ -197,38 +283,119 @@ fn run_job(job_path: &Path) -> Result<()> {
             "No valid training clips remained after encoding".to_string(),
         ));
     }
-
     drop(text_enc);
+
+    let tokens = job.tokens.clamp(1, 128);
+    let mut rng = StdRng::seed_from_u64(job.seed);
+
+    let user_init = job
+        .init_embed
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && Path::new(s).is_file())
+        .map(PathBuf::from);
+
+    let init_tensor = if let Some(ref p) = user_init {
+        emit(&format!("train-stage:Loading initial embedding from {}", p.display()));
+        load_speaker_safetensors(p, tokens, speaker_dim, &device)?
+    } else if job.random_init || job.debug_clip0 {
+        let v = sample_normal_vec(tokens * speaker_dim, 0.02, &mut rng);
+        Tensor::from_vec(v, (tokens, speaker_dim), &device)?
+    } else {
+        emit("train-stage:Warm-starting embedding from pretrained speaker encoder...");
+        let spk_enc = SpeakerEncoder::load(&mut gguf, &device)?;
+        let latents: Vec<Tensor> = dataset.iter().map(|c| c.x0_cpu.clone()).collect();
+        let warm_cpu = spk_enc.build_warm_start(&latents, tokens, WARM_START_WINDOW_FRAMES)?;
+        drop(spk_enc);
+        let warm_cos = pairwise_cos_mean(&warm_cpu).unwrap_or(0.0);
+        emit(&format!(
+            "train-stage:Warm-start ready (tokens={tokens}, pair_cos={warm_cos:.4})"
+        ));
+        warm_cpu.to_device(&device)?
+    };
 
     emit("train-stage:Loading 12-layer DiT weights...");
     let dit = FrozenDit::load(&mut gguf, &device)?;
     drop(gguf);
 
-    let tokens = job.tokens.clamp(1, 128);
-    let mut rng = StdRng::seed_from_u64(job.seed);
+    let (cos_full, sin_full) =
+        interleaved_rope_cos_sin(MAX_CLIP_FRAMES, dit.head_dim, dit.rope_theta, &device)?;
 
-    let init_tensor = if let Some(ref p) = job.init_embed {
-        if !p.trim().is_empty() && Path::new(p).is_file() {
-            emit(&format!("train-stage:Loading initial embedding from {p}"));
-            load_speaker_safetensors(Path::new(p), tokens, speaker_dim, &device)?
-        } else {
-            let v = sample_normal_vec(tokens * speaker_dim, 0.02, &mut rng);
-            Tensor::from_vec(v, (tokens, speaker_dim), &device)?
-        }
-    } else {
-        let v = sample_normal_vec(tokens * speaker_dim, 0.02, &mut rng);
-        Tensor::from_vec(v, (tokens, speaker_dim), &device)?
-    };
+    if job.debug_clip0 {
+        let c0 = &dataset[0];
+        let t_len = c0.frames.min(MAX_CLIP_FRAMES);
+        let x0 = c0.x0_cpu.narrow(0, 0, t_len)?.unsqueeze(0)?.to_device(&device)?;
+        let text = c0.text_cpu.to_device(&device)?;
+        let mut spk_v = vec![0.02_f32; tokens * speaker_dim];
+        spk_v[0] = 0.05;
+        let spk_var = Var::from_tensor(&Tensor::from_vec(spk_v, (tokens, speaker_dim), &device)?)?;
+        let mut nz_v = vec![0.0_f32; t_len * latent_dim];
+        nz_v[0] = 1.0;
+        let noise = Tensor::from_vec(nz_v, (1, t_len, latent_dim), &device)?;
+        let cos_t = cos_full.narrow(1, 0, t_len)?;
+        let sin_t = sin_full.narrow(1, 0, t_len)?;
+        let loss = dit.rf_loss_single(&x0, &text, &spk_var, 0.5, &noise, &cos_t, &sin_t)?;
+        let loss_val = loss.to_scalar::<f32>()?;
+        let grads = loss.backward()?;
+        let g = grads
+            .get(spk_var.as_tensor())
+            .ok_or_else(|| candle_core::Error::Msg("Missing grad".to_string()))?
+            .to_device(&Device::Cpu)?
+            .flatten_all()?
+            .to_vec1::<f32>()?;
+        let gnorm: f64 = g.iter().map(|&x| (x as f64) * (x as f64)).sum::<f64>().sqrt();
+        emit(&format!(
+            "debug-clip0: loss={loss_val:.6} grad_norm={gnorm:.6} grad[0,:4]=[{:.7}, {:.7}, {:.7}, {:.7}]",
+            g[0], g[1], g[2], g[3]
+        ));
+        return Ok(());
+    }
+
     let speaker_var = Var::from_tensor(&init_tensor)?;
     let mut opt = SingleVarAdamW::new(tokens * speaker_dim, job.lr);
 
-    let (cos_full, sin_full) =
-        interleaved_rope_cos_sin(MAX_CLIP_FRAMES, dit.head_dim, dit.rope_theta, &device)?;
+    // Deterministic fixed probe set for best-embedding tracking.
+    let mut probe_rng = StdRng::seed_from_u64(0x5EED_CAFE);
+    let probe_count = dataset.len().min(PROBE_MAX_CLIPS);
+    let mut probes: Vec<ProbeItem> = Vec::with_capacity(probe_count);
+    for i in 0..probe_count {
+        let idx = if probe_count <= 1 || dataset.len() <= 1 {
+            0
+        } else {
+            (i * (dataset.len() - 1)) / (probe_count - 1)
+        };
+        let c = &dataset[idx];
+        let t_len = c.frames.min(MAX_CLIP_FRAMES);
+        let x0_cpu = c.x0_cpu.narrow(0, 0, t_len)?;
+        let nv = sample_normal_vec(t_len * latent_dim, 1.0, &mut probe_rng);
+        let noise_cpu = Tensor::from_vec(nv, (t_len, latent_dim), &Device::Cpu)?;
+        probes.push(ProbeItem {
+            x0_cpu,
+            text_cpu: c.text_cpu.clone(),
+            noise_cpu,
+            t_len,
+        });
+    }
 
     let out_path = PathBuf::from(&job.output_safetensors);
     let stop_path = job.stop_file.as_ref().map(PathBuf::from);
     let total_steps = job.steps.max(1);
     let batch_size = job.batch_size.clamp(1, 32);
+
+    let init_probe = eval_probe(&dit, &speaker_var, &probes, &cos_full, &sin_full, &device)?;
+    let init_cos = pairwise_cos_mean(speaker_var.as_tensor()).unwrap_or(0.0);
+    let mut best_probe = init_probe;
+    let mut best_step = 0usize;
+    let mut best_cpu = speaker_var.as_tensor().to_device(&Device::Cpu)?;
+    emit(&format!(
+        "train-probe:step=0 loss={init_probe:.5} best={best_probe:.5} pair_cos={init_cos:.4}"
+    ));
+
+    let save_best = |path: &Path, best: &Tensor| -> Result<()> {
+        let best_var = Var::from_tensor(best)?;
+        save_speaker_safetensors(path, &best_var)
+    };
+    save_best(&out_path, &best_cpu)?;
 
     emit("train-stage:Training Speaker Inversion embedding...");
     let start_time = Instant::now();
@@ -240,13 +407,14 @@ fn run_job(job_path: &Path) -> Result<()> {
     for step in 1..=total_steps {
         if let Some(ref sp) = stop_path {
             if sp.is_file() {
-                save_speaker_safetensors(&out_path, &speaker_var)?;
+                save_best(&out_path, &best_cpu)?;
                 emit(&format!("train-saved:{}", out_path.display()));
                 emit("train-stopped:saved");
                 return Ok(());
             }
         }
 
+        opt.set_lr(cosine_lr(job.lr, step, total_steps));
         let ts = sample_stratified_logit_normal_t(batch_size, &mut rng);
         let mut grad_accum = vec![0.0_f32; tokens * speaker_dim];
         let mut step_loss_sum = 0.0_f64;
@@ -311,12 +479,25 @@ fn run_job(job_path: &Path) -> Result<()> {
             "train-step:{step}/{total_steps} loss:{step_loss:.5} avg_loss:{ema_loss:.5} sps:{sps:.2}"
         ));
 
-        if step % 250 == 0 && step < total_steps {
-            save_speaker_safetensors(&out_path, &speaker_var)?;
+        if step % 50 == 0 || step == total_steps {
+            let p_loss = eval_probe(&dit, &speaker_var, &probes, &cos_full, &sin_full, &device)?;
+            let p_cos = pairwise_cos_mean(speaker_var.as_tensor()).unwrap_or(0.0);
+            if p_loss < best_probe {
+                best_probe = p_loss;
+                best_step = step;
+                best_cpu = speaker_var.as_tensor().to_device(&Device::Cpu)?;
+                save_best(&out_path, &best_cpu)?;
+            }
+            emit(&format!(
+                "train-probe:step={step} loss={p_loss:.5} best={best_probe:.5} best_step={best_step} pair_cos={p_cos:.4}"
+            ));
         }
     }
 
-    save_speaker_safetensors(&out_path, &speaker_var)?;
+    save_best(&out_path, &best_cpu)?;
+    emit(&format!(
+        "train-best:step={best_step} loss={best_probe:.5} init_loss={init_probe:.5}"
+    ));
     emit(&format!("train-saved:{}", out_path.display()));
     Ok(())
 }
@@ -332,7 +513,7 @@ fn main() {
                 i += 2;
             }
             "--version" => {
-                println!("irodori-trainer 0.1.0");
+                println!("irodori-trainer 0.2.0");
                 return;
             }
             other => {
@@ -386,6 +567,54 @@ mod tests {
         let n_in2 = x2.sqr().unwrap().sum_all().unwrap().to_scalar::<f32>().unwrap();
         let n_out2 = y2.sqr().unwrap().sum_all().unwrap().to_scalar::<f32>().unwrap();
         assert!((n_in2 - n_out2).abs() < 1e-2);
+    }
+
+    #[test]
+    fn differentiable_softmax_matches_finite_difference_on_keys() {
+        let dev = Device::Cpu;
+        let q = Tensor::from_vec(vec![0.3_f32, -0.5, 0.2, 0.8], (1, 1, 2, 2), &dev).unwrap();
+        let k_vals = vec![0.4_f32, 0.1, -0.2, 0.7, 0.5, -0.3];
+        let v = Tensor::from_vec(vec![1.0_f32, 0.0, 0.0, 1.0, 0.5, 0.5], (1, 1, 3, 2), &dev).unwrap();
+        let target = Tensor::from_vec(vec![0.2_f32, 0.8, 0.9, 0.1], (1, 1, 2, 2), &dev).unwrap();
+
+        let eval = |kv: &[f32]| -> (f32, Option<Vec<f32>>) {
+            let k_var = Var::from_tensor(&Tensor::from_vec(kv.to_vec(), (1, 1, 3, 2), &dev).unwrap()).unwrap();
+            let scores = q.matmul(&k_var.as_tensor().transpose(2, 3).unwrap()).unwrap();
+            let max = scores.max_keepdim(candle_core::D::Minus1).unwrap().detach();
+            let exp = scores.broadcast_sub(&max).unwrap().exp().unwrap();
+            let probs = exp.broadcast_div(&exp.sum_keepdim(candle_core::D::Minus1).unwrap()).unwrap();
+            let out = probs.matmul(&v).unwrap();
+            let loss = (out - &target).unwrap().sqr().unwrap().mean_all().unwrap();
+            let lv = loss.to_scalar::<f32>().unwrap();
+            let grads = loss.backward().unwrap();
+            let g = grads.get(k_var.as_tensor()).unwrap().flatten_all().unwrap().to_vec1::<f32>().unwrap();
+            (lv, Some(g))
+        };
+
+        let (_, g_opt) = eval(&k_vals);
+        let grad = g_opt.unwrap();
+        let eps = 1e-3_f32;
+        for i in 0..k_vals.len() {
+            let mut kp = k_vals.clone();
+            kp[i] += eps;
+            let mut km = k_vals.clone();
+            km[i] -= eps;
+            let fd = (eval(&kp).0 - eval(&km).0) / (2.0 * eps);
+            assert!(
+                (grad[i] - fd).abs() < 1e-3,
+                "k grad[{i}] analytic={} fd={}",
+                grad[i],
+                fd
+            );
+        }
+        assert!(grad.iter().any(|&x| x.abs() > 1e-4), "key gradient must be non-zero");
+    }
+
+    #[test]
+    fn cosine_lr_warms_up_and_decays() {
+        assert!(cosine_lr(0.01, 1, 100) < cosine_lr(0.01, 5, 100));
+        assert!((cosine_lr(0.01, 5, 100) - 0.01).abs() < 1e-9);
+        assert!((cosine_lr(0.01, 100, 100) - 0.001).abs() < 1e-9);
     }
 
     #[test]

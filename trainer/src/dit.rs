@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use candle_core::{DType, Device, Result, Tensor, Var, D};
-use candle_nn::ops::{sigmoid, silu, softmax_last_dim};
+use candle_nn::ops::{sigmoid, silu};
 
 use crate::gguf_loader::GgufModel;
 
@@ -257,7 +257,9 @@ impl FrozenDit {
             let vh = v_all.transpose(1, 2)?.contiguous()?;
 
             let scores = (qh.matmul(&kh.transpose(2, 3)?.contiguous()?)? * attn_scale)?;
-            let probs = softmax_last_dim(&scores)?;
+            // Must use differentiable softmax — `candle_nn::ops::softmax_last_dim` uses
+            // `apply_op1_no_bwd`, which silently drops all gradients to `k_spk`.
+            let probs = softmax_last_dim_diff(&scores)?;
             let y = probs
                 .matmul(&vh)?
                 .transpose(1, 2)?
@@ -281,6 +283,12 @@ impl FrozenDit {
             .broadcast_add(&self.out_proj_b)?;
         (v_pred - v_target)?.sqr()?.mean_all()
     }
+}
+
+fn softmax_last_dim_diff(xs: &Tensor) -> Result<Tensor> {
+    let max = xs.max_keepdim(D::Minus1)?.detach();
+    let exp = xs.broadcast_sub(&max)?.exp()?;
+    exp.broadcast_div(&exp.sum_keepdim(D::Minus1)?)
 }
 
 fn rms_norm_weighted(x: &Tensor, weight: &Tensor, eps: f64) -> Result<Tensor> {
@@ -418,8 +426,12 @@ impl SingleVarAdamW {
             beta2: 0.999,
             eps: 1e-8,
             wd: 0.0,
-            max_grad_norm: 5.0,
+            max_grad_norm: 1.0,
         }
+    }
+
+    pub fn set_lr(&mut self, lr: f64) {
+        self.lr = lr;
     }
 
     pub fn step_var(&mut self, var: &Var, grad_cpu: &[f32]) -> Result<f32> {
