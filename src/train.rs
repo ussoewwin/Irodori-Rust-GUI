@@ -245,6 +245,42 @@ fn natural_sort_key(path: &Path) -> (String, u64, String) {
     (stem.to_string(), 0, name)
 }
 
+fn find_enhance_device(root: &Path) -> String {
+    let exe = models::speech_exe(root);
+    if !exe.is_file() {
+        return "cpu".to_string();
+    }
+    let mut cmd = Command::new(&exe);
+    cmd.arg("devices")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    if let Ok(out) = cmd.output() {
+        if out.status.success() {
+            let txt = String::from_utf8_lossy(&out.stdout);
+            let mut igpu: Option<String> = None;
+            for line in txt.lines() {
+                let mut cols = line.split_whitespace();
+                let (Some(name), Some(kind)) = (cols.next(), cols.next()) else {
+                    continue;
+                };
+                if kind.eq_ignore_ascii_case("gpu") {
+                    return name.to_string();
+                }
+                if kind.eq_ignore_ascii_case("igpu") && igpu.is_none() {
+                    igpu = Some(name.to_string());
+                }
+            }
+            if let Some(d) = igpu {
+                return d;
+            }
+        }
+    }
+    "cpu".to_string()
+}
+
 fn find_asr_speech_exe(root: &Path) -> PathBuf {
     let cuda = root.join("runtime").join("speech-cuda").join("speech.exe");
     if cuda.is_file() {
@@ -255,9 +291,7 @@ fn find_asr_speech_exe(root: &Path) -> PathBuf {
 }
 
 fn run_speech_cmd(root: &Path, args: &[String], err_prefix: &str) -> Result<String, String> {
-    let exe = if args.first().map(|s| s.as_str()) == Some("asr")
-        || args.first().map(|s| s.as_str()) == Some("enhance")
-    {
+    let exe = if args.first().map(|s| s.as_str()) == Some("asr") {
         find_asr_speech_exe(root)
     } else {
         models::speech_exe(root)
@@ -265,19 +299,39 @@ fn run_speech_cmd(root: &Path, args: &[String], err_prefix: &str) -> Result<Stri
     if !exe.is_file() {
         return Err(trf!("speech.exe が見つかりません: {}", exe.display()));
     }
-    let mut cmd = Command::new(&exe);
-    cmd.args(args)
-        .env("SPEECH_MODEL_DIR", root.join("models"))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    let output = cmd
-        .output()
-        .map_err(|e| trf!("speech.exe を起動できません: {}", e))?;
-    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let exec_once = |run_args: &[String]| -> Result<std::process::Output, String> {
+        let mut cmd = Command::new(&exe);
+        cmd.args(run_args)
+            .env("SPEECH_MODEL_DIR", root.join("models"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.output()
+            .map_err(|e| trf!("speech.exe を起動できません: {}", e))
+    };
+    let mut output = exec_once(args)?;
+    let mut stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let mut stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+
+    // Automatic CPU fallback when a GPU backend rejects an unsupported op (e.g. MAMBA1 on CUDA0).
+    if !output.status.success() {
+        let low = stderr.to_ascii_lowercase();
+        let needs_cpu = low.contains("does not compute") || low.contains("load it on the cpu");
+        if needs_cpu {
+            if let Some(pos) = args.iter().position(|a| a == "--device") {
+                if pos + 1 < args.len() && !args[pos + 1].eq_ignore_ascii_case("cpu") {
+                    let mut cpu_args = args.to_vec();
+                    cpu_args[pos + 1] = "cpu".to_string();
+                    output = exec_once(&cpu_args)?;
+                    stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+                    stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+                }
+            }
+        }
+    }
+
     if !output.status.success() {
         let code = output.status.code().unwrap_or(-1);
         // speech.exe asr exits with 3 when output truncated at max tokens — keep stdout.
@@ -400,6 +454,7 @@ fn build_dataset_inner(
                 label: trf!("ノイズ・残響を除去中… ({}/{})", idx + 1, cfg.sources.len()),
                 fraction: Some(base_p + span_p * 0.78),
             });
+            let enh_dev = find_enhance_device(root);
             run_speech_cmd(
                 root,
                 &[
@@ -408,7 +463,7 @@ fn build_dataset_inner(
                     "-o".to_string(),
                     enh_wav.to_string_lossy().into_owned(),
                     "--device".to_string(),
-                    "auto".to_string(),
+                    enh_dev,
                     clean_wav.to_string_lossy().into_owned(),
                 ],
                 t("ノイズ除去に失敗しました"),
