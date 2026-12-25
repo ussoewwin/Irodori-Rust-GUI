@@ -1674,6 +1674,121 @@ impl App {
             }
         }
 
+        egui::Panel::right("train_clips_panel")
+            .resizable(true)
+            .default_size(540.0)
+            .min_size(360.0)
+            .max_size(860.0)
+            .show(ui, |ui| {
+                ui.add_space(4.0);
+                ui.strong(t("2. クリップ＆文字起こし確認・編集"));
+                ui.add_space(4.0);
+                let mut save_clicked = false;
+                let mut preview_path: Option<PathBuf> = None;
+                let mut err_msg: Option<String> = None;
+                if let Some(ds) = self.train_dataset.as_mut() {
+                    let total_n = ds.clips.len();
+                    let enabled_n = ds
+                        .clips
+                        .iter()
+                        .filter(|c| c.enabled && !c.text.trim().is_empty())
+                        .count();
+                    let enabled_dur: f64 = ds
+                        .clips
+                        .iter()
+                        .filter(|c| c.enabled && !c.text.trim().is_empty())
+                        .map(|c| c.duration)
+                        .sum();
+                    let summary = trf!(
+                        "クリップ数: {} 件（有効 {} 件 / 合計 {} 秒）",
+                        total_n,
+                        enabled_n,
+                        format!("{:.1}", enabled_dur)
+                    );
+                    let color = if enabled_dur >= 120.0 {
+                        egui::Color32::from_rgb(35, 140, 70)
+                    } else if enabled_dur < 60.0 {
+                        egui::Color32::from_rgb(190, 120, 0)
+                    } else {
+                        ui.visuals().text_color()
+                    };
+                    ui.colored_label(color, summary);
+                    ui.small(t("文字起こしが空または誤っている箇所はここで修正すると学習精度が上がります（合計 1〜2 分以上推奨）。"));
+                    ui.horizontal(|ui| {
+                        if ui.button(t("データセット保存")).clicked() {
+                            save_clicked = true;
+                        }
+                        if ui.button(t("全選択")).clicked() {
+                            for c in &mut ds.clips {
+                                c.enabled = !c.text.trim().is_empty();
+                            }
+                        }
+                        if ui.button(t("全解除")).clicked() {
+                            for c in &mut ds.clips {
+                                c.enabled = false;
+                            }
+                        }
+                        if ui.button("■").on_hover_text(t("停止")).clicked() {
+                            audio::stop_playback();
+                        }
+                    });
+                    ui.add_space(4.0);
+                    let mut remove_idx: Option<usize> = None;
+                    egui::ScrollArea::vertical()
+                        .id_salt("train_clips_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            for (idx, clip) in ds.clips.iter_mut().enumerate() {
+                                ui.group(|ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.checkbox(&mut clip.enabled, "");
+                                        ui.strong(format!("#{}", idx + 1));
+                                        if ui.small_button("▶").clicked() {
+                                            preview_path = Some(PathBuf::from(&clip.wav_path));
+                                        }
+                                        ui.small(format!("{:.1}s", clip.duration));
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            if ui.small_button("×").clicked() {
+                                                remove_idx = Some(idx);
+                                            }
+                                        });
+                                    });
+                                    ui.add(
+                                        egui::TextEdit::multiline(&mut clip.text)
+                                            .desired_rows(2)
+                                            .desired_width(ui.available_width()),
+                                    );
+                                });
+                                ui.add_space(2.0);
+                            }
+                        });
+                    if let Some(ri) = remove_idx {
+                        ds.clips.remove(ri);
+                    }
+                    if save_clicked {
+                        ds.name = self.train_speaker_name.trim().to_string();
+                        ds.model_id = self.train_model.clone();
+                        ds.style_caption = self.train_style.trim().to_string();
+                        match crate::train::save_dataset(ds) {
+                            Ok(p) => {
+                                self.set_status(trf!("データセットを保存しました: {}", p.display()));
+                            }
+                            Err(e) => err_msg = Some(e),
+                        }
+                    }
+                } else {
+                    ui.weak(t("まだデータセットがありません。上の「データセットを自動作成」または「既存データセットを開く…」から読み込んでください。"));
+                }
+                if let Some(p) = preview_path {
+                    if let Err(e) = audio::play_audio(&p) {
+                        self.set_error(e);
+                    }
+                }
+                if let Some(e) = err_msg {
+                    self.set_error(e);
+                }
+            });
+
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.heading(t("Speaker Inversion 学習（.speaker.safetensors 生成）"));
             ui.small(t("同一話者の音声・動画（数分〜数十分推奨）から BGM 除去 → 発話分割 → 日本語文字起こし → Speaker Inversion 学習までをローカル完結で実行します。ベースモデルの表現力を壊さず、作成したファイルはそのまま話者として使えます。"));
@@ -1830,122 +1945,6 @@ impl App {
                         self.tx.clone(),
                         self.cancel.clone(),
                     );
-                }
-            });
-
-            ui.add_space(8.0);
-
-            // Step 2: Clip & transcript review/edit
-            ui.group(|ui| {
-                ui.strong(t("2. クリップ＆文字起こし確認・編集"));
-                ui.add_space(4.0);
-                let mut save_clicked = false;
-                let mut preview_path: Option<PathBuf> = None;
-                let mut err_msg: Option<String> = None;
-                if let Some(ds) = self.train_dataset.as_mut() {
-                    let total_n = ds.clips.len();
-                    let enabled_n = ds
-                        .clips
-                        .iter()
-                        .filter(|c| c.enabled && !c.text.trim().is_empty())
-                        .count();
-                    let enabled_dur: f64 = ds
-                        .clips
-                        .iter()
-                        .filter(|c| c.enabled && !c.text.trim().is_empty())
-                        .map(|c| c.duration)
-                        .sum();
-                    let summary = trf!(
-                        "クリップ数: {} 件（有効 {} 件 / 合計 {} 秒）",
-                        total_n,
-                        enabled_n,
-                        format!("{:.1}", enabled_dur)
-                    );
-                    let color = if enabled_dur >= 120.0 {
-                        egui::Color32::from_rgb(35, 140, 70)
-                    } else if enabled_dur < 60.0 {
-                        egui::Color32::from_rgb(190, 120, 0)
-                    } else {
-                        ui.visuals().text_color()
-                    };
-                    ui.colored_label(color, summary);
-                    ui.small(t("文字起こしが空または誤っている箇所はここで修正すると学習精度が上がります（合計 1〜2 分以上推奨）。"));
-                    ui.horizontal(|ui| {
-                        if ui.button(t("データセット保存")).clicked() {
-                            save_clicked = true;
-                        }
-                        if ui.button(t("全選択")).clicked() {
-                            for c in &mut ds.clips {
-                                c.enabled = !c.text.trim().is_empty();
-                            }
-                        }
-                        if ui.button(t("全解除")).clicked() {
-                            for c in &mut ds.clips {
-                                c.enabled = false;
-                            }
-                        }
-                        if ui.button("■").on_hover_text(t("停止")).clicked() {
-                            audio::stop_playback();
-                        }
-                    });
-                    let mut remove_idx: Option<usize> = None;
-                    ui.add_space(4.0);
-                    ui.allocate_ui(egui::vec2(ui.available_width(), 480.0), |ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt("train_clips_scroll")
-                            .min_scrolled_height(460.0)
-                            .max_height(480.0)
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| {
-                                for (idx, clip) in ds.clips.iter_mut().enumerate() {
-                                    ui.group(|ui| {
-                                        ui.horizontal(|ui| {
-                                            ui.checkbox(&mut clip.enabled, "");
-                                            ui.strong(format!("#{}", idx + 1));
-                                            if ui.small_button("▶").clicked() {
-                                                preview_path = Some(PathBuf::from(&clip.wav_path));
-                                            }
-                                            ui.small(format!("{:.1}s", clip.duration));
-                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                                if ui.small_button("×").clicked() {
-                                                    remove_idx = Some(idx);
-                                                }
-                                            });
-                                        });
-                                        ui.add(
-                                            egui::TextEdit::multiline(&mut clip.text)
-                                                .desired_rows(2)
-                                                .desired_width(ui.available_width()),
-                                        );
-                                    });
-                                    ui.add_space(2.0);
-                                }
-                            });
-                    });
-                    if let Some(ri) = remove_idx {
-                        ds.clips.remove(ri);
-                    }
-                    if save_clicked {
-                        ds.name = self.train_speaker_name.trim().to_string();
-                        ds.model_id = self.train_model.clone();
-                        ds.style_caption = self.train_style.trim().to_string();
-                        match crate::train::save_dataset(ds) {
-                            Ok(p) => {
-                                self.set_status(trf!("データセットを保存しました: {}", p.display()));
-                            }
-                            Err(e) => err_msg = Some(e),
-                        }
-                    }
-                } else {
-                    ui.weak(t("まだデータセットがありません。上の「データセットを自動作成」または「既存データセットを開く…」から読み込んでください。"));
-                }
-                if let Some(p) = preview_path {
-                    if let Err(e) = audio::play_audio(&p) {
-                        self.set_error(e);
-                    }
-                }
-                if let Some(e) = err_msg {
-                    self.set_error(e);
                 }
             });
 
