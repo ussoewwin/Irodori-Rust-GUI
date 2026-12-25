@@ -11,7 +11,7 @@ This manual covers every feature, setting, data format, HTTP API endpoint, CLI c
 Irodori-Rust-GUI is a native Windows desktop app for running **Irodori-TTS v5** speech synthesis models locally.
 
 - **UI**: Rust + egui (6 UI languages: Japanese / English / Simplified Chinese / Traditional Chinese / French / Spanish; Zen Maru Gothic font bundled, Windows CJK fonts used for Chinese)
-- **Inference engine**: speech.cpp v0.19.0 (GGML / Vulkan / CPU, MIT License)
+- **Inference engine**: speech.cpp v0.19.0 (GGML / Vulkan / CUDA / CPU, MIT License). On NVIDIA GPUs with the CUDA 13 runtime DLLs, `runtime/speech-cuda/` (`CUDA0`, `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16`, FlashAttention enabled on CUDA) is selected automatically; otherwise `runtime/speech/` (Vulkan/CPU) is used.
 - **Bundled**: `runtime/speech/` (Vulkan/CPU) and `runtime/speech-cuda/` (CUDA) — each with `speech.dll`, `speech.exe`, `ggml*.dll` — fonts, `assets/tags.csv` (official tag list for autocomplete), license notices. On an NVIDIA GPU the app selects `runtime/speech-cuda/` (`CUDA0`, `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16`) when CUDA 13 runtime DLLs are found via `CUDA_PATH` or `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64`; AMD/Intel and machines without those DLLs keep using `runtime/speech/` (Vulkan/CPU).
 - **Models**: standard v5 (**F16** / Q8_0 / Q5_K, 40 steps), official fast v5-MF (F16 / Q8_0, 4 steps), DeNA distilled PDD-4 / PDD-2 (F16 / Q8_0, 4 / 2 steps) — every family offers full-size non-quantized **F16** as its maximum-quality selection (not capped at Q8_0)
 - **Requirements**: Windows 10 / 11 (64-bit x64), Vulkan-capable GPU (NVIDIA / AMD / Intel) or CPU. Discrete GPUs are preferred automatically
@@ -51,7 +51,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 - Requirements: Rust 1.99+ (`x86_64-pc-windows-msvc`)
 - Dependencies are fetched from crates.io only on the first build
-- `runtime/speech` and `assets/fonts` are already in the repository
+- `runtime/speech` (Vulkan/CPU), `runtime/speech-cuda` (CUDA), `assets/fonts` and `assets/tags.csv` are already in the repository
 - `models/` is created when you download the first model
 
 ### 2.3 First launch state
@@ -68,16 +68,15 @@ Below is the main window in the **English UI** (`Settings` → `Language` → `E
 
 *(Note: the screenshots in this guide were taken on a workspace with registered sample voices and a 3-line demo script. Fresh installs start with 0 voices and 1 empty line.)*
 
-The window consists of **six regions** from top to bottom and left to right:
+The window uses a **three-pane studio layout** under the top bar: left navigation, center script cards (with the script toolbar above them), and the right tools panel for the selected line.
 
 | # | Region | What is shown in the screenshot above | Role |
 |---|---|---|---|
 | 1 | **Top bar** | Rabbit icon, `Irodori-Rust v1.0.3`, `Device: [Auto (GPU first) ▼]`, `Idle` | Always visible on every tab. While a job (generation, download, voice design) is running it shows a spinner, the task label, a **Stop** button and a progress bar with %. Errors and completion messages appear directly under this bar (red for errors, gray otherwise). |
-| 2 | **Left navigation menu** | Six tab buttons, `Open output folder`, `Voices: N`, `Models: X / 9`, and the rabbit logo at the bottom | Switches the main panel. Shows the registered voice count and `Models: X / 9` (`X` = currently downloaded models, `9` = total supported models). `X` updates in real time (checked every 0.5 s without launching external tools) when models are added or removed via the GUI, MCP, CLI, or file explorer. Opens the export folder (`outputs/exports` by default) in Windows Explorer. The rabbit logo appears when enough vertical space remains. |
-| 3 | **Script toolbar (row 1 & 2)** | `Script name:`, `New script`, `Save`, `↶ Undo`, `↷ Redo` / `Save input data…`, `Load input data…`, `Save combined WAV…`, `Save combined MP3…`, `Save combined ZIP…`, `■ Stop playback` | Script-level operations (see 6.1 for each button). Only shown on the **Audio** tab. |
-| 4 | **Line selector & edit buttons** | `Lines: 1. ...`, `2. ...`, `3. ...` / `+ Add`, `↑ Up`, `↓ Down`, `Duplicate`, `Delete` | Switch the active card or add/reorder/duplicate/delete cards. Only shown on the **Audio** tab. |
-| 5 | **Voice effects panel** | `Voice effects (volume, pitch, intonation, pauses, emotion)` with 8 vertical sliders | Top of the card's scrollable area (open by default). Moves up when you scroll down. Detailed in **6.7**. |
-| 6 | **Text & voice settings (scrollable)** | `Text to read (tags allowed):` and the text box below it, plus the tag insert buttons and tag hint beneath (scroll further down for the rest) | The rest of the selected card's inputs: voice, Style Caption, continuation, speed, trailing silence, status, generation settings and the generate buttons. Detailed in **6.2** and **6.5**. |
+| 2 | **Left navigation menu** | Six tab buttons, `Open output folder`, `Voices: 3`, `Models: 1 / 9`, and the rabbit logo at the bottom | Switches the main panel. Shows the registered voice count and `Models: X / 9` (`X` = currently downloaded models, `9` = total supported models). `X` updates in real time (checked every 0.5 s without launching external tools) when models are added or removed via the GUI, MCP, CLI, or file explorer. Opens the export folder (`outputs/exports` by default) in Windows Explorer. The rabbit logo appears when enough vertical space remains. |
+| 3 | **Center pane — script toolbar** | `Script name: [ 3-speaker demo ]`, `New script`, `Save`, `↶ Undo`, `↷ Redo` / `Save input data…`, `Load input data…`, `Save combined WAV…`, `Save combined MP3…`, `Save combined ZIP…`, `■ Stop playback` / `+ Add`, `↑ Up`, `↓ Down`, `Duplicate`, `Delete`, `Generate all`, and the `Split, generate & join` checkbox | Script and card operations for the Audio tab. Below it, the scroll area starts with the collapsed `Generation settings (all lines)` header and then all script cards. |
+| 4 | **Center pane — script cards** | `Line 1  Voice: Bright assistant (v5 Q5_K)  Status: Not generated`, its inline text box, `Est. length: 4.5 s / chars excl. tags: 40 (model limit 60 s)`, and `Generate this line` / `Split, generate & join`; `Line 2` follows below | Every card is listed and edited inline. Click a card to select it (blue outline and blue `Line N` badge); the right tools panel and the card-operation buttons target the selected card. Detailed in 6.1–6.3. |
+| 5 | **Right tools panel** | `Selected: line 1` with `Voice:`, `Speed:`, `Trailing silence:`, `Style Caption (empty = voice style):`, `Official Style Caption examples:`, `Continue from previous line`, and the open `Voice effects (volume, pitch, intonation, pauses, emotion)` sliders | Resizable panel (default 400 px, 320–560 px) for the selected line. Scrolling down reveals the rest of Voice effects, the `Performance tags` section (scoped tag buttons, official tagged examples, tag checks, official guide) and the shared `Generation settings (all lines)`. Detailed in 6.2–6.7. |
 
 **Left menu labels in each UI language**
 
@@ -220,69 +219,76 @@ Each candidate reads a **fixed Japanese sample sentence** (`REGISTRATION_SAMPLE_
 
 ### 6.1 Scripts and cards
 
-<img src="images/en/01-editor-effects.png" alt="Audio editor top area in English UI" width="500">
+The Audio tab is a three-pane layout: the **center pane** holds the script toolbar and all script cards, and the **right tools panel** edits the selected line (shown in `01-editor-effects.png`; `02-editor-text.png` shows the center list scrolled to Line 2 and Line 3).
 
-**Reading the screenshot's top rows (they never scroll with the card body):**
-- **Row 1 (Script toolbar)**: `Script name: [ 3-speaker demo ]`, **New script**, **Save**, separator, **↶ Undo**, **↷ Redo** (grayed out when the undo/redo stack is empty).
+**Center pane toolbar (fixed above the card list):**
+- **Row 1 (script toolbar)**: `Script name: [ 3-speaker demo ]`, **New script**, **Save**, separator, **↶ Undo**, **↷ Redo** (grayed out when the undo/redo stack is empty).
 - **Row 2 (I/O and bundle buttons)**: **Save input data…**, **Load input data…**, separator, **Save combined WAV…**, **Save combined MP3…**, **Save combined ZIP…**, separator, **■ Stop playback** (stops preview audio playback; model cancellation during generation is done via **Stop** in the top bar). The **Load input data…** dialog opens in the workspace-relative `outputs/text` folder by default.
-
-- **Row 3 (`Lines:` selector)**: one clickable label per card showing its number and the first 18 characters of its text (e.g. `1. Good morning! What…`). The currently selected card's label is highlighted in blue. Clicking one switches which card is shown below without generating anything.
-- **Row 4 (Card edit buttons)**: **+ Add**, **↑ Up**, **↓ Down**, **Duplicate**, **Delete** (**↑ Up** is disabled on the first card, **Delete** is disabled when there is only one card). The **Split, generate & join** button is **not** here; it sits in the bottom generate-button row.
+- **Row 3 (card operations)**: **+ Add**, **↑ Up**, **↓ Down**, **Duplicate**, **Delete**, separator, **Generate all**, and the **Split, generate & join** checkbox (`long_split_enabled`: enables the per-line split path for generation; long lines enable it automatically — see 6.3). **↑ Up** is disabled on the first card and **Delete** is disabled when only one card exists.
+- **Generation settings (all lines)**: collapsed header at the top of the scroll area (6.4).
+- **Script cards**: every card is listed in order and edited inline. A card shows its `Line N` badge (blue when selected), `Voice: <name> (<model short label>)`, `Status: ...` (colored for Done / Failed), seed and output path when generated, **▶ Play** for the rendered result, the multi-line text box with tag editing / autocomplete / checking, the estimate line (`Est. length: X s / chars excl. tags: N (model limit 60 s)`), and the **Generate this line** / **Split, generate & join** buttons. Click anywhere on a card to select it (the outline and badge turn blue; the right panel and the card-operation buttons follow the selection).
+- Each card corresponds to one synthesis (one line).
 
 - **Script name**: name of the script (saved with it).
 - **Save**: saves to `projects/<script ID>.json` (auto-save continues as before) and also writes the script to `outputs/text/<script name>.json` relative to the workspace root (forbidden characters such as `/` in the script name become `_`; a default name is used if blank). The status bar shows the workspace-relative path `outputs/text/...`.
 - **New script**: saves the current script, then creates a new one with one empty card. The old script remains in `projects/`.
 - **↶ Undo / ↷ Redo**: walks the input history (see 6.6).
-- **Line list**: click a card to select it. **+ Add**, **↑ Up / ↓ Down**, **Duplicate**, and **Delete** are available.
-- Each card corresponds to one synthesis (one line).
 
 > Scripts auto-save on every change. On launch the app restores `last_project` from `config/settings.json`. There is no UI to browse and open other saved scripts in v1.0.3 (their JSON remains under `projects/`).
 
-### 6.2 Card fields
+### 6.2 Card fields (right tools panel)
+
+The selected line's inputs live in the **right tools panel** (`Selected: line N`), in this order:
 
 | Field | Description |
 |---|---|
-| Text to read (tags allowed) | Line to speak. Official inline tags (English, lower case): free-form `[...]` (delivery or event tags) and the 7 scoped tags `<whisper>` `<emphasis>` `<soft>` `<fast>` `<slow>` `<stress>` `<forceful>` (apply up to their closing tag; nestable). The tag buttons below the box or the official tagged text examples dropdown (137 examples, inserted at the caret) insert text/tags, and typing `[` or `<` suggests tags from the official `docs/tags.csv`. Tag mistakes show warnings and untagged text shows a hint |
+| Text to read (tags allowed) | Line to speak, edited inline in the card's text box in the center pane. Official inline tags (English, lower case): free-form `[...]` (delivery or event tags) and the 7 scoped tags `<whisper>` `<emphasis>` `<soft>` `<fast>` `<slow>` `<stress>` `<forceful>` (apply up to their closing tag; nestable). Typing `[` or `<` suggests tags from the official `docs/tags.csv`; tag mistakes show warnings and untagged text shows a hint. Tag buttons and the tag examples dropdown are in the right panel under **Performance tags** |
 | Voice | Registered speaker. Missing/unregistered voices show a warning and block generation |
-| Style Caption (empty = voice style) | Per-card style; falls back to the voice's Style Caption when empty. Can also be appended from the official Style Caption examples dropdown (24 items, labels translated into the UI language, applied caption text in Japanese) |
-| Continue from previous line | Enabled on card 2 and later. Conditions on the previous card's rendered audio and text (the previous card must be generated first) |
 | Speed | 0.75–1.50×; pitch-preserving `atempo` via FFmpeg (no FFmpeg needed at 1.0) |
 | Trailing silence | 0–10 seconds appended after the audio |
+| Style Caption (empty = voice style) | Per-card style; falls back to the voice's Style Caption when empty. Can also be appended from the official Style Caption examples dropdown (24 items, labels translated into the UI language, applied caption text in Japanese) |
+| Continue from previous line | Enabled on line 2 and later. Conditions on the previous card's rendered audio and text (the previous card must be generated first) |
+| Voice effects | Collapsible panel, open by default: 8 vertical sliders (volume, pitch, intonation, short pause, long pause, joy, anger, sadness) — see 6.7 |
+| Performance tags | Seven scoped tag buttons in official order (`<whisper>` `<emphasis>` `<soft>` `<fast>` `<slow>` `<stress>` `<forceful>`) + `[...]` free-form tag button, the official tagged text examples dropdown, validation messages and the official tag/caption guide |
+| Generation settings (all lines) | Collapsed panel at the bottom of the right panel: settings shared by all cards — see 6.4 |
 
-<img src="images/en/02-editor-text.png" alt="Card text, voice, speed, status and generation buttons in English UI" width="500">
+<img src="images/en/02-editor-text.png" alt="Script cards scrolled to lines 2 and 3 with the selected line's tools panel in English UI" width="500">
 
-**What you see in the screenshot above** (the scroll area scrolled down below the voice effects panel, with **line 1** selected):
-- **Text to read (tags allowed):** — multi-line text box (below the `Lines:` selector).
-- **Tag buttons (official tag helper):** — the seven scoped tag buttons in official order (`<whisper>` `<emphasis>` `<soft>` `<fast>` `<slow>` `<stress>` `<forceful>`) and a `[...]` button. With text selected in the box, clicking wraps it in `open tag + selection + close tag` (caret after the closing tag); with no selection, it inserts an empty pair at the cursor and places the caret inside. Hover shows the official effect (e.g. `<soft>` = "soft, gentle, quiet voice (not a whisper)", `<stress>` = "strong stress on a word").
-- **Tag suggestions (autocomplete):** — typing `[` (or `,` inside `[...]`) in the text box suggests descriptions from the bundled `assets/tags.csv` (a copy of `docs/tags.csv` from Irodori-TTS; 17,425 English descriptions; ordered by frequency tier 1–3, then shorter, then alphabetical; prefix matches first, then descriptions containing " query"; up to 12). Typing `<` or `</` suggests the seven scoped tags. Up/Down to choose, Enter or Tab to accept, Esc to close. Each suggestion's label shows how common the description was in the training data (very common / common / less common).
-- **Tag check and hint:** — unsupported tags, unclosed tags (by the official specification they apply to the rest of the text), closing tags without an opener, and mismatched nesting are reported in orange (warnings only; generation is still allowed). Text with no tags shows the hint: `No tags. Untagged text tends to come out flat even when the Style Caption asks for emotion. For expressive speech, place a delivery tag such as [calm, measured narration] at the start (plain text is fine for neutral reading).` (shown in the screenshot too).
+**What you see in the screenshot above** (the center list scrolled to Line 2 and Line 3; Line 1 remains the selected card in the right tools panel):
+- **Line 2** and **Line 3** cards: `Voice: Warm storyteller (PDD-4 Q8_0)` / `Calm narrator (PDD-4 Q8_0)`, `Status: Not generated`, their text boxes, `Est. length` / `chars excl. tags` lines and the **Generate this line** / **Split, generate & join** buttons.
+- Right panel top: **Selected: line 1**, `Voice:` (`Bright assistant (v5 Q5_K)`), `Speed:` (`1.00 × (0.75–1.50)`), `Trailing silence:` (`0.2 s (0–10)`), `Style Caption (empty = voice style):` with the gray hint text, `Official Style Caption examples:`, `Continue from previous line` (grayed out on line 1) and **Voice effects (volume, pitch, intonation, pauses, emotion)**.
+- **Text to read (tags allowed):** — the multi-line text box inside each card (line 1 in `01-editor-effects.png`).
+- **Tag suggestions (autocomplete):** typing `[` (or `,` inside `[...]`) suggests descriptions from the bundled `assets/tags.csv` (a copy of `docs/tags.csv` from Irodori-TTS; 17,425 English descriptions; ordered by frequency tier 1–3, then shorter, then alphabetical; prefix matches first, then descriptions containing the query; up to 12). Typing `<` or `</` suggests the seven scoped tags. Up/Down to choose, Enter or Tab to accept, Esc to close. Each suggestion's label shows how common it was (very common / common / less common).
+- **Performance tags** (right panel, scroll down): the seven scoped tag buttons and the `[...]` button insert/wrap tags in the card text. With the cursor or selection inside a scoped tag, the active tag button is highlighted; pressing the same tag removes the tag, pressing another replaces it while keeping the inner text (a partial selection inside the tag wraps that selection with the pressed tag). **Remove tag** (`タグを外す`) removes the enclosing scoped tag at the cursor, the `[...]` tag at the cursor, or all scoped and `[...]` tags inside the selection. Hover shows the official effect; a status message appears when no tag can be removed.
+- **Official tagged text examples:** (`公式のタグ付き例文:`) — dropdown below the tag buttons (`Choose an example to insert…` / `例文を選んで挿入…`). Contains all 98 examples from the official Irodori-TTS `docs/tag_examples.md` plus official tagged examples from other files (`inference.md`, `SKILL.md`, `references/tags.md`, `references/adult.md`, `references/running.md`, `README.md`, `references/voice.md`), deduplicated into 137 examples; clicking inserts at the caret or replaces the selection.
+- **Tag check and hint:** unsupported tags, unclosed tags (by the official specification they apply to the rest of the text), closing tags without an opener, and mismatched nesting are reported in orange (warnings only; generation is still allowed). Text with no tags shows a hint about untagged text and delivery tags.
+- **How to write tags and captions (official rules)** — collapsible (closed by default): tags are English lower case and not read aloud; free-form delivery/event tags; the seven scoped tags and their effects, nesting, and that an unclosed opening tag applies to the rest of the text; Voice Caption (who) vs Style Caption (how).
+- **Official Style Caption examples:** — dropdown (`Choose an example to append…`). Keeps all 24 official Style Caption examples (14 Japanese + 10 English) with labels translated into the current UI language (one language only, never mixed). Selecting applies the Japanese caption text and appends it to Style Caption (separated by `。` when needed).
 - **Voice:** — dropdown showing the selected voice and its model in parentheses (`Bright assistant (v5 Q5_K)`).
 - **Style Caption (empty = voice style):** — box showing placeholder hint text (`Calm narration. Steady pace, clear delivery.`) in gray when left empty.
-- **Official tagged text examples:** (`公式のタグ付き例文:`) — dropdown directly below the tag buttons (shows `Choose an example to insert…` / `例文を選んで挿入…`). Contains **all 98 examples from the official Irodori-TTS `docs/tag_examples.md`** plus official tagged examples from other files (`inference.md`, `SKILL.md`, `references/tags.md`, `references/adult.md`, `references/running.md`, `README.md`, `references/voice.md`) deduplicated into **137 examples** (abstract placeholders and negative examples excluded). Clicking inserts the example at the caret in the text box (replacing the selected range if text is selected, or appending at the end when no caret is set). Rows are shortened to 61 characters in the list; **hover over a row to read the full example in a tooltip**. All examples have Japanese text with official English tags.
-- **Official Style Caption examples:** — dropdown (shows `Choose an example to append…`). **It keeps all 24 official Style Caption examples (14 Japanese + 10 English) in the menu, with labels translated into the current UI language** (Japanese / English / Simplified Chinese / Traditional Chinese / French / Spanish; a single language only — Japanese and English are never mixed in one menu). Selecting one appends the Japanese caption text (official Japanese example, or the Japanese translation of an English official example) to Style Caption (separated by `。` when the existing text does not end with sentence punctuation), regardless of UI language — the display label and the applied caption are separate. The entries come from the official Irodori-TTS `docs/inference.md` block plus every official Style Caption example found in `skills/irodori-tts/references/captions.md` (table), `references/tags.md`, `README.md`, `AGENTS.md`, `docs/training.md` and `references/running.md` (deduplicated). Style Caption describes *how the text is spoken* (emotion, attitude, pace, volume, intonation, articulation) and works with any voice source.
-- **How to write tags and captions (official rules)** — collapsible (closed by default): tags are English lower case and not read aloud; free-form delivery/event tags; the seven scoped tags and their effects, nesting, and that an unclosed opening tag applies to the rest of the text; untagged text reads flat; Voice Caption (who) vs Style Caption (how).
-- **Continue from previous line** — **grayed out here because this is line 1** (continuation is only possible from line 2 onward).
+- **Continue from previous line** — grayed out here because Line 1 is selected (continuation is only possible from line 2 onward).
 - **Speed:** (`1.00 × (0.75–1.50)`) and **Trailing silence:** (`0.2 s (0–10)` in the screenshot because this card was created with 0.2 s of trailing silence).
-- **Status: Not generated** — shown before any synthesis has been run on this card (internal status strings are stored in Japanese in the script file, and translated on screen via `status_label` — e.g. `未生成` → `Not generated`, `完了` → `Done`, `失敗` → `Failed`). Once a result exists, the status area also shows **seed**, a shortened WAV path (full path on hover), **▶ Play**, and the **exported path**.
+- **Status: Not generated** — shown before any synthesis has been run on this card (internal status strings are stored in Japanese in the script file and translated on screen: `未生成` → `Not generated`, `完了` → `Done`, `失敗` → `Failed`). Once a result exists, the status area also shows **seed**, **▶ Play**, and the exported path.
 - **Generation settings (all lines)** — collapsed by default (6.4).
-- **Generate this line**, **Generate all**, and **Split, generate & join** (Japanese UI: `長文を分割・生成・結合`) — action buttons in the bottom generate-button row (see 6.3 and 6.5). While a job runs all three become disabled and the top bar shows a **Stop** button.
+- **Generate this line** and **Split, generate & join** — per-card buttons in the bottom generate-button row; **Generate all** is in the toolbar (6.3 and 6.5). While a job runs, generation buttons and the top-bar **Stop** button control cancellation.
 
 - If the reading dictionary is enabled and changes the text, the card shows `Text after dictionary: …` (Japanese UI: `読み辞書適用後: …`) plus estimated duration, tag-stripped character count, and the model's duration limit (60 s). Splitting itself is decided by actual token count and duration limits, not by this display.
 
 ### 6.3 Long text split, generate & join
 
-Pressing **Split, generate & join** (Japanese UI: **「長文を分割・生成・結合」**, placed in the bottom generate-button row right next to **Generate this line** and **Generate all**) renders the selected card (pressing **Generate this line** performs the same processing). The card itself is **kept as a single card** (it is not replaced by multiple cards). The text is split automatically **only when it exceeds the model's own limits**; the individual parts are synthesized **one after another in order**, and everything is joined into **one audio file**.
+Long text is split **only when it exceeds the model's limits**:
+- the per-card **Split, generate & join** button forces the split/join path for that card;
+- the **Split, generate & join** checkbox next to **Generate all** (`settings.json` `long_split_enabled`, default `false`) enables the split path for generation (text within the limits is still not split);
+- when any non-empty line exceeds the model limits, generation turns the toggle on automatically.
 
-- **Splitting criteria (model limits only; the old 50 s / 360-character guide thresholds were removed)** — a split happens only if either limit is exceeded:
-  1. The model's text token limit (`max_text_tokens`). It is measured with the model's real tokenizer by opening the local GGUF via `speech_model_info_open` without loading model weights. (If the GGUF is not present locally, only the duration estimate is used.)
-  2. The estimated spoken duration (multiplied directly by `duration_scale`, 0.5–1.5) exceeds the model's one-pass maximum duration (`max_seconds` = 60 s for standard, MF, and PDD). **If manual `seconds` is set, auto-splitting is never applied at all** (otherwise the same `seconds` would stretch every split part), and the text is generated in a single pass.
-- Text within both limits is **never split** and is generated in a single pass (even when it exceeds the old 50 s guide but is within 60 s).
-- Cuts prefer sentence-ending punctuation (`。！？!?`) before clauses (`、，,;；`) and whitespace (preferring a sentence end within the fitting window over a mid-sentence cut) and never cut inside tag syntax, splitting each chunk to fit model limits. **A single unsplittable span (such as a single tag's interior) that alone exceeds a limit is not forced apart** — it fails with the model's token-limit error at generation time (safety cap: 512 chunks).
-- If a scoped tag such as `<soft>` spans a cut, it is closed at the end of each chunk and reopened at the start of the next.
-- **Sequential synthesis and join**: chunks are synthesized one by one from first to last, **each independently**, and concatenated directly in order into one raw waveform (no fixed extra silence is inserted between chunks; adjacent parts meet through their own natural trailing/leading silence). **The preceding chunk's generated audio is never used as continuation input for the next chunk** (chaining synthesized audio caused downstream audio-quality degradation). Every chunk shares the card's voice reference (reference audio) and Style Caption (when vocal extraction is enabled, all chunks use the same extracted reference audio). If continuation was explicitly requested on the card or via `--continuation-wav`, it applies **to the first chunk only**.
-- The card's voice effects (pauses, volume, intonation, pitch), speed, and trailing silence are then applied once to the joined audio.
-- **Single output file**: the joined audio becomes the card's result and can be played with **▶ Play** or saved with bundle export. Whenever splitting occurred, **one audio file** (WAV or MP3 per settings) is written to the export folder regardless of `auto_export` (non-split generation still follows `auto_export`).
-- The same behavior applies to CLI `synth`, MCP `synthesize`, and HTTP `/v1/irodori/synthesize` and `/v1/audio/speech` with `stream: false` (all return one joined file or audio payload). Cards of `synthesize_script` also run through this per-card check.
+With the split path active and the text exceeding a limit, the card stays a **single card** (never replaced by multiple cards):
+- **Token limit**: the model's real tokenizer counts tokens (including tags and continuation transcript) by opening the local GGUF via `speech_model_info_open` without loading weights; if the GGUF is not present locally only the duration estimate is used. A split triggers when the count exceeds `max_text_tokens` (1024 measured on Irodori-TTS-v5 F16).
+- **Duration limit**: the estimated spoken duration (`estimate_seconds`, multiplied directly by `duration_scale`) exceeds the model's one-pass maximum `max_seconds` (60 s for all models). If manual `seconds` is set, auto-splitting is never applied and the text is generated in one pass.
+- Text within both limits is never split.
+- Cuts prefer sentence-ending punctuation (`。！？!?`), then clause punctuation (`、，,;；`) and whitespace; never inside tag syntax. Scoped tags such as `<soft>` that span a cut are closed and reopened in each chunk. Chunks are sized to fit both limits; if a single unsplittable span still exceeds a limit it is kept as-is and the model's limit error applies (safety cap 512 chunks).
+- **Sequential synthesis and join**: chunks are synthesized one after another in order, each **independently** (never chained into continuation), and concatenated directly in order with no added silence. The card's voice effects, speed and trailing silence are then applied once to the joined audio.
+- **One output file**: the joined audio becomes the card's result (playable and usable in bundles). Whenever splitting occurred, one output file (WAV or MP3 per settings) is written to the export folder regardless of `auto_export`; non-split generation keeps the normal auto-export behavior.
+- The same model-limit split behavior applies to CLI `synth`, MCP `synthesize`, HTTP `/v1/irodori/synthesize` and `/v1/audio/speech` (`stream: false`), and each card of `synthesize_script`.
 - On failure an error is shown.
 
 ### 6.4 Generation settings (shared by all cards)
@@ -335,7 +341,7 @@ Expand **`Generation settings (all lines)`** (`▸ Generation settings (all line
 
 ### 6.7 Voice Effects (Volume, Pitch, Intonation, Pauses, Emotions)
 
-A per-card voice effects panel is available at the top of the Editor's scrollable area as **Voice effects (volume, pitch, intonation, pauses, emotion)** (a collapsible section, open by default; scrolling moves it together with the rest of the card settings). Controls are laid out as **vertical sliders side by side** — label above, vertical slider in the middle, numeric value box below — grouped into volume/pitch/intonation, short/long pauses and joy/anger/sadness. **Reset defaults** (button below the sliders) restores all values. You can also type exact values directly into the numeric boxes below each slider.
+A per-card voice effects panel is available in the **right tools panel** under **Selected: line N** as **Voice effects (volume, pitch, intonation, pauses, emotion)** (a collapsible section, open by default; scroll the right panel to see all controls). Controls are **vertical sliders in a row** (label above, vertical slider, value box below) for volume / pitch / intonation / short pause / long pause, then joy / anger / sadness.
 
 | Control | Default | Range | Implementation |
 |---|---:|---|---|
@@ -361,11 +367,14 @@ The **Dictionary** tab manages local text → reading replacements.
 
 <img src="images/en/05-dictionary.png" alt="Reading dictionary tab in English UI" width="500">
 
-**What you see in the screenshot:** a two-line explanation of tag handling at the top, then `Word:` and `Reading:` input boxes side by side with the **Add / Update** button on their right. In this screenshot no entries are registered yet, so the list area says `No entries.` Once entries exist they are listed below with a **Delete** button on each row. To use this tab in the left menu click **`Dictionary`** (`読み辞書` in Japanese UI).
+**What you see in the screenshot:** an explanation of tag handling at the top (`Replace written words with readings. Tags such as [...] and <soft> are preserved; the body text is replaced (including inside <soft>...</soft>). The original text is not modified.`), then the keyboard guide `Enter in Word → move to Reading (or register right away if both are filled). Enter in Reading → register and continue with the next entry. Click a word in the list to load it for editing.`, then **Word:** and **Reading:** input boxes with the **Add / Update** button. Three entries are registered in the screenshot (`今日花 → きょうか`, `日本 → にほん`, `明日 → あした`), each with a **Delete** button. Click a word or reading in the list to load it into the input boxes.
 
-
-- **Add / Update**: enter **Word** (≤100 chars) and **Reading** (≤200 chars) on one line. An existing word is overwritten.
-- **Delete**: press the **Delete** button in the table.
+- **Enter in Word**: if both Word and Reading are filled, the entry is saved immediately; otherwise focus moves to the Reading box.
+- **Enter in Reading**: registers the entry (requires both fields; an error message is shown if either is empty), clears both boxes and returns focus to Word for the next entry.
+- **IME**: Enter is ignored while Japanese IME conversion is in progress (non-empty preedit) and on the frame of an IME commit, so confirming a conversion does not submit the form.
+- **Add / Update**: enter **Word** (≤100 chars) and **Reading** (≤200 chars) on one line. An existing word is overwritten; a status message reports registration or update. Validation rejects empty fields, newlines, Word over 100 characters or Reading over 200 characters.
+- **Click to edit**: clicking a word or reading in the list loads that pair into the input boxes and focuses Reading.
+- **Delete**: press the **Delete** button in the row.
 - Stored in `config/reading_dictionary.json` as a JSON object: `{"word": "reading", ...}`.
 
 ### Application rules
@@ -534,7 +543,7 @@ Open **`Settings`** (`オプション設定`) in the left menu.
 
 <img src="images/en/06-settings.png" alt="Settings tab in English UI" width="500">
 
-**What you see in the screenshot**: `06-settings.png` is captured with **Output format** set to `MP3` so the MP3 quality panel is expanded. From the top are `Language` (`Japanese`), `Device` (`Auto (GPU first)`), and `Lightweight decoder (for PDD)` (`Standard (original decoder)`). Below them, from top to bottom, are `Color theme` (`Light`), `UI scale` (`110%` — the fresh-install default is `125%`), `Auto export` (checked), `Save location` (`Custom save location` unchecked, `Choose folder…` and the disabled `Absolute path` box), `File name pattern` (`Custom pattern` unchecked, showing `$連番$_$話者名$_$日付$` and the token list), `Save text` (unchecked), `Gap between lines in bundle WAV` (`0.00 s`), and **`Output format`** (`MP3`). Under it sits the expanded **`MP3 audio quality settings`** panel (`Bitrate mode: VBR (variable bitrate, recommended)`, `VBR quality: 2`, `Sample rate: Keep source sample rate`, `Channels: Mono (1 ch)`, and an `MP3` row label containing `Use bit reservoir` checked and `Joint stereo` checked but grayed out because Channels is mono) followed by the MP3 explanation text. The **Local HTTP API** box (`Start the API server automatically when the GUI starts (127.0.0.1 only)` unchecked, `Port: 9880`, **Start API server** enabled, **Stop API server** grayed out with `API server stopped`). With the MP3 panel expanded, the **Save settings** and **Unload model from memory** buttons appear when you scroll down slightly; selecting `WAV (24bit PCM)` hides the MP3 panel so they fit on one screen.
+**What you see in the screenshot**: `06-settings.png` is captured with **Output format** set to `MP3` and scrolled to the lower part of Settings (the UI scale shown is 110%; the fresh-install default is 125%). From the top edge the screenshot shows `Available tokens: $連番$ / $話者名$ / $テキスト$ / $日付$`, `Save text` (unchecked), `Gap between lines in bundle WAV` (`0.00 s`), **`Output format`** (`MP3`), the expanded **`MP3 audio quality settings`** panel (`Bitrate mode: VBR (variable bitrate, recommended)`, **`VBR quality: 0`**, `Sample rate: Keep source sample rate`, `Channels: Mono (1 ch)`, `Use bit reservoir` checked, `Joint stereo` checked but grayed out because Channels is mono, and the MP3 explanation), and the **Local HTTP API** box (`Start the API server automatically when the GUI starts (127.0.0.1 only)` unchecked, `Port: 9880`, **Start API server** enabled, **Stop API server** grayed out, `API server stopped`, then the authentication / Host / Origin note and the endpoint list). Above the scroll position are `Language`, `Device`, `Lightweight decoder (for PDD)`, `Color theme`, `UI scale`, `Auto export`, `Save location` and `File name pattern`.
 
 | Setting | Default | Description |
 |---|---|---|
@@ -1564,6 +1573,7 @@ The MCP server is a **separate process** that reads and writes workspace files d
 ```text
 Irodori-Rust-GUI/
 ├── irodori-rust.exe          Executable (bundled)
+├── md/                       Documentation (USAGE guides, images, changelog, release notes, benchmark report)
 ├── runtime/speech/           speech.cpp binaries (speech.exe / speech.dll / ggml*.dll; Vulkan/CPU)
 ├── runtime/speech-cuda/      speech.cpp binaries (CUDA; uses CUDA 13 runtime DLLs)
 ├── assets/
@@ -1611,7 +1621,7 @@ When unset, the app searches up to five parent folders of the executable for `ru
 | GUI fails to start with an initialization error such as `speech.cpp を初期化できません` / `Could not initialize speech.cpp` | Ensure `runtime/speech/speech.dll` and `ggml*.dll` exist with the expected layout. Move `runtime/speech` with the exe |
 | Model download fails | Check network, free disk space, and `curl.exe`. A leftover `.partial` resumes on retry. On SHA-256 mismatch the partial is deleted. Use Refresh in the Models tab |
 | Generation says a model is not downloaded | Download it from the Models tab (check the voice's model). The CLI attempts automatic download |
-| No GPU found / falls back to CPU | Pick a device explicitly in the top bar (e.g. `Vulkan1`), list devices with `irodori-rust.exe devices`, and update the Vulkan driver |
+| No GPU found / falls back to CPU | Pick a device explicitly in the top bar (e.g. `Vulkan1` or `CUDA0`), list devices with `irodori-rust.exe devices`, and update the Vulkan driver or the CUDA 13 runtime DLLs |
 | `音声生成に失敗しました` / `Audio generation failed` | Read the error. Typical causes: model unavailable, missing reference audio, token limit, duration limit |
 | "Text exceeds the model token limit (N tokens)" | Normally avoided by automatic splitting. If shown, an unsplittable long tag/segment is too large — shorten the text or tags |
 | "Audio was truncated at the generation limit" | Shorten or split the text; review `seconds` if set |
@@ -1657,7 +1667,7 @@ When unset, the app searches up to five parent folders of the executable for `ru
 ## 17. License and Credits
 
 - This project: **MIT License** ([LICENSE](../LICENSE))
-- Inference engine: **nyosegawa / speech.cpp v0.19.0** (MIT, GGML / Vulkan / CPU)
+- Inference engine: **nyosegawa / speech.cpp v0.19.0** (MIT, GGML / Vulkan / CUDA / CPU)
 - Models: **Aratako / Irodori-TTS-v5-Small, v5-Small-MF** (MIT), **DeNA / Irodori-TTS-v5-Small-PDD-4step, PDD-2step** (MIT), GGUF conversion by **sakasegawa** (MIT)
 - Font: **Zen Maru Gothic** (SIL OFL 1.1); Chinese UI and icons use Windows system fonts (Microsoft YaHei / Microsoft JhengHei / Segoe UI Symbol) loaded at runtime (not bundled)
 - Audio processing: **FFmpeg** (LGPL build used from the system)
