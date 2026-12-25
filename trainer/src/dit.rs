@@ -10,7 +10,7 @@ use crate::lora::LoraBank;
 struct AdaPart {
     down_t: Tensor,
     up_w_t: Tensor,
-    up_b: Tensor,
+    up_b: Var,
     down_name: String,
     up_name: String,
 }
@@ -87,11 +87,11 @@ pub struct FrozenDit {
     cond_t: [Tensor; 3],
     cond_names: [&'static str; 3],
     in_proj_w_t: Tensor,
-    in_proj_b: Tensor,
+    in_proj_b: Var,
     blocks: Vec<DitBlock>,
     out_norm: Tensor,
     out_proj_w_t: Tensor,
-    out_proj_b: Tensor,
+    out_proj_b: Var,
     pub dim: usize,
     pub heads: usize,
     pub head_dim: usize,
@@ -105,7 +105,7 @@ fn load_ada_part(m: &mut GgufModel, prefix: &str, device: &Device) -> Result<Ada
     Ok(AdaPart {
         down_t: m.load_f32(&format!("{prefix}.down"), device)?.t()?.contiguous()?,
         up_w_t: m.load_f32(&format!("{prefix}.up.weight"), device)?.t()?.contiguous()?,
-        up_b: m.load_f32(&format!("{prefix}.up.bias"), device)?,
+        up_b: Var::from_tensor(&m.load_f32(&format!("{prefix}.up.bias"), device)?)?,
         down_name: format!("{prefix}.down"),
         up_name: format!("{prefix}.up.weight"),
     })
@@ -140,7 +140,7 @@ impl FrozenDit {
         let cond1_t = m.load_f32("dit.cond.1", device)?.t()?.contiguous()?;
         let cond2_t = m.load_f32("dit.cond.2", device)?.t()?.contiguous()?;
         let in_proj_w_t = m.load_f32("dit.in_proj.weight", device)?.t()?.contiguous()?;
-        let in_proj_b = m.load_f32("dit.in_proj.bias", device)?;
+        let in_proj_b = Var::from_tensor(&m.load_f32("dit.in_proj.bias", device)?)?;
 
         let mut blocks = Vec::with_capacity(layers);
         for i in 0..layers {
@@ -194,7 +194,7 @@ impl FrozenDit {
 
         let out_norm = m.load_f32("dit.out_norm", device)?;
         let out_proj_w_t = m.load_f32("dit.out_proj.weight", device)?.t()?.contiguous()?;
-        let out_proj_b = m.load_f32("dit.out_proj.bias", device)?;
+        let out_proj_b = Var::from_tensor(&m.load_f32("dit.out_proj.bias", device)?)?;
 
         Ok(Self {
             cond_t: [cond0_t, cond1_t, cond2_t],
@@ -213,6 +213,34 @@ impl FrozenDit {
             eps,
             device: device.clone(),
         })
+    }
+
+    /// Every bias parameter of the official DiT (for PEFT `lora_bias="all"`):
+    /// `(official parameter name, GGUF tensor name, variable)`.
+    pub fn bias_vars(&self) -> Vec<(String, String, &Var)> {
+        let mut out: Vec<(String, String, &Var)> = vec![
+            ("in_proj.bias".to_string(), "dit.in_proj.bias".to_string(), &self.in_proj_b),
+            ("out_proj.bias".to_string(), "dit.out_proj.bias".to_string(), &self.out_proj_b),
+        ];
+        for (i, blk) in self.blocks.iter().enumerate() {
+            for &part in &["shift", "scale", "gate"] {
+                let attn_up = match part {
+                    "shift" => &blk.attn_ada.shift.up_b,
+                    "scale" => &blk.attn_ada.scale.up_b,
+                    _ => &blk.attn_ada.gate.up_b,
+                };
+                let mlp_up = match part {
+                    "shift" => &blk.ffn_ada.shift.up_b,
+                    "scale" => &blk.ffn_ada.scale.up_b,
+                    _ => &blk.ffn_ada.gate.up_b,
+                };
+                let gguf_attn = format!("dit.blk.{i}.attn_ada.{part}.up.bias");
+                let gguf_mlp = format!("dit.blk.{i}.ffn_ada.{part}.up.bias");
+                out.push((format!("blocks.{i}.attention_adaln.{part}_up.bias"), gguf_attn, attn_up));
+                out.push((format!("blocks.{i}.mlp_adaln.{part}_up.bias"), gguf_mlp, mlp_up));
+            }
+        }
+        out
     }
 
     /// Official `get_timestep_embedding` + `cond_module`: the shift / scale / gate base
@@ -252,7 +280,7 @@ impl FrozenDit {
         let part = |base: &Tensor, ap: &AdaPart| -> Result<Tensor> {
             let low = lin(lora, &silu(base)?, &ap.down_name, &ap.down_t)?;
             let up = lin(lora, &low, &ap.up_name, &ap.up_w_t)?;
-            Ok((up.broadcast_add(&ap.up_b)? + base)?)
+            Ok((up.broadcast_add(ap.up_b.as_tensor())? + base)?)
         };
         let shift = part(base_shift, &ada.shift)?;
         let scale = part(base_scale, &ada.scale)?;
@@ -284,7 +312,7 @@ impl FrozenDit {
 
         let (base_shift, base_scale, base_gate) = self.timestep_cond(t, lora)?;
         let mut x = lin(lora, &x_t, "dit.in_proj.weight", &self.in_proj_w_t)?
-            .broadcast_add(&self.in_proj_b)?;
+            .broadcast_add(self.in_proj_b.as_tensor())?;
 
         let attn_scale = 1.0 / (self.head_dim as f64).sqrt();
         let half_heads = self.heads / 2;
@@ -404,7 +432,7 @@ impl FrozenDit {
 
         let x_out = rms_norm_weighted(&x, &self.out_norm, self.eps)?;
         let v_pred = lin(lora, &x_out, "dit.out_proj.weight", &self.out_proj_w_t)?
-            .broadcast_add(&self.out_proj_b)?;
+            .broadcast_add(self.out_proj_b.as_tensor())?;
         (v_pred - v_target)?.sqr()?.mean_all()
     }
 

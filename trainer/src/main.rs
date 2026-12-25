@@ -4,6 +4,7 @@ mod gguf_loader;
 mod gguf_merge;
 mod lora;
 mod lora_job;
+mod optimizer;
 mod modernbert;
 mod speaker_enc;
 mod tokenizer;
@@ -37,6 +38,10 @@ const PROBE_TS: [f32; 3] = [0.25, 0.5, 0.75];
 struct TrainClipJob {
     text: String,
     latent_gguf: String,
+    #[serde(default)]
+    voice_captions: Vec<String>,
+    #[serde(default)]
+    style_captions: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -121,6 +126,40 @@ struct TrainJob {
     pretrained_text_encoder_lr: f64,
     #[serde(default = "default_drop")]
     duration_dropout: f64,
+    #[serde(default = "default_lora_dropout")]
+    lora_dropout: f64,
+    #[serde(default = "default_lora_bias")]
+    lora_bias: String,
+    #[serde(default = "default_optimizer")]
+    optimizer: String,
+    #[serde(default = "default_optimizer")]
+    pretrained_text_encoder_optimizer: String,
+    #[serde(default = "default_muon_momentum")]
+    muon_momentum: f64,
+    #[serde(default = "default_true")]
+    muon_nesterov: bool,
+    #[serde(default = "default_muon_ns_steps")]
+    muon_ns_steps: usize,
+    #[serde(default)]
+    muon_adjust_lr_fn: Option<String>,
+    #[serde(default = "default_save_every")]
+    save_every: usize,
+    #[serde(default = "default_checkpoint_best_n")]
+    checkpoint_best_n: usize,
+    #[serde(default)]
+    checkpoint_dir: Option<String>,
+    #[serde(default = "default_length_repeat")]
+    length_repeat: Vec<[usize; 2]>,
+    #[serde(default = "default_voice_prob_ref")]
+    voice_probability_with_reference: f64,
+    #[serde(default)]
+    gradient_checkpointing: bool,
+    #[serde(default)]
+    resume: Option<String>,
+    #[serde(default = "default_length_bucket_window")]
+    length_bucket_window_batches: usize,
+    #[serde(default = "default_true")]
+    length_bucket_enabled: bool,
     #[serde(default = "default_full_prob")]
     full_probability: f64,
     #[serde(default = "default_start_prob")]
@@ -134,6 +173,7 @@ struct TrainJob {
     #[serde(default = "default_ref_max")]
     ref_max_frames: usize,
     #[serde(default)]
+    #[allow(dead_code)]
     style_caption: Option<String>,
     clips: Vec<TrainClipJob>,
 }
@@ -153,6 +193,16 @@ fn default_valid_every() -> usize { 100 }
 fn default_max_clip_frames() -> usize { 1500 }
 fn default_max_prefix_frames() -> usize { 1500 }
 fn default_pretrained_lr() -> f64 { 1e-5 }
+fn default_lora_dropout() -> f64 { 0.0 }
+fn default_lora_bias() -> String { "none".to_string() }
+fn default_optimizer() -> String { "adamw".to_string() }
+fn default_muon_momentum() -> f64 { 0.95 }
+fn default_muon_ns_steps() -> usize { 5 }
+fn default_save_every() -> usize { 1000 }
+fn default_checkpoint_best_n() -> usize { 5 }
+fn default_length_repeat() -> Vec<[usize; 2]> { vec![[750, 4]] }
+fn default_voice_prob_ref() -> f64 { 0.25 }
+fn default_length_bucket_window() -> usize { 64 }
 fn default_full_prob() -> f64 { 0.9 }
 fn default_start_prob() -> f64 { 0.1 }
 fn default_target_max() -> f64 { 0.5 }

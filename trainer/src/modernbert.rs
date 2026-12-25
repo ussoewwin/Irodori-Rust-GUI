@@ -13,7 +13,7 @@
 //! - `mlp.Wi` [2i, h]         -> `ffn_act` (rows 0..i), `ffn_gate` (rows i..2i)
 //! - `mlp.Wo`                 -> `ffn_down`
 
-use candle_core::{Device, Result, Tensor, D};
+use candle_core::{Device, Result, Tensor, Var, D};
 use candle_nn::ops::silu;
 
 use crate::gguf_loader::GgufModel;
@@ -58,16 +58,17 @@ pub struct TextBackbone {
 /// Official `PretrainedConditionProjector` (projector + zero-initialized residual MLP)
 /// followed by the condition's output norm (`text.norm` / `caption.norm`).
 pub struct ConditionProjector {
+    proj_prefix: String,
     n_proj: String,
     n_up: String,
     n_down: String,
     proj_w: Tensor,
-    proj_b: Tensor,
+    proj_b: Var,
     res_norm: Tensor,
     res_up_w: Tensor,
-    res_up_b: Tensor,
+    res_up_b: Var,
     res_down_w: Tensor,
-    res_down_b: Tensor,
+    res_down_b: Var,
     out_norm: Tensor,
     norm_eps: f64,
 }
@@ -227,19 +228,31 @@ impl ConditionProjector {
     pub fn load(m: &mut GgufModel, proj: &str, device: &Device) -> Result<Self> {
         let norm_eps = m.meta_f32("irodori-tts.norm_eps")? as f64;
         Ok(Self {
+            proj_prefix: proj.to_string(),
             n_proj: format!("{proj}.proj.weight"),
             n_up: format!("{proj}.proj.res_up.weight"),
             n_down: format!("{proj}.proj.res_down.weight"),
             proj_w: m.load_f32(&format!("{proj}.proj.weight"), device)?.t()?.contiguous()?,
-            proj_b: m.load_f32(&format!("{proj}.proj.bias"), device)?,
+            proj_b: Var::from_tensor(&m.load_f32(&format!("{proj}.proj.bias"), device)?)?,
             res_norm: m.load_f32(&format!("{proj}.proj.res_norm"), device)?,
             res_up_w: m.load_f32(&format!("{proj}.proj.res_up.weight"), device)?.t()?.contiguous()?,
-            res_up_b: m.load_f32(&format!("{proj}.proj.res_up.bias"), device)?,
+            res_up_b: Var::from_tensor(&m.load_f32(&format!("{proj}.proj.res_up.bias"), device)?)?,
             res_down_w: m.load_f32(&format!("{proj}.proj.res_down.weight"), device)?.t()?.contiguous()?,
-            res_down_b: m.load_f32(&format!("{proj}.proj.res_down.bias"), device)?,
+            res_down_b: Var::from_tensor(&m.load_f32(&format!("{proj}.proj.res_down.bias"), device)?)?,
             out_norm: m.load_f32(&format!("{proj}.norm"), device)?,
             norm_eps,
         })
+    }
+
+    /// The three bias parameters of the official `PretrainedConditionProjector`.
+    pub fn bias_vars(&self) -> Vec<(String, String, &Var)> {
+        let e = format!("{}_encoder", self.proj_prefix);
+        let g = &self.proj_prefix;
+        vec![
+            (format!("{e}.projector.bias"), format!("{g}.proj.bias"), &self.proj_b),
+            (format!("{e}.residual_up.bias"), format!("{g}.proj.res_up.bias"), &self.res_up_b),
+            (format!("{e}.residual_down.bias"), format!("{g}.proj.res_down.bias"), &self.res_down_b),
+        ]
     }
 
     /// `text_norm(projector(state) + residual_down(silu(residual_up(residual_norm(state)))))`

@@ -100,6 +100,7 @@ pub fn merge_lora_to_gguf(
     out: &Path,
     bank: &LoraBank,
     duration_tensors: &[(String, Vec<f32>)],
+    bias_tensors: &[(String, Vec<f32>)],
 ) -> Result<()> {
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent)?;
@@ -142,6 +143,12 @@ pub fn merge_lora_to_gguf(
         })?;
         write_at(&mut f, loc, name, vals)?;
     }
+    for (name, vals) in bias_tensors {
+        let loc = locs.get(name).ok_or_else(|| {
+            candle_core::Error::Msg(format!("merge: unknown bias tensor {name}"))
+        })?;
+        write_at(&mut f, loc, name, vals)?;
+    }
     f.flush()?;
     drop(f);
     if out.is_file() {
@@ -159,9 +166,12 @@ pub fn write_adapter_dir(
     bank: &LoraBank,
     r: usize,
     alpha: f64,
+    dropout_p: f64,
     target_modules: &str,
     preset_name: Option<&str>,
-    duration_params: &[(String, Vec<f32>)],
+    duration_params: &[(String, Vec<usize>, Vec<f32>)],
+    bias_params: &[(String, Vec<usize>, Vec<f32>)],
+    bias_mode: &str,
 ) -> Result<()> {
     fs::create_dir_all(dir)?;
     let mut names: Vec<String> = Vec::new();
@@ -193,12 +203,16 @@ pub fn write_adapter_dir(
             &b_vals,
         );
     }
-    for (name, vals) in duration_params {
+    for (name, shape, vals) in duration_params {
         let pname = format!(
             "base_model.model.duration_predictor.modules_to_save.default.{}",
             name.strip_prefix("duration_predictor.").unwrap_or(name)
         );
-        push_f32(pname, vec![vals.len()], vals);
+        push_f32(pname, shape.clone(), vals);
+    }
+    // PEFT `bias != "none"`: the trained biases are saved with the adapter state.
+    for (name, shape, vals) in bias_params {
+        push_f32(format!("base_model.model.{name}"), shape.clone(), vals);
     }
 
     let views: Vec<(String, safetensors::tensor::TensorView)> = names
@@ -222,8 +236,8 @@ pub fn write_adapter_dir(
         "task_type": null,
         "r": r,
         "lora_alpha": alpha,
-        "lora_dropout": 0.0,
-        "bias": "none",
+        "lora_dropout": dropout_p,
+        "bias": bias_mode,
         "fan_in_fan_out": false,
         "inference_mode": true,
         "target_modules": target_modules,

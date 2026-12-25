@@ -11,11 +11,13 @@
 //!   official WSD / cosine learning-rate schedule.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
-use candle_core::backprop::GradStore;
 use candle_core::{Result, Tensor, Var};
 use rand::rngs::StdRng;
 use rand::Rng;
+use rand::SeedableRng;
 use regex::Regex;
 
 use crate::gguf_loader::GgufModel;
@@ -481,6 +483,10 @@ pub struct LoraBank {
     pub slots: Vec<LoraSlot>,
     /// GGUF tensor name -> (slot, row offset, row length).
     index: HashMap<String, (usize, usize, usize)>,
+    /// PEFT `lora_dropout`: applied to the module input before A while training.
+    dropout_p: f64,
+    training: AtomicBool,
+    dropout_rng: Mutex<StdRng>,
 }
 
 impl LoraBank {
@@ -492,11 +498,18 @@ impl LoraBank {
         spec: &TargetSpec,
         r: usize,
         alpha: f64,
+        dropout_p: f64,
+        seed: u64,
         rng: &mut StdRng,
         device: &candle_core::Device,
     ) -> Result<Self> {
         if r == 0 {
             return Err(candle_core::Error::Msg("lora_r must be > 0".to_string()));
+        }
+        if !(0.0..1.0).contains(&dropout_p) {
+            return Err(candle_core::Error::Msg(format!(
+                "lora_dropout must be in [0, 1), got {dropout_p}"
+            )));
         }
         let mut slots = Vec::new();
         let mut index = HashMap::new();
@@ -555,7 +568,18 @@ impl LoraBank {
                 "The LoRA target_modules spec adapts no module of this model.".to_string(),
             ));
         }
-        Ok(Self { slots, index })
+        Ok(Self {
+            slots,
+            index,
+            dropout_p,
+            training: AtomicBool::new(false),
+            dropout_rng: Mutex::new(StdRng::seed_from_u64(seed ^ 0x6c6f7261)),
+        })
+    }
+
+    /// `model.train()` / `model.eval()`: LoRA dropout is active only while training.
+    pub fn set_training(&self, on: bool) {
+        self.training.store(on, Ordering::Relaxed);
     }
 
     pub fn len(&self) -> usize {
@@ -593,6 +617,23 @@ impl LoraBank {
             return Ok(None);
         };
         let slot = &self.slots[si];
+        // PEFT LoraLayer.forward: `lora_dropout(x) @ lora_A^T @ lora_B^T * scaling`.
+        let p = self.dropout_p;
+        let x = if p > 0.0 && self.training.load(Ordering::Relaxed) {
+            let keep = 1.0 - p;
+            let scale = (1.0 / keep) as f32;
+            let n = x.elem_count();
+            let mask: Vec<f32> = {
+                let mut r = self.dropout_rng.lock().unwrap();
+                (0..n)
+                    .map(|_| if r.gen::<f64>() < keep { scale } else { 0.0 })
+                    .collect()
+            };
+            let mask = Tensor::from_vec(mask, x.shape().clone(), x.device())?;
+            x.broadcast_mul(&mask)?
+        } else {
+            x.clone()
+        };
         let xa = x
             .broadcast_matmul(&slot.a.as_tensor().t()?)?
             .affine(slot.scale, 0.0)?;
@@ -657,257 +698,6 @@ impl LoraSlot {
         let b_rows = b.narrow(0, row_offset, row_len)?;
         let delta = (b_rows.matmul(&a)? * self.scale)?;
         Ok((base_out_in + delta)?)
-    }
-}
-
-// ---------------------------------------------------------------------------------
-// AdamW (torch.optim.AdamW over parameter groups) and the LR schedule
-// ---------------------------------------------------------------------------------
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ParamGroup {
-    /// `main_decay` / `main_no_decay`: `learning_rate`.
-    Main,
-    /// `pretrained_text_encoder_*`: `pretrained_text_encoder_learning_rate`.
-    PretrainedBackbone,
-}
-
-struct ParamState {
-    var: Var,
-    m: Vec<f32>,
-    v: Vec<f32>,
-    step: u64,
-    wd: f64,
-    group: ParamGroup,
-    acc: Vec<f32>,
-    has_grad: bool,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct StepStats {
-    pub grad_norm: f64,
-}
-
-/// `torch.optim.AdamW(param_groups, weight_decay=0.0, betas=(0.9, 0.999), eps=1e-8)`:
-/// decoupled weight decay per group, a step count per parameter (a parameter whose
-/// gradient stayed `None` is skipped, as in PyTorch), preceded by `clip_grad_norm_`
-/// over all gradients.
-pub struct AdamW {
-    params: Vec<ParamState>,
-    beta1: f64,
-    beta2: f64,
-    eps: f64,
-}
-
-impl Default for AdamW {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl AdamW {
-    pub fn new() -> Self {
-        Self {
-            params: Vec::new(),
-            beta1: 0.9,
-            beta2: 0.999,
-            eps: 1e-8,
-        }
-    }
-
-    /// Register a trainable parameter; `wd` is the `weight_decay` of its group.
-    pub fn add_param(&mut self, var: &Var, wd: f64, group: ParamGroup) -> Result<()> {
-        let n = var.as_tensor().elem_count();
-        self.params.push(ParamState {
-            var: var.clone(),
-            m: vec![0.0; n],
-            v: vec![0.0; n],
-            step: 0,
-            wd,
-            group,
-            acc: vec![0.0; n],
-            has_grad: false,
-        });
-        Ok(())
-    }
-
-    pub fn num_params(&self) -> usize {
-        self.params.len()
-    }
-
-    pub fn total_elems(&self) -> usize {
-        self.params.iter().map(|p| p.acc.len()).sum()
-    }
-
-    /// `grad += scale * backward`: `zero_grad(set_to_none=True)` followed by
-    /// `(loss * scale).backward()`.
-    pub fn accumulate(&mut self, grads: &GradStore, scale: f64) -> Result<()> {
-        for p in self.params.iter_mut() {
-            if let Some(g) = grads.get(p.var.as_tensor()) {
-                let gv: Vec<f32> = g
-                    .to_device(&candle_core::Device::Cpu)?
-                    .flatten_all()?
-                    .to_vec1()?;
-                if gv.len() != p.acc.len() {
-                    return Err(candle_core::Error::Msg("AdamW gradient length mismatch".to_string()));
-                }
-                let s = scale as f32;
-                if !p.has_grad {
-                    for (a, &b) in p.acc.iter_mut().zip(gv.iter()) {
-                        *a = b * s;
-                    }
-                    p.has_grad = true;
-                } else {
-                    for (a, &b) in p.acc.iter_mut().zip(gv.iter()) {
-                        *a += b * s;
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Clip the global gradient norm to `max_grad_norm`, run one AdamW update, clear the
-    /// gradients. `main_lr` / `pretrained_lr` are the current group learning rates.
-    pub fn step(&mut self, main_lr: f64, pretrained_lr: f64, max_grad_norm: f64) -> Result<StepStats> {
-        let mut norm_sq = 0.0_f64;
-        let mut num_nonfinite = 0usize;
-        for p in &self.params {
-            if !p.has_grad {
-                continue;
-            }
-            for &g in &p.acc {
-                if g.is_finite() {
-                    norm_sq += (g as f64) * (g as f64);
-                } else {
-                    num_nonfinite += 1;
-                }
-            }
-        }
-        if num_nonfinite > 0 {
-            return Err(candle_core::Error::Msg(format!(
-                "Non-finite gradient values ({num_nonfinite}); training stopped instead of silently ignoring them."
-            )));
-        }
-        let grad_norm = norm_sq.sqrt();
-        // torch.nn.utils.clip_grad_norm_: coef = max_norm / (total_norm + 1e-6), applied
-        // to the gradients only when it is below 1.
-        let clip_coef = (max_grad_norm / (grad_norm + 1e-6)).min(1.0);
-        let clip = if clip_coef < 1.0 { clip_coef } else { 1.0 };
-
-        let (b1, b2, eps) = (self.beta1, self.beta2, self.eps);
-        for p in self.params.iter_mut() {
-            if !p.has_grad {
-                continue;
-            }
-            p.step += 1;
-            let lr = match p.group {
-                ParamGroup::Main => main_lr,
-                ParamGroup::PretrainedBackbone => pretrained_lr,
-            };
-            let bc1 = 1.0 - b1.powi(p.step as i32);
-            let bc2 = 1.0 - b2.powi(p.step as i32);
-            let step_size = lr / bc1;
-            let dev = p.var.device().clone();
-            let shape = p.var.shape().clone();
-            let mut w: Vec<f32> = p
-                .var
-                .as_tensor()
-                .to_device(&candle_core::Device::Cpu)?
-                .flatten_all()?
-                .to_vec1()?;
-            for i in 0..w.len() {
-                let g = (p.acc[i] as f64) * clip;
-                let mi = b1 * (p.m[i] as f64) + (1.0 - b1) * g;
-                let vi = b2 * (p.v[i] as f64) + (1.0 - b2) * g * g;
-                p.m[i] = mi as f32;
-                p.v[i] = vi as f32;
-                let mut val = w[i] as f64;
-                if p.wd != 0.0 {
-                    val *= 1.0 - lr * p.wd;
-                }
-                let denom = (vi / bc2).sqrt() + eps;
-                val -= step_size * (mi / denom);
-                w[i] = val as f32;
-            }
-            p.var.set(&Tensor::from_vec(w, shape, &dev)?)?;
-            for a in p.acc.iter_mut() {
-                *a = 0.0;
-            }
-            p.has_grad = false;
-        }
-        let _ = clip_coef;
-        Ok(StepStats { grad_norm })
-    }
-
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LrSchedule {
-    Cosine,
-    Wsd,
-}
-
-/// Port of `irodori_tts.optim.build_scheduler` + `ScalarLRScheduler`: one multiplier for
-/// every parameter group, `lr_lambda(last_step)`.
-#[derive(Clone, Copy, Debug)]
-pub struct LrScheduler {
-    kind: LrSchedule,
-    max_steps: usize,
-    warmup_steps: usize,
-    stable_steps: usize,
-    min_lr_scale: f64,
-    last_step: i64,
-}
-
-impl LrScheduler {
-    pub fn new(
-        kind: LrSchedule,
-        max_steps: usize,
-        warmup_steps: usize,
-        stable_steps: usize,
-        min_lr_scale: f64,
-    ) -> Self {
-        Self {
-            kind,
-            max_steps: max_steps.max(1),
-            warmup_steps,
-            stable_steps,
-            min_lr_scale: min_lr_scale.clamp(0.0, 1.0),
-            last_step: -1,
-        }
-    }
-
-    /// Verbatim port of the `lr_lambda` closure of `build_scheduler`.
-    pub fn lr_lambda(&self, s: i64) -> f64 {
-        let s = s.max(0) as i64;
-        let (w, st) = (self.warmup_steps as i64, self.stable_steps as i64);
-        if self.warmup_steps > 0 && s < w {
-            return (s + 1) as f64 / self.warmup_steps as f64;
-        }
-        let progress = if self.kind == LrSchedule::Cosine {
-            let denom = (self.max_steps as i64 - w).max(1);
-            (((s - w) as f64) / (denom as f64)).clamp(0.0, 1.0)
-        } else {
-            if s < w + st {
-                return 1.0;
-            }
-            let denom = (self.max_steps as i64 - w - st).max(1);
-            (((s - w - st) as f64) / (denom as f64)).clamp(0.0, 1.0)
-        };
-        let cosine = 0.5 * (1.0 + (std::f64::consts::PI * progress).cos());
-        self.min_lr_scale + (1.0 - self.min_lr_scale) * cosine
-    }
-
-    /// `ScalarLRScheduler.step()`: advance and return the current multiplier.
-    pub fn step(&mut self) -> f64 {
-        self.last_step += 1;
-        self.lr_lambda(self.last_step)
-    }
-
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn last_step(&self) -> i64 {
-        self.last_step
     }
 }
 
@@ -1190,64 +980,5 @@ mod tests {
         assert!(!is_pretrained_text_backbone_parameter(&format!("{p}null_speaker")));
     }
 
-    #[test]
-    fn wsd_schedule_follows_the_official_lr_lambda() {
-        // train_v5_small_lora.yaml: warmup 1000, stable 24000, max 30000, min_lr_scale 0.01.
-        let mut s = LrScheduler::new(LrSchedule::Wsd, 30000, 1000, 24000, 0.01);
-        assert_eq!(s.last_step(), -1);
-        assert!((s.step() - 1.0 / 1000.0).abs() < 1e-15); // the first optimizer step
-        assert!((s.step() - 2.0 / 1000.0).abs() < 1e-15);
-        assert!((s.lr_lambda(999) - 1.0).abs() < 1e-15);
-        assert!((s.lr_lambda(24999) - 1.0).abs() < 1e-15);
-        assert!((s.lr_lambda(25000) - 1.0).abs() < 1e-15); // progress 0
-        let want = |p: f64| 0.01 + 0.99 * 0.5 * (1.0 + (std::f64::consts::PI * p).cos());
-        assert!((s.lr_lambda(25001) - want(1.0 / 5000.0)).abs() < 1e-12);
-        assert!((s.lr_lambda(29999) - want(4999.0 / 5000.0)).abs() < 1e-12);
-        assert!(s.lr_lambda(29999) > 0.01);
-        let c = LrScheduler::new(LrSchedule::Cosine, 1000, 100, 400, 0.01);
-        assert!((c.lr_lambda(0) - 0.01).abs() < 1e-12);
-        assert!((c.lr_lambda(50) - 0.51).abs() < 1e-12);
-        assert!((c.lr_lambda(100) - want(0.0)).abs() < 1e-12);
-        assert!((c.lr_lambda(999) - want(899.0 / 900.0)).abs() < 1e-12);
-    }
 
-    #[test]
-    fn adamw_matches_the_pytorch_update() {
-        use candle_core::Device;
-        let w0 = [1.0_f32, -2.0, 0.5];
-        let v = Var::from_tensor(&Tensor::from_vec(w0.to_vec(), (3,), &Device::Cpu).unwrap()).unwrap();
-        let mut opt = AdamW::new();
-        opt.add_param(&v, 0.01, ParamGroup::Main).unwrap();
-        // loss = sum(3 * w): gradient 3 everywhere, norm 3*sqrt(3) > 1 -> clipped.
-        let loss = v.as_tensor().affine(3.0, 0.0).unwrap().sum_all().unwrap();
-        let grads = loss.backward().unwrap();
-        opt.accumulate(&grads, 1.0).unwrap();
-        let st = opt.step(1e-2, 1e-3, 1.0).unwrap();
-        assert!((st.grad_norm - 3.0 * 3.0f64.sqrt()).abs() < 1e-5);
-        let g = 3.0 / (3.0 * 3.0f64.sqrt() + 1e-6);
-        let got: Vec<f32> = v.as_tensor().flatten_all().unwrap().to_vec1().unwrap();
-        for (i, x) in got.iter().enumerate() {
-            let m_hat = g; // m / (1 - beta1) with m = 0.1 g
-            let v_hat = g * g; // v / (1 - beta2) with v = 0.001 g^2
-            let upd = 1e-2 * m_hat / (v_hat.sqrt() + 1e-8);
-            let want = (w0[i] as f64) * (1.0 - 1e-2 * 0.01) - upd;
-            assert!((*x as f64 - want).abs() < 1e-6, "{got:?}");
-        }
-        // A parameter whose gradient stays None is not stepped; the others are
-        // (and the pretrained group uses its own learning rate).
-        let u = Var::from_tensor(&Tensor::from_vec(vec![4.0_f32], (1,), &Device::Cpu).unwrap()).unwrap();
-        let w = Var::from_tensor(&Tensor::from_vec(vec![1.0_f32], (1,), &Device::Cpu).unwrap()).unwrap();
-        let mut opt = AdamW::new();
-        opt.add_param(&u, 0.0, ParamGroup::Main).unwrap();
-        opt.add_param(&w, 0.0, ParamGroup::PretrainedBackbone).unwrap();
-        let loss = (w.as_tensor() * 1.0).unwrap().sum_all().unwrap();
-        let grads = loss.backward().unwrap();
-        opt.accumulate(&grads, 1.0).unwrap();
-        opt.step(1e-2, 1e-3, 1e9).unwrap();
-        let u_after: Vec<f32> = u.as_tensor().flatten_all().unwrap().to_vec1().unwrap();
-        let w_after: Vec<f32> = w.as_tensor().flatten_all().unwrap().to_vec1().unwrap();
-        assert_eq!(u_after, vec![4.0]);
-        // First step reaches the group LR: w - lr_pretrained.
-        assert!((w_after[0] - (1.0 - 1e-3)).abs() < 1e-6, "{w_after:?}");
-    }
 }

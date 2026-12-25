@@ -3487,4 +3487,20 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "LoRA : {}",
         "LoRA: {}"
     ),
+    e!(
+        "Voice caption（任意・1行1候補）",
+        "Voice caption (optional, one candidate per line)",
+        "语音描述（可选，每行一个候选）",
+        "語音描述（選填，每行一個候選）",
+        "Légende de voix (facultatif, un candidat par ligne)",
+        "Leyenda de voz (opcional, un candidato por línea)"
+    ),
+    e!(
+        "Style caption（任意・1行1候補）",
+        "Style caption (optional, one candidate per line)",
+        "风格描述（可选，每行一个候选）",
+        "風格描述（選填，每行一個候選）",
+        "Légende de style (facultatif, un candidat par ligne)",
+        "Leyenda de estilo (opcional, un candidato por línea)"
+    ),
 ];

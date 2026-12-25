@@ -42,6 +42,12 @@ pub struct TrainClip {
     pub duration: f64,
     pub text: String,
     pub enabled: bool,
+    /// Per-clip voice caption candidates (official `voice_captions` list per row).
+    #[serde(default)]
+    pub voice_captions: Vec<String>,
+    /// Per-clip style caption candidates (official `style_captions` list per row).
+    #[serde(default)]
+    pub style_captions: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -88,6 +94,8 @@ pub struct SpeakerTrainConfig {
 struct TrainerClipSpec {
     text: String,
     latent_gguf: String,
+    voice_captions: Vec<String>,
+    style_captions: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -637,6 +645,8 @@ fn build_dataset_inner(
             duration: dur,
             text: String::new(),
             enabled: false,
+            voice_captions: Vec::new(),
+            style_captions: Vec::new(),
         });
     }
 
@@ -918,6 +928,8 @@ fn train_speaker_inner(
         job_clips.push(TrainerClipSpec {
             text: clip.text.trim().to_string(),
             latent_gguf: latent_gguf.to_string_lossy().into_owned(),
+            voice_captions: Vec::new(),
+            style_captions: Vec::new(),
         });
     }
 
@@ -1290,9 +1302,24 @@ fn train_lora_inner(
             });
             engine::build_voice_file(root, &model_gguf, &[wav.to_path_buf()], &latent_gguf, None, false)?;
         }
+        let legacy_style = cfg.dataset.style_caption.trim();
+        let style_captions: Vec<String> = if !clip.style_captions.is_empty() {
+            clip.style_captions.clone()
+        } else if !legacy_style.is_empty() {
+            vec![legacy_style.to_string()]
+        } else {
+            Vec::new()
+        };
         job_clips.push(TrainerClipSpec {
             text: clip.text.trim().to_string(),
             latent_gguf: latent_gguf.to_string_lossy().into_owned(),
+            voice_captions: clip
+                .voice_captions
+                .iter()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect(),
+            style_captions,
         });
     }
 
@@ -1320,7 +1347,18 @@ fn train_lora_inner(
         "output_safetensors": "",
         "output_gguf": out_gguf.to_string_lossy(),
         "adapter_dir": adapter_dir.to_string_lossy(),
-        "style_caption": if cfg.dataset.style_caption.trim().is_empty() { serde_json::Value::Null } else { serde_json::Value::String(cfg.dataset.style_caption.clone()) },
+        "checkpoint_dir": dataset_dir.join("lora_run").to_string_lossy(),
+        "optimizer": "adamw",
+        "pretrained_text_encoder_optimizer": "adamw",
+        "lora_dropout": 0.0,
+        "lora_bias": "none",
+        "save_every": 1000,
+        "checkpoint_best_n": 5,
+        "length_repeat": [[750, 4]],
+        "voice_probability_with_reference": 0.25,
+        "length_bucket_window_batches": 64,
+        "length_bucket_enabled": true,
+        "gradient_checkpointing": false,
         "lora_preset": cfg.preset,
         "lora_r": cfg.r.clamp(1, 256),
         "lora_alpha": cfg.alpha,
@@ -1538,6 +1576,8 @@ mod tests {
                 duration: 4.2,
                 text: "テスト発話です。".to_string(),
                 enabled: true,
+                voice_captions: Vec::new(),
+                style_captions: Vec::new(),
             }],
             output_safetensors: None,
         };

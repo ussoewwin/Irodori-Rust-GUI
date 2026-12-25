@@ -1848,6 +1848,38 @@ impl App {
                                             .desired_rows(2)
                                             .desired_width(ui.available_width()),
                                     );
+                                    let mut vc = clip.voice_captions.join("\n");
+                                    if ui
+                                        .add(
+                                            egui::TextEdit::multiline(&mut vc)
+                                                .desired_rows(1)
+                                                .desired_width(ui.available_width())
+                                                .hint_text(t("Voice caption（任意・1行1候補）")),
+                                        )
+                                        .changed()
+                                    {
+                                        clip.voice_captions = vc
+                                            .lines()
+                                            .map(|l| l.trim().to_string())
+                                            .filter(|l| !l.is_empty())
+                                            .collect();
+                                    }
+                                    let mut sc = clip.style_captions.join("\n");
+                                    if ui
+                                        .add(
+                                            egui::TextEdit::multiline(&mut sc)
+                                                .desired_rows(1)
+                                                .desired_width(ui.available_width())
+                                                .hint_text(t("Style caption（任意・1行1候補）")),
+                                        )
+                                        .changed()
+                                    {
+                                        clip.style_captions = sc
+                                            .lines()
+                                            .map(|l| l.trim().to_string())
+                                            .filter(|l| !l.is_empty())
+                                            .collect();
+                                    }
                                 });
                                 ui.add_space(2.0);
                             }

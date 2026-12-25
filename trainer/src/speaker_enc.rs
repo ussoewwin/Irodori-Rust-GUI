@@ -7,7 +7,7 @@
 //! `<enc>.blk.N.mlp.{w1,w2,w3}`) are read through a `LoraBank`; the forward stays
 //! differentiable when one is given.
 
-use candle_core::{Device, Result, Tensor, D};
+use candle_core::{Device, Result, Tensor, Var, D};
 use candle_nn::ops::{sigmoid, silu};
 
 use crate::gguf_loader::GgufModel;
@@ -37,9 +37,10 @@ struct LatentBlock {
 }
 
 pub struct LatentEncoder {
+    kind: String,
     in_name: String,
     in_proj_w_t: Tensor,
-    in_proj_b: Tensor,
+    in_proj_b: Var,
     blocks: Vec<LatentBlock>,
     out_norm: Tensor,
     pub dim: usize,
@@ -72,7 +73,7 @@ impl LatentEncoder {
 
         let in_proj_w_t =
             m.load_f32(&format!("{kind}.in_proj.weight"), device)?.t()?.contiguous()?;
-        let in_proj_b = m.load_f32(&format!("{kind}.in_proj.bias"), device)?;
+        let in_proj_b = Var::from_tensor(&m.load_f32(&format!("{kind}.in_proj.bias"), device)?)?;
         let out_norm = m.load_f32(&format!("{kind}.norm"), device)?;
 
         let mut blocks = Vec::with_capacity(layers);
@@ -104,6 +105,7 @@ impl LatentEncoder {
         }
 
         Ok(Self {
+            kind: kind.to_string(),
             in_name: format!("{kind}.in_proj.weight"),
             in_proj_w_t,
             in_proj_b,
@@ -117,6 +119,15 @@ impl LatentEncoder {
             eps,
             device: device.clone(),
         })
+    }
+
+    /// The in_proj bias of the official `LatentEncoder`.
+    pub fn bias_vars(&self) -> Vec<(String, String, &Var)> {
+        vec![(
+            format!("{}_encoder.in_proj.bias", self.kind),
+            format!("{}.in_proj.bias", self.kind),
+            &self.in_proj_b,
+        )]
     }
 
     /// Patch states `[P, dim]` (on the encoder's device) of one contiguous latent
