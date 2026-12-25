@@ -96,6 +96,7 @@ struct TrainerClipSpec {
     latent_gguf: String,
     voice_captions: Vec<String>,
     style_captions: Vec<String>,
+    sample_index: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -930,6 +931,7 @@ fn train_speaker_inner(
             latent_gguf: latent_gguf.to_string_lossy().into_owned(),
             voice_captions: Vec::new(),
             style_captions: Vec::new(),
+            sample_index: 0,
         });
     }
 
@@ -1310,9 +1312,16 @@ fn train_lora_inner(
         } else {
             Vec::new()
         };
+        let orig_sample_index = cfg
+            .dataset
+            .clips
+            .iter()
+            .position(|orig| orig.id == clip.id)
+            .unwrap_or(idx);
         job_clips.push(TrainerClipSpec {
             text: clip.text.trim().to_string(),
             latent_gguf: latent_gguf.to_string_lossy().into_owned(),
+            sample_index: orig_sample_index,
             voice_captions: clip
                 .voice_captions
                 .iter()

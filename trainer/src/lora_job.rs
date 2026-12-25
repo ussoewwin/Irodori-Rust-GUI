@@ -48,7 +48,7 @@ use crate::lora::{
 };
 use crate::modernbert::{ConditionProjector, TextBackbone};
 use crate::optimizer::{LrSchedule, LrScheduler, MuonConfig, Optimizer, ParamGroup};
-use crate::pyrandom::PyRandom;
+use crate::pyrandom::{PyRandom, TorchGen};
 use crate::speaker_enc::LatentEncoder;
 use crate::tokenizer::IrodoriTokenizer;
 use crate::{emit, sample_stratified_logit_normal_t, TrainJob};
@@ -73,6 +73,7 @@ struct TextVariant {
 }
 
 struct LoraClip {
+    sample_index: usize,
     text: TextVariant,
     text_notag: Option<TextVariant>,
     voice: Vec<TextVariant>,
@@ -98,14 +99,6 @@ struct TrainSampler {
     length_bucket: bool,
     drop_last: bool,
     seed: u64,
-}
-
-fn randperm(n: usize, rng: &mut StdRng) -> Vec<usize> {
-    let mut v: Vec<usize> = (0..n).collect();
-    if n > 1 {
-        v.shuffle(rng);
-    }
-    v
 }
 
 impl TrainSampler {
@@ -144,45 +137,42 @@ impl TrainSampler {
         }
     }
 
-    /// Micro-batches of one epoch, exactly as the official class iterates:
-    /// `randperm` -> truncate to drop_last target -> windows of `window_batches` batches
-    /// -> stable sort each window by length descending -> chunks of `batch_size` ->
-    /// shuffled batch order -> shuffled order inside each batch.
+    /// Micro-batches of one epoch, as the official `LengthGroupedSampler.__iter__`:
+    /// a single `torch.Generator` seeded with `seed + epoch` for all permutations
+    /// (`torch.randperm` over the shared generator): permutation of dataset reads ->
+    /// truncate to `drop_last` target -> windows of `window_batches` batches -> stable
+    /// sort by descending length -> batches of `batch_size` -> shuffled batch order ->
+    /// shuffled row order inside each batch (each drawn from the same `generator`).
     fn batches(&self, epoch: u64) -> Vec<Vec<usize>> {
         let ds = self.reads.len();
         let mut out = Vec::new();
         if ds == 0 {
             return out;
         }
-        let mut rng = StdRng::seed_from_u64(self.seed.wrapping_add(epoch));
-        let mut indices = randperm(ds, &mut rng);
+        let mut gen = TorchGen::from_seed(self.seed.wrapping_add(epoch));
+        let mut indices = gen.randperm(ds);
         let gb = self.batch_size;
         let target = if self.drop_last { (ds / gb) * gb } else { ds };
         indices.truncate(target);
-        if !self.length_bucket {
-            // length_bucket_enabled=false: plain shuffled chunks, per-batch shuffle kept.
-            for chunk in indices.chunks(gb) {
-                let mut batch = chunk.to_vec();
-                if batch.len() > 1 {
-                    let o = randperm(batch.len(), &mut rng);
-                    batch = o.into_iter().map(|i| chunk[i]).collect();
-                }
-                out.push(batch);
-            }
-            return out;
-        }
-        let window_size = (self.window_batches * gb).max(1);
+        let window_size = if self.length_bucket {
+            (self.window_batches * gb).max(gb)
+        } else {
+            usize::MAX
+        };
         for window_start in (0..indices.len()).step_by(window_size) {
             let end = (window_start + window_size).min(indices.len());
             let mut window: Vec<usize> = indices[window_start..end].to_vec();
-            window.sort_by(|&a, &b| self.lengths[b].cmp(&self.lengths[a]));
+            if self.length_bucket {
+                window.sort_by(|&a, &b| self.lengths[b].cmp(&self.lengths[a]));
+            }
             let chunks: Vec<Vec<usize>> = window.chunks(gb).map(|c| c.to_vec()).collect();
-            let order = randperm(chunks.len(), &mut rng);
-            for bi in order {
-                let mut batch = chunks[bi].clone();
+            let batch_order = gen.randperm(chunks.len());
+            for batch_index in batch_order {
+                let mut batch = chunks[batch_index].clone();
                 if batch.len() > 1 {
-                    let o = randperm(batch.len(), &mut rng);
-                    batch = o.into_iter().map(|i| chunks[bi][i]).collect();
+                    // official: order = torch.randperm(len(batch), generator=...) applied to batch
+                    let o = gen.randperm(batch.len());
+                    batch = o.into_iter().map(|i| chunks[batch_index][i]).collect();
                 }
                 out.push(batch);
             }
@@ -400,27 +390,87 @@ struct RowData {
 /// Sample one training (`validation = false`) or validation (`validation = true`) row,
 /// mirroring `LatentTextDataset._get_item`, `TTSCollator.encode_text_conditions` and
 /// `draw_condition_dropout`.
-#[allow(clippy::too_many_arguments)]
-fn sample_row(
+/// Dataset-side sample of one row (everything drawn with the per-item `PyRandom`,
+/// independent of the model RNG). Mirrors `LatentTextDataset._get_item`.
+struct SampledData {
+    w_start: usize,
+    w_target: usize,
+    w_prefix: usize,
+    ref_latent: Option<Tensor>,
+    notag: bool,
+    has_scoped_tag: bool,
+    voice_pick: Option<usize>,
+    style_pick: Option<usize>,
+}
+
+/// Model-side condition dropout masks of one row (`draw_condition_dropout` draws).
+struct DropMask {
+    vel_text: bool,
+    vel_speaker: bool,
+    vel_voice: bool,
+    vel_style: bool,
+    dur_speaker: bool,
+    dur_voice: bool,
+    dur_style: bool,
+}
+
+/// Verbatim port of `draw_condition_dropout` for one row, drawing every `torch.rand`
+/// unconditionally and in the official order:
+/// `use_voice` -> voice drop -> ref drop -> style drop -> text drop -> duration voice
+/// drop -> duration speaker drop -> duration style drop (`drop_text_style` gates the
+/// style and text draws, validation has it False).
+fn draw_drop_mask(job: &TrainJob, d: &SampledData, rng: &mut StdRng, validation: bool) -> DropMask {
+    let drop_text_style = !validation;
+    let has_voice = d.voice_pick.is_some();
+    let has_ref = d.ref_latent.is_some();
+    let mut draw = |p: f64| -> bool { rng.gen::<f64>() < p };
+    let r_use_voice = draw(job.voice_probability_with_reference);
+    let use_voice = has_voice && (!has_ref || r_use_voice);
+    let use_ref = has_ref && !use_voice;
+    let r_voice = draw(job.voice_condition_dropout);
+    let voice_drop = !use_voice || r_voice;
+    let r_speaker = draw(job.speaker_condition_dropout);
+    let speaker_drop = !use_ref || r_speaker;
+    let style_drop = if drop_text_style {
+        draw(if d.has_scoped_tag {
+            job.style_condition_dropout_tagged
+        } else {
+            job.style_condition_dropout
+        })
+    } else {
+        false
+    };
+    let text_drop = if drop_text_style { draw(job.text_condition_dropout) } else { false };
+    let r_d_voice = draw(job.duration_voice_dropout);
+    let d_voice_drop = !use_voice || r_d_voice;
+    let r_d_speaker = draw(job.duration_speaker_dropout);
+    let d_speaker_drop = !use_ref || r_d_speaker;
+    let d_style_drop = if drop_text_style { draw(job.duration_style_dropout) } else { false };
+    DropMask {
+        vel_text: !text_drop,
+        vel_speaker: use_ref && !speaker_drop,
+        vel_voice: use_voice && !voice_drop,
+        vel_style: !style_drop,
+        dur_speaker: use_ref && !d_speaker_drop,
+        dur_voice: use_voice && !d_voice_drop,
+        dur_style: !d_style_drop,
+    }
+}
+
+/// Dataset-side draws of one item with its deterministic seed
+/// (`f"{base_seed}:{epoch}:{sample_index}"` + `:{replica}` for a repeated read), in the
+/// official `_get_item` order: reference -> window -> voice choice -> style choice ->
+/// tag dropout.
+fn sample_data(
     clips: &[LoraClip],
     subset: &[usize],
     clip_idx: usize,
     job: &TrainJob,
-    encoders: &Encoders,
-    bank: &LoraBank,
     scope_open: &[i32],
-    device: &Device,
-    rng: &mut StdRng,
     dataset_key: &str,
-    t: f32,
     validation: bool,
-) -> Result<RowData> {
+) -> Result<SampledData> {
     let clip = &clips[clip_idx];
-    let latent_dim = clip.latent.dim(1)?;
-
-    // Official `LatentTextDataset._get_item` with `random.seed(key)`, in its draw order:
-    // (1) same-speaker reference (shuffle + uniform), (2) window sampling,
-    // (3) voice caption choice, (4) style caption choice, (5) tag dropout.
     let mut py = PyRandom::from_seed_str(dataset_key);
     let ref_latent = if subset.len() > 1 {
         build_reference_latent(
@@ -435,8 +485,6 @@ fn sample_row(
         None
     };
     let (w_start, w_target, w_prefix) = sample_window(clip.frames, &mut py, job);
-    // `random.choice(captions)`: the list is the candidates, or [""] when absent, so the
-    // draw is always taken.
     let voice_pick = {
         let n = clip.voice.len();
         let i = py.choice_index(n);
@@ -447,36 +495,56 @@ fn sample_row(
         let i = py.choice_index(n);
         if n == 0 { None } else { Some(i) }
     };
-    // `if self.tag_dropout and random.random() < self.tag_dropout:` (train only)
-    let tag_dropped = if !validation && job.tag_dropout > 0.0 {
-        let hit = py.random() < job.tag_dropout;
-        hit && clip.text_notag.is_some()
+    let notag = if !validation && job.tag_dropout > 0.0 {
+        py.random() < job.tag_dropout && clip.text_notag.is_some()
     } else {
         false
     };
-    let tv: &TextVariant = if tag_dropped {
+    Ok(SampledData {
+        w_start,
+        w_target,
+        w_prefix,
+        ref_latent,
+        notag,
+        has_scoped_tag: {
+            let ids = if notag {
+                clip.text_notag.as_ref().unwrap().ids.as_slice()
+            } else {
+                clip.text.ids.as_slice()
+            };
+            ids.iter().any(|id| scope_open.contains(&(*id as i32)))
+        },
+        voice_pick,
+        style_pick,
+    })
+}
+
+/// Build `RowData` from the pre-drawn data sample, dropout mask and (t, noise). Only
+/// encodes conditions; never touches `rng`.
+fn build_row(
+    clips: &[LoraClip],
+    clip_idx: usize,
+    d: &SampledData,
+    m: &DropMask,
+    noise: Tensor,
+    t: f32,
+    encoders: &Encoders,
+    bank: &LoraBank,
+    device: &Device,
+) -> Result<RowData> {
+    let clip = &clips[clip_idx];
+    let tv: &TextVariant = if d.notag {
         clip.text_notag.as_ref().unwrap()
     } else {
         &clip.text
     };
-    let has_scoped_tag = tv
-        .ids
-        .iter()
-        .any(|id| scope_open.contains(&(*id as i32)));
-
     let x0 = clip
         .latent
-        .narrow(0, w_start, w_target)?
+        .narrow(0, d.w_start, d.w_target)?
         .unsqueeze(0)?
         .to_device(device)?;
-    let noise = Tensor::from_vec(
-        normal_vec(w_target * latent_dim, rng),
-        (1, w_target, latent_dim),
-        device,
-    )?;
-
     let text_state = encoders.text_state(tv, bank, device)?;
-    let voice_state = match voice_pick {
+    let voice_state = match d.voice_pick {
         Some(i) => Some(encoders.caption_state(
             &clip.voice[i],
             &encoders.caption_proj,
@@ -486,7 +554,7 @@ fn sample_row(
         )?),
         None => None,
     };
-    let style_state = match style_pick {
+    let style_state = match d.style_pick {
         Some(i) => Some(encoders.caption_state(
             &clip.style[i],
             &encoders.style_proj,
@@ -496,13 +564,12 @@ fn sample_row(
         )?),
         None => None,
     };
-    let has_ref = ref_latent.is_some();
-    let speaker_states = match ref_latent {
-        Some(lat) => Some(encoders.speaker.encode_reference_dev(&lat, Some(bank))?),
+    let speaker_states = match &d.ref_latent {
+        Some(lat) => Some(encoders.speaker.encode_reference_dev(lat, Some(bank))?),
         None => None,
     };
-    let (prefix_state, prefix_positions) = if w_prefix > 0 && w_start >= w_prefix {
-        let pl = clip.latent.narrow(0, w_start - w_prefix, w_prefix)?;
+    let (prefix_state, prefix_positions) = if d.w_prefix > 0 && d.w_start >= d.w_prefix {
+        let pl = clip.latent.narrow(0, d.w_start - d.w_prefix, d.w_prefix)?;
         let pg = encoders.prefix.encode_latent_dev(&pl, Some(bank))?.unsqueeze(0)?;
         let p_len = pg.dim(1)?;
         let pos: Vec<u32> = (0..p_len).map(|i| (i * encoders.prefix.patch_size) as u32).collect();
@@ -510,53 +577,27 @@ fn sample_row(
     } else {
         (None, None)
     };
-
-    // draw_condition_dropout: the official code evaluates every `torch.rand(rows) < p`
-    // unconditionally before combining with `&`/`|`, so no draw is skipped.
-    let has_voice = voice_state.is_some();
-    let mut draw = |p: f64| -> bool { rng.gen::<f64>() < p };
-    let r_use_voice = draw(job.voice_probability_with_reference);
-    let use_voice = has_voice && (!has_ref || r_use_voice);
-    let use_ref = has_ref && !use_voice;
-    let r_voice = draw(job.voice_condition_dropout);
-    let voice_drop = !use_voice || r_voice;
-    let r_speaker = draw(job.speaker_condition_dropout);
-    let speaker_drop = !use_ref || r_speaker;
-    let style_threshold = if has_scoped_tag {
-        job.style_condition_dropout_tagged
-    } else {
-        job.style_condition_dropout
-    };
-    let style_drop = if validation { false } else { draw(style_threshold) };
-    let text_drop = if validation { false } else { draw(job.text_condition_dropout) };
-    let r_d_voice = draw(job.duration_voice_dropout);
-    let d_voice_drop = !use_voice || r_d_voice;
-    let r_d_speaker = draw(job.duration_speaker_dropout);
-    let d_speaker_drop = !use_ref || r_d_speaker;
-    let d_style_drop = if validation { false } else { draw(job.duration_style_dropout) };
-
-    let has_style = style_state.is_some();
     Ok(RowData {
         x0,
         noise,
         t,
         frames: clip.frames,
-        target_frames: w_target,
+        target_frames: d.w_target,
         text_state,
         text_ids: tv.ids.clone(),
         speaker_states,
         voice_state,
+        vel_style: m.vel_style && style_state.is_some(),
+        dur_style: m.dur_style && style_state.is_some(),
         style_state,
         prefix_state,
         prefix_positions,
-        target_start: w_prefix,
-        vel_text: !text_drop,
-        vel_speaker: use_ref && !speaker_drop,
-        vel_voice: use_voice && !voice_drop,
-        vel_style: has_style && !style_drop,
-        dur_speaker: use_ref && !d_speaker_drop,
-        dur_voice: use_voice && !d_voice_drop,
-        dur_style: has_style && !d_style_drop,
+        target_start: d.w_prefix,
+        vel_text: m.vel_text,
+        vel_speaker: m.vel_speaker,
+        vel_voice: m.vel_voice,
+        dur_speaker: m.dur_speaker,
+        dur_voice: m.dur_voice,
     })
 }
 
@@ -700,25 +741,28 @@ fn run_validation(
     let mut sum_mae = 0.0_f64;
     let mut rows = 0usize;
     for chunk in val_subset.chunks(bs) {
+        let samples: Vec<SampledData> = chunk
+            .iter()
+            .map(|&ci| {
+                sample_data(
+                    clips,
+                    val_subset,
+                    ci,
+                    job,
+                    ctx.scope_open,
+                    &format!("{}:0:{}", job.seed, clips[ci].sample_index),
+                    true,
+                )
+            })
+            .collect::<Result<Vec<_>>>()?;
+        // Official training_step order: dropout -> t -> noise.
+        let masks: Vec<DropMask> = samples.iter().map(|d| draw_drop_mask(job, d, rng, true)).collect();
         let ts = sample_stratified_logit_normal_t(chunk.len(), rng);
         for (k, &ci) in chunk.iter().enumerate() {
-            // validation dataset: epoch stays 0, and the item seed is the manifest
-            // index of the clip (`{base_seed}:0:{sample_index}`).
-            let dataset_key = format!("{}:0:{}", job.seed, ci);
-            let row = sample_row(
-                clips,
-                val_subset,
-                ci,
-                job,
-                encoders,
-                ctx.bank,
-                ctx.scope_open,
-                device,
-                rng,
-                &dataset_key,
-                ts[k],
-                true,
-            )?;
+            let sd = &samples[k];
+            let w = sd.w_target * clips[ci].latent.dim(1)?;
+            let noise = Tensor::from_vec(normal_vec(w, rng), (1, sd.w_target, clips[ci].latent.dim(1)?), device)?;
+            let row = build_row(clips, ci, sd, &masks[k], noise, ts[k], encoders, ctx.bank, device)?;
             let layout = layout_for(ctx, &row.text_ids);
             let out = row_loss(ctx, &row, &layout, None)?;
             sum_rf += out.rf.to_scalar::<f32>()? as f64;
@@ -980,7 +1024,7 @@ fn train_config_json(job: &TrainJob, run_dir: &Path, include_sampling: bool) -> 
     items.extend(vec![
         ("manifest_path", "".into()),
         ("output_dir", run_dir.to_string_lossy().into_owned().into()),
-        ("batch_size", job.batch_size.into()),
+        ("batch_size", job.batch_size.max(1).into()),
         ("num_workers", 0usize.into()),
         ("dataloader_persistent_workers", false.into()),
         ("dataloader_prefetch_factor", 2usize.into()),
@@ -1006,7 +1050,7 @@ fn train_config_json(job: &TrainJob, run_dir: &Path, include_sampling: bool) -> 
         ("warmup_steps", job.warmup_steps.into()),
         ("stable_steps", job.stable_steps.into()),
         ("min_lr_scale", job.min_lr_scale.into()),
-        ("max_steps", job.steps.into()),
+        ("max_steps", job.steps.max(1).into()),
         ("log_every", 100usize.into()),
         ("save_every", job.save_every.into()),
         ("checkpoint_best_n", job.checkpoint_best_n.into()),
@@ -1016,7 +1060,7 @@ fn train_config_json(job: &TrainJob, run_dir: &Path, include_sampling: bool) -> 
         ("progress_all_ranks", false.into()),
         ("precision", "bf16".into()),
         ("grad_clip_norm", 1.0.into()),
-        ("gradient_accumulation_steps", job.grad_accum.into()),
+        ("gradient_accumulation_steps", job.grad_accum.max(1).into()),
         ("max_text_len", MAX_TEXT_LEN.into()),
         ("max_voice_len", MAX_CAPTION_LEN.into()),
         ("max_style_len", MAX_CAPTION_LEN.into()),
@@ -1073,8 +1117,8 @@ fn train_config_json(job: &TrainJob, run_dir: &Path, include_sampling: bool) -> 
         ("wandb_mode", "online".into()),
         ("ddp_find_unused_parameters", true.into()),
         ("lora_enabled", true.into()),
-        ("lora_r", job.lora_r.into()),
-        ("lora_alpha", (job.lora_alpha.round() as i64).into()),
+        ("lora_r", job.lora_r.max(1).into()),
+        ("lora_alpha", (job.lora_alpha as i64).into()),
         ("lora_dropout", job.lora_dropout.into()),
         ("lora_bias", job.lora_bias.clone().into()),
         (
@@ -1284,7 +1328,7 @@ pub fn run_lora_job(job: &TrainJob) -> Result<()> {
     let ratio = |infos: &std::collections::HashMap<String, candle_core::quantized::gguf_file::TensorInfo>, name: &str, base: usize| -> f64 {
         infos
             .get(name)
-            .map(|i| ((i.shape.dims()[0] as f64 / base as f64) * 100.0).round() / 100.0)
+            .map(|i| i.shape.dims()[0] as f64 / base as f64)
             .unwrap_or(2.0)
     };
     let dims = ModelDims {
@@ -1326,8 +1370,9 @@ pub fn run_lora_job(job: &TrainJob) -> Result<()> {
 
     let preset_name = job.lora_preset.as_deref().unwrap_or("diffusion_attn");
     let spec = TargetSpec::resolve(preset_name)?;
+    // Same canonical values as train_config_json (lora.py int(lora_alpha), >=1 clamps).
     let lora_r = job.lora_r.max(1);
-    let lora_alpha = job.lora_alpha;
+    let lora_alpha = (job.lora_alpha as i64) as f64;
     let steps = job.steps.max(1);
     let grad_accum = job.grad_accum.max(1);
     let mut rng = StdRng::seed_from_u64(job.seed);
@@ -1414,6 +1459,7 @@ pub fn run_lora_job(job: &TrainJob) -> Result<()> {
     // ---------------------------------------------------------------- precompute clips
     let mut clips: Vec<LoraClip> = Vec::with_capacity(job.clips.len());
     for (idx, c) in job.clips.iter().enumerate() {
+        let orig_sample_index = c.sample_index.unwrap_or(idx);
         let text_str = c.text.as_str();
         if text_str.trim().is_empty() {
             return fail(format!("Row {idx}: empty text"));
@@ -1480,6 +1526,7 @@ pub fn run_lora_job(job: &TrainJob) -> Result<()> {
         let voice = make_captions(&c.voice_captions, "Voice: ", "voice")?;
         let style = make_captions(&c.style_captions, "Style: ", "style")?;
         clips.push(LoraClip {
+            sample_index: orig_sample_index,
             text,
             text_notag,
             voice,
@@ -1502,7 +1549,8 @@ pub fn run_lora_job(job: &TrainJob) -> Result<()> {
     // ---------------------------------------------------------------- train / val split
     // split_train_valid_indices: valid_count = max(1, int(n * ratio)), < n.
     let n = clips.len();
-    let mut perm = randperm(n, &mut rng);
+    let mut perm: Vec<usize> = (0..n).collect();
+    perm.shuffle(&mut rng);
     let valid_count = if job.valid_ratio > 0.0 {
         ((n as f64 * job.valid_ratio) as usize).max(1).min(n - 1)
     } else {
@@ -1737,31 +1785,48 @@ pub fn run_lora_job(job: &TrainJob) -> Result<()> {
             let batch = &batches[next_batch];
             next_batch += 1;
             bank.set_training(true);
+            // Official training_step order on the model RNG:
+            // (1) condition dropout for all rows, (2) t for all rows, (3) noise.
+            let data_samples: Vec<SampledData> = batch
+                .iter()
+                .map(|&read_idx| {
+                    let read = sampler.reads[read_idx];
+                    let ci = read.clip;
+                    let s_idx = clips[ci].sample_index;
+                    let dataset_key = if read.replica == 0 {
+                        format!("{}:{}:{}", job.seed, epoch, s_idx)
+                    } else {
+                        format!("{}:{}:{}:{}", job.seed, epoch, s_idx, read.replica)
+                    };
+                    sample_data(&clips, &train_subset, ci, job, &scope_open, &dataset_key, false)
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let masks: Vec<DropMask> = data_samples
+                .iter()
+                .map(|d| draw_drop_mask(job, d, &mut gen_rng, false))
+                .collect();
             let ts = sample_stratified_logit_normal_t(batch.len(), &mut gen_rng);
             let scale = 1.0 / (batch.len().max(1) as f64 * grad_accum as f64);
             for (k, &read_idx) in batch.iter().enumerate() {
                 let read = sampler.reads[read_idx];
                 let clip_idx = read.clip;
-                // official dataset seed: `f"{base_seed}:{epoch}:{sample_index}"`, with
-                // `:{replica}` appended for a repeated read (length_repeat).
-                let dataset_key = if read.replica == 0 {
-                    format!("{}:{}:{}", job.seed, epoch, clip_idx)
-                } else {
-                    format!("{}:{}:{}:{}", job.seed, epoch, clip_idx, read.replica)
-                };
-                let row = sample_row(
+                let latent_dim_c = clips[clip_idx].latent.dim(1)?;
+                let wt = data_samples[k].w_target;
+                let noise = Tensor::from_vec(
+                    normal_vec(wt * latent_dim_c, &mut gen_rng),
+                    (1, wt, latent_dim_c),
+                    &device,
+                )?;
+                let row = build_row(
                     &clips,
-                    &train_subset,
                     clip_idx,
-                    job,
+                    &data_samples[k],
+                    &masks[k],
+                    noise,
+                    ts[k],
                     &encoders,
                     &bank,
-                    &scope_open,
                     &device,
-                    &mut gen_rng,
-                    &dataset_key,
-                    ts[k],
-                    false,
                 )?;
                 cumulative_target_frames += row.target_frames as f64;
                 let layout = layout_for(&ctx, &row.text_ids);
@@ -1906,6 +1971,7 @@ pub fn run_lora_job(job: &TrainJob) -> Result<()> {
 
     // validation at the end when the last step was not a validation step
     if validation_enabled && step > 0 && step % job.valid_every != 0 {
+        let mut improved_final = false;
         let m = run_validation(
             &ctx,
             &clips,
@@ -1950,11 +2016,14 @@ pub fn run_lora_job(job: &TrainJob) -> Result<()> {
         }
         let better = best_val.map(|b| val_loss < b).unwrap_or(true);
         if better && job.checkpoint_best_n > 0 {
+            if val_loss < best_val.unwrap_or(f64::INFINITY) {
+                improved_final = true;
+            }
             best_val = Some(val_loss);
             best_step = step;
         }
         emit(&format!(
-            "train-lora-probe:step={step} rf={:.5} dur_huber={:.5} dur_mae={:.2} val={val_loss:.5} best_step={best_step} best={:.5} improved=false",
+            "train-lora-probe:step={step} rf={:.5} dur_huber={:.5} dur_mae={:.2} val={val_loss:.5} best_step={best_step} best={:.5} improved={improved_final}",
             m.rf,
             m.dur,
             m.mae,
@@ -2128,6 +2197,45 @@ mod tests {
         assert!(train["lora_alpha"].is_i64(), "lora_alpha must be an int: {:?}", train["lora_alpha"]);
         assert_eq!(train["lora_alpha"].as_i64().unwrap(), 32);
         assert!(model["text_special_tokens"].as_array().unwrap().len() == 14);
+    }
+
+    #[test]
+    fn sampler_uses_shared_torch_generator_and_config_uses_effective_values() {
+        // The same generator advances across the dataset permutation, batch order and
+        // within-batch order; verify batch multiset and window length sorting.
+        let lengths: Vec<usize> = (0..12).map(|i| 100 + (i * 53) % 300).collect();
+        let reads: Vec<TrainRead> = (0..12).map(|i| TrainRead { clip: i, replica: 0 }).collect();
+        let s = TrainSampler {
+            reads,
+            lengths: lengths.clone(),
+            batch_size: 3,
+            window_batches: 2,
+            length_bucket: true,
+            drop_last: true,
+            seed: 42,
+        };
+        let b1 = s.batches(0);
+        assert_eq!(b1, s.batches(0));
+        assert_ne!(b1, s.batches(1));
+        let mut flat: Vec<usize> = b1.iter().flatten().copied().collect();
+        flat.sort();
+        assert_eq!(flat, (0..12).collect::<Vec<_>>());
+
+        let mut job: TrainJob = serde_json::from_str(
+            r#"{"model_gguf":"m","output_safetensors":"","clips":[]}"#,
+        )
+        .unwrap();
+        job.lora_r = 0;
+        job.lora_alpha = 32.6;
+        job.batch_size = 0;
+        job.grad_accum = 0;
+        job.steps = 0;
+        let t = train_config_json(&job, Path::new("run"), true);
+        assert_eq!(t["lora_r"], 1);
+        assert_eq!(t["lora_alpha"], 32); // official int(alpha) truncation
+        assert_eq!(t["batch_size"], 1);
+        assert_eq!(t["gradient_accumulation_steps"], 1);
+        assert_eq!(t["max_steps"], 1);
     }
 
     #[test]

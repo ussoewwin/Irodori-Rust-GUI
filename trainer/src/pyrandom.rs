@@ -200,9 +200,107 @@ impl PyRandom {
     }
 }
 
+/// PyTorch CPU `CPUGeneratorImpl` (`engine_`: C++ `std::mt19937` seeded with a single
+/// 32-bit integer, `random()` = `engine_()` returning the raw 32-bit uint32).
+pub struct TorchGen {
+    mt: [u32; N],
+    index: usize,
+}
+
+impl TorchGen {
+    pub fn manual_seed(&mut self, seed: u64) {
+        self.mt[0] = seed as u32;
+        for i in 1..N {
+            let prev = self.mt[i - 1];
+            self.mt[i] = 1_812_433_253u32
+                .wrapping_mul(prev ^ (prev >> 30))
+                .wrapping_add(i as u32);
+        }
+        self.index = N;
+    }
+
+    pub fn from_seed(seed: u64) -> Self {
+        let mut g = Self {
+            mt: [0u32; N],
+            index: N,
+        };
+        g.manual_seed(seed);
+        g
+    }
+
+    pub fn next_u32(&mut self) -> u32 {
+        if self.index >= N {
+            for kk in 0..(N - M) {
+                let y = (self.mt[kk] & UPPER_MASK) | (self.mt[kk + 1] & LOWER_MASK);
+                self.mt[kk] = self.mt[kk + M] ^ (y >> 1) ^ if y & 1 != 0 { MATRIX_A } else { 0 };
+            }
+            for kk in (N - M)..(N - 1) {
+                let y = (self.mt[kk] & UPPER_MASK) | (self.mt[kk + 1] & LOWER_MASK);
+                self.mt[kk] = self.mt[kk + M - N] ^ (y >> 1) ^ if y & 1 != 0 { MATRIX_A } else { 0 };
+            }
+            let y = (self.mt[N - 1] & UPPER_MASK) | (self.mt[0] & LOWER_MASK);
+            self.mt[N - 1] = self.mt[M - 1] ^ (y >> 1) ^ if y & 1 != 0 { MATRIX_A } else { 0 };
+            self.index = 0;
+        }
+        let mut y = self.mt[self.index];
+        self.index += 1;
+        y ^= y >> 11;
+        y ^= (y << 7) & 0x9d2c_5680;
+        y ^= (y << 15) & 0xefc6_0000;
+        y ^= y >> 18;
+        y
+    }
+
+    /// Verbatim port of `randperm_cpu` (the `n < uint32_max / 20` branch used for every
+    /// realistic dataset size):
+    /// `r[i] = i; for i in 0..n-1 { z = generator->random() % (n - i); swap(r[i], r[z+i]); }`
+    /// Advances `self`'s MT19937 state (callers share one generator like the official
+    /// `LengthGroupedSampler.__iter__`).
+    pub fn randperm(&mut self, n: usize) -> Vec<usize> {
+        let mut r: Vec<usize> = (0..n).collect();
+        if n < 2 {
+            return r;
+        }
+        for i in 0..(n - 1) {
+            let z = (self.next_u32() as usize) % (n - i);
+            r.swap(i, z + i);
+        }
+        r
+    }
+
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpp_mt19937_and_torch_randperm_match_reference() {
+        // C++ std::mt19937(5489) canonical first five outputs.
+        let mut g = TorchGen::from_seed(5489);
+        assert_eq!(
+            (0..5).map(|_| g.next_u32()).collect::<Vec<u32>>(),
+            vec![3499211612, 581869302, 3890346734, 3586334585, 545404204]
+        );
+        // randperm_cpu algorithm reference values computed with the same MT19937 stream.
+        let cases = [
+            (0u64, vec![4, 1, 7, 5, 3, 9, 0, 8, 6, 2]),
+            (42u64, vec![2, 6, 1, 8, 4, 5, 0, 9, 3, 7]),
+            (12345u64, vec![0, 7, 1, 6, 4, 2, 8, 9, 5, 3]),
+        ];
+        for (seed, want) in &cases {
+            let mut g = TorchGen::from_seed(*seed);
+            assert_eq!(g.randperm(10), *want);
+        }
+        // Shared generator advances across successive calls (sampler behavior).
+        let mut shared = TorchGen::from_seed(7);
+        let a = shared.randperm(10);
+        let b = shared.randperm(10);
+        let mut fresh = TorchGen::from_seed(7);
+        assert_eq!(a, fresh.randperm(10));
+        assert_ne!(b, a);
+    }
+
 
     #[test]
     fn matches_python_313_vectors() {

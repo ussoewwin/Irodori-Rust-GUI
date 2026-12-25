@@ -43,6 +43,9 @@ struct TrainClipJob {
     voice_captions: Vec<String>,
     #[serde(default)]
     style_captions: Vec<String>,
+    /// Original row index in the source dataset (used for the official item seed).
+    #[serde(default)]
+    sample_index: Option<usize>,
 }
 
 #[derive(Debug, Deserialize)]
