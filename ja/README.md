@@ -23,8 +23,11 @@
   - 超高速 PDD-2（2 ステップ・F16 / Q8_0・DeNA 蒸留）— 同上（F16 約 2.85 GB）
 - 機能
   - **UI**: 6 言語（日本語 / English / 简体中文 / 繁體中文 / Français / Español）をオプション設定から即時切替・自動保存。UI の表示倍率（100 / 110 / 125 / 150%・即時反映）、Zen Maru Gothic 同梱＋中国語用に Windows の CJK フォントを利用
-  - **音声作成**: 3 ペイン構成のスタジオエディタ（左ナビ・中央のセリフカード一覧＋インライン文章編集・右の選択セリフ用ツールパネル）、話者選択、話し方（Style Caption・公式例文 24 件を UI 言語別に翻訳表示、ボイスデザインは公式例 20 件を同様に翻訳表示、適用するキャプション文は日本語）、右パネルの公式タグヘルパー（公式順の範囲タグ 7 ボタン＋`[...]`。範囲タグ内にカーソルがある状態で同じタグを押すと解除、別の範囲タグを押すと置き換え、「タグを外す」でカーソル位置のタグまたは選択範囲内のタグをまとめて削除。公式 `docs/tags.csv` からの頻度 tier 付き補完・タグ検査とヒント・公式のタグ付き例文 137 件のドロップダウン・公式仕様のタグ/キャプション解説）、続き生成、話速（FFmpeg atempo）、終了無音、全カード共通の生成設定（CFG、steps、seed、seconds、duration_scale など）を右パネルに配置、長文の自動分割（モデルのトークン上限・1 パス最大秒数 60 秒を超える場合のみ必要最小限に分割し、1 つずつ順番に生成して 1 つの音声ファイルに結合。上限内は分割しない）は「すべて生成」横の「長文を分割・生成・結合」トグル（`long_split_enabled`・既定 `false`）と各カードの同ボタンで制御、台本の自動保存、自動書き出し
-  - **声の登録・管理**: 手元の音声・動画（1〜120 秒）からのクローン登録（**人声のみ抽出（BGM・音楽除去）の独立回路を既定 ON で搭載**・TTS エンジンとは別プロセスで実行）、言葉からのボイスデザイン（候補生成 → 選択して登録）、名前・モデル・話し方・**アバター画像**の編集、音声差し替え、削除
+  - **音声作成**: 3 ペイン構成のスタジオエディタ（左ナビ・中央のセリフカード一覧＋インライン文章編集・右の選択セリフ用ツールパネル）、セリフごとの**話者ソース**（`登録済み話者` / `話者なし（自動）` / `声の説明から作成`。非話者ソースでは `モデル:` 選択と公式例 20 件付きの `声の説明（Voice Caption）` 欄を表示）、話し方（Style Caption・公式例文 24 件を UI 言語別に翻訳表示、ボイスデザインは公式例 20 件を同様に翻訳表示、適用するキャプション文は日本語）、右パネルの公式タグヘルパー（公式順の範囲タグ 7 ボタン＋`[...]`。範囲タグ内にカーソルがある状態で同じタグを押すと解除、別の範囲タグを押すと置き換え、「タグを外す」でカーソル位置のタグまたは選択範囲内のタグをまとめて削除。公式 `docs/tags.csv` からの頻度 tier 付き補完・タグ検査とヒント・公式のタグ付き例文 137 件のドロップダウン・公式仕様のタグ/キャプション解説）、続き生成、話速（FFmpeg atempo）、終了無音、全カード共通の生成設定（35 フィールド: CFG、steps、seed、`num_candidates` 1〜32、seconds、`duration_scale` 0.5〜2.0、`t_schedule_mode`（既定 `linear`／`sway`）、`max_seconds`、`max_ref_seconds`、`max_text_len`/`max_voice_len`/`max_style_len`、`trim_tail` と `tail_*` しきい値、`speaker_uncond_mode`、`speaker_kv_scale`/`speaker_kv_min_t`/`speaker_kv_max_layers`、`split_long_text` 既定 `true`）を右パネルに配置、長文の自動分割（モデルのトークン上限・1 パス最大秒数 60 秒を超える場合のみ、公式の引用符・小数点・スコープ考慮の境界と `normalize_text` で必要最小限に分割し、`seed + chunk_index` で 1 つずつ順番に生成、参照音声なしのときは 1 チャンク目から品質優先の話者アンカーを作成し、`chunk_pause_seconds` を挟んで 1 つの音声ファイルに結合。上限内は分割しない）は「すべて生成」横の「長文を分割・生成・結合」トグル（`long_split_enabled`・既定 `true`）と各カードの同ボタンで制御、完了カードのステージ別タイミング表示（ホバーで内訳）、台本の自動保存、自動書き出し
+  - **声の登録・管理**: 手元の音声・動画ファイル（複数可）または **`.gguf` 声ファイル**からのクローン登録（**時間の上限なし**。1 クリップ 0.2 秒以上・合計 0.5 秒以上、15〜60 秒推奨）— `＋ ファイルを追加…` で複数フォルダから追加（重複は大文字小文字を区別せず除外）、音声・動画・`.gguf` のドラッグ＆ドロップ、パス直接入力＋`追加` と `すべてクリア`、ファイルごとの秒数と合計を表示する順番付きキュー（`↑` / `↓` / `×`）、CPU 上の `speech.exe voice` による `.gguf` 声のコンパイル（複数 WAV 参照・Speaker Inversion の `.speaker.safetensors` 埋め込み・`参照ラウドネス` の標準 −16 LUFS／カスタム LUFS／元の音量を維持）、Voices タブの「▶ 試聴」用に最大 15 秒の `preview.wav` を保存、1 件または複数ファイルでの参照音声の差し替え、言葉からのボイスデザイン（候補生成 → 選択して登録）、名前・モデル・話し方・**アバター画像**の編集、削除、**人声のみ抽出（BGM・音楽除去）の独立回路（GUI 既定 ON）**（Mel-Band-RoFormer 声モデルを ONNX Runtime の CUDA Execution Provider／CPU 自動切替で実行）。参照音声がコーデックの上限を超える場合は speech.cpp の 3000 フレーム／120 秒の参照上限に自動で収めます（無音区間の詰め込みと発話区間の選択により、アプリの上限は 119 秒／2975 フレーム）
+  - **長文処理とテキスト正規化**: 公式 `normalize_text`（タグを保持した記号・ダッシュ・括弧・NFKC・省略記号の規則）と公式の境界優先分割（外側の文末 > 引用内の文末 > 句読点 > 空白。小数点・送達タグ・スコープタグ・外側スコープを考慮）。品質優先の話者アンキング（1 チャンク目のみ、2〜12 秒のきれいな発話抜粋、10 ms フェード、ピーク 0.95 以下、CPU で `--keep-loudness` により 1 回だけコンパイルし、以降のチャンクは `cfg_scale_speaker <= 3.0`・`speaker_kv_scale = None` で再利用）。`chunk_pause_seconds`（既定 0.0 秒で直結、`0.30 s (公式)` プリセットで 3 ms コサイン境界フェード付き 300 ms）、`max_ref_seconds`、`max_seconds`（10 ms フェードアウトで打ち切り）、リクエストごとのトークン上限（`max_text_len` / `max_voice_len` / `max_style_len`）
+  - **ローカル `.gguf` チェックポイント**: モデル選択欄横の `ローカル .gguf…`（音声作成・声の登録・声の編集）と CLI `--checkpoint`、HTTP API／MCP の `checkpoint`。ビルド済み `.gguf` 声ファイルは `speech.dll` へ直接渡します
+  - **ステージ別タイミング**: `StageTiming`（`model_load`・`reference_prepare`・`synthesize`・`chunk_XX`・`anchor_voice`・`join_chunks`・`post_process`・`total`）を CLI `[timings]`・HTTP `X-Irodori-Timings`・MCP `timings_ms`・GUI カードの所要時間（ホバーで内訳）に表示
   - **モデル**: 9 モデル（フルサイズ F16 を含む）の一覧・取得状況・ダウンロード（Range 再開・進捗・SHA-256 検証）・削除。左メニュー下部の表示は `モデル: X / 9 種`（取得済み数 / 総数）で、ローカルファイルの確認によりリアルタイムに更新されます
   - **読み辞書**: キーボード操作で登録（表記欄で Enter → 読み方欄へ移動、両方入力済みならそのまま登録。読み方欄で Enter → 登録して次の入力へ。IME 変換中の Enter は無視。一覧の語をクリックすると読み込んで編集）。`config/reading_dictionary.json` の登録・更新・削除（タグ表記 `[...]` / `<soft>` は壊さず本文に適用。`<soft>…</soft>` 内の本文も置換対象）
   - **元に戻す／やり直し**: 入力スナップショット（カード・生成設定・辞書 ON/OFF）を最大 100 段。カードの生成結果・状態はカード ID ごとに復元。ツールバーのボタンと `Ctrl+Z` / `Ctrl+Y`（`Ctrl+Shift+Z`）
@@ -41,17 +44,17 @@
 | メイン画面：「音声作成」タブ（エディタ・音声効果） | セリフの文章・話者・生成操作 |
 |---|---|
 | <a href="../md/images/ja/01-editor-effects.png"><img src="../md/images/ja/01-editor-effects.png" alt="音声作成タブと音声効果（日本語 UI）" width="500"></a> | <a href="../md/images/ja/02-editor-text.png"><img src="../md/images/ja/02-editor-text.png" alt="読み上げ文章・話者・生成ボタン（日本語 UI）" width="500"></a> |
-| 上部バー（`Irodori-Rust v1.0.3`）・ウサギロゴのある左メニュー・中央の台本ツールバー（**まとめWAV保存…**・**まとめMP3保存…**・**まとめZIP保存…** と **すべて生成**／**長文を分割・生成・結合** を含む）・インライン編集できるセリフカード・右のツールパネル（`選択中：セリフ 1`）に表示された **話者**・**話速**・**終了無音**・**話し方（Style Caption）** と公式例文・**前のセリフの続きとして生成**・**音声効果** の縦スライダー（音量・高さ・抑揚・短ポーズ）。 | 中央のセリフ一覧を **セリフ 2**・**セリフ 3** までスクロールした位置。各カードのインライン文章欄・推定長・**このセリフを生成**／**長文を分割・生成・結合** ボタンと、右パネルの選択セリフ設定・音声効果が写っています。 |
+| 上部バー（`Irodori-Rust v1.0.4`）・ウサギロゴのある左メニュー・中央の台本ツールバー（**まとめWAV保存…**・**まとめMP3保存…**・**まとめZIP保存…** と、チェックが入った **すべて生成** 横の **長文を分割・生成・結合** トグルを含む）・インライン編集できるセリフカード・右のツールパネル（`選択中：セリフ 1`）に表示された **話者ソース**（`登録済み話者`）・**話者**（`かわいい女の子（v5 Q5_K）`）・**話速**・**終了無音**・**話し方（Style Caption）** と公式例文・**前のセリフの続きとして生成**・**音声効果** の縦スライダー（音量・高さ・抑揚・短ポーズ）。 | 中央のセリフ一覧を **セリフ 2**・**セリフ 3** までスクロールした位置。各カードのインライン文章欄・推定長・**このセリフを生成**／**長文を分割・生成・結合** ボタンと、右パネルの選択セリフ設定・音声効果が写っています。 |
 
 | 「声の登録・管理」タブ | 「モデル」タブ |
 |---|---|
 | <a href="../md/images/ja/03-voices.png"><img src="../md/images/ja/03-voices.png" alt="声の登録・管理タブ（日本語 UI）" width="500"></a> | <a href="../md/images/ja/04-models.png"><img src="../md/images/ja/04-models.png" alt="モデルタブ（日本語 UI）" width="500"></a> |
-| 登録済みの声の一覧（図では 3 件・試聴／削除）と「新しい声を登録する」（名前・モデル・話し方）のうち、**手元の音声・動画からクローン登録（1〜120秒）** が開いた状態（音声・動画ファイル欄と「選ぶ…」、チェックが入った「人声のみ抽出（BGM・音楽を除去）」、初回モデル取得の説明、「この音声で登録」ボタンが写っています）と、その下の閉じたボイスデザインの折りたたみ。一覧で声をクリックすると「選択中の声を編集」（変更を保存・別の音声で置き換え・「人声のみ抽出で置き換え」チェック・アイコン設定）が現れます。 | 9 種の MIT モデル（フルサイズ F16 を含む）の取得状況（ダウンロード済み／未取得）、サイズ、「ダウンロード」「削除」ボタンと保存場所。 |
+| 登録済みの声の一覧（図では 3 件・試聴／削除）と「新しい声を登録する」（名前・**ローカル .gguf…** 付きのモデル・話し方）のうち、**手元の音声・動画からクローン登録（複数可）** が開いた状態（**＋ ファイルを追加…**・**すべてクリア**・**追加** 付きのパス欄・選択中のファイル一覧（`選択中: 2 件（WAV合計 56.2 秒）`・`↑`／`↓`／`×`）・**参照ラウドネス**（`標準 (-16 LUFS)`）・**参照上限秒数（0以下で無制限）**・チェックが入った「人声のみ抽出（BGM・音楽を除去）」・「この音声で登録」ボタンが写っています）と、その下の「Speaker Inversion 埋め込み（.speaker.safetensors）から登録」・閉じたボイスデザインの折りたたみ。一覧で声をクリックすると「選択中の声を編集」が現れます。 | 9 種の MIT モデル（フルサイズ F16 を含む）の取得状況（ダウンロード済み／未取得）、サイズ、「ダウンロード」「削除」ボタンと保存場所。 |
 
 | 「読み辞書」タブ | 「オプション設定」タブ |
 |---|---|
 | <a href="../md/images/ja/05-dictionary.png"><img src="../md/images/ja/05-dictionary.png" alt="読み辞書タブ（日本語 UI）" width="500"></a> | <a href="../md/images/ja/06-settings.png"><img src="../md/images/ja/06-settings.png" alt="オプション設定タブ（日本語 UI）" width="500"></a> |
-| タグを壊さない表記→読み方の置換。キーボード操作の説明（`表記欄で Enter → 読み方欄へ…`）・**表記:**／**読み方:** 入力欄と **登録 / 更新** ボタン・登録済み 3 件（各 **削除** ボタン付き）。一覧の語をクリックすると入力欄に読み込んで編集できます。 | 「出力形式」を `MP3` に設定し、下部へスクロールした状態：**テキスト保存**・**まとめWAVのセリフ間の無音**（`0.00 s`）・**出力形式**（`MP3`）・展開された **MP3 音質設定** パネル（**ビットレート方式: VBR（可変ビットレート・推奨）**・**VBR 品質: 0**・**サンプリングレート: 元のサンプリングレートのまま**・**チャンネル数: モノラル（1ch）**・**ビットリザーバを使う** ON・**ジョイントステレオ** はモノラル指定のためグレー・MP3 の説明文）・**ローカル HTTP API** 欄（**GUI 起動時に API サーバーを自動開始（127.0.0.1 のみ）** 未チェック・ポート `9880`・**API サーバーを開始**／**API サーバーを停止**・`API サーバー停止中`・認証トークンの注記・エンドポイント行）が写っています。言語・実行機器・軽量デコーダ・画面の配色・UI の表示倍率・自動書き出し・保存先・ファイル名パターンはスクロール位置より上にあります。 |
+| タグを壊さない表記→読み方の置換。キーボード操作の説明（`表記欄で Enter → 読み方欄へ…`）・**表記:**／**読み方:** 入力欄と **登録 / 更新** ボタン・登録済み 3 件（各 **削除** ボタン付き）。一覧の語をクリックすると入力欄に読み込んで編集できます。 | 「出力形式」を `MP3` に設定し、下部へスクロールした状態：**テキスト保存**（未チェック）・**まとめWAVのセリフ間の無音**（`0.00 s`）・**長文分割チャンク間の無音**（`0.00 s` と **`0.30 s (公式)`** ボタン）・**出力形式**（`MP3`）・展開された **MP3 音質設定** パネル（**ビットレート方式: VBR（可変ビットレート・推奨）**・**VBR 品質: 0**・**サンプリングレート: 元のサンプリングレートのまま**・**チャンネル数: モノラル（1ch）**・**ビットリザーバを使う** ON・**ジョイントステレオ** はモノラル指定のためグレー・MP3 の説明文）・**ローカル HTTP API** 欄（**GUI 起動時に API サーバーを自動開始（127.0.0.1 のみ）** 未チェック・ポート `9880`・**API サーバーを開始**／**API サーバーを停止**・`API サーバー停止中`・認証トークンの注記・エンドポイント行）・**設定を保存**／**モデルをメモリから解放** と実行機器の注記が写っています。言語・実行機器・軽量デコーダ・画面の配色・UI の表示倍率・自動書き出し・保存先・ファイル名パターンはスクロール位置より上にあります。 |
 
 各画面の詳しい操作手順（同じ日本語 UI の画像つき）は **[使用解説書（日本語）](../md/USAGE.ja.md)** に掲載しています。
 
@@ -99,6 +102,14 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 .\irodori-rust.exe synth --model irodori-tts-v5-pdd4:q8_0 `
   --text "[cheerful, animated]おはようございます！" `
   --voice-caption "明るい声の若い女性" --style-caption "元気よく話す" --out outputs/pdd4.wav
+
+# ローカル .gguf チェックポイントで 4 候補を生成（seed + 100000 * i）
+.\irodori-rust.exe synth --model irodori-tts-v5:q5_k --checkpoint models\my\custom.gguf `
+  --text "おはようございます。" --num-candidates 4 --out outputs\candidate.wav
+
+# 複数の参照ファイルを CPU 上でまとめてコンパイルし、元の音量を維持
+.\irodori-rust.exe synth --model irodori-tts-v5:q5_k --ref-wavs ref_a.wav ref_b.wav `
+  --ref-normalize-db none --text "おはようございます。" --out outputs\multi_ref.wav
 
 # 試聴再生（WASAPI / MCI フォールバック）
 .\irodori-rust.exe play outputs\hello.wav
@@ -164,6 +175,8 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 
 すべてのリクエストに、サーバー起動ごとに生成される認証トークンが必要です。`Authorization: Bearer <token>` または `X-Irodori-Token: <token>` を付けて送信してください。サーバー稼働中は **オプション設定 → ローカル HTTP API** にトークンが表示され（コピーボタンあり）、`irodori-rust serve` は起動時にトークンを出力します。トークンが無い・不一致の場合は HTTP 401 を返します。`Host` ヘッダはループバック（`127.0.0.1`・`localhost`・`[::1]`、ポート任意）のみ許可し、`Origin` ヘッダがある場合はローカルの `http://` オリジンのみ許可します（それ以外は HTTP 403）。トークンは起動ごとに変わり、設定ファイルには保存しません。
 
+非ストリーミング応答には `X-Sample-Rate`・`X-TTS-Seed`・`X-Irodori-Timings`（`stage=ms,...`。`model_load`・`reference_prepare`・`synthesize`・`chunk_XX`・`anchor_voice`・`join_chunks`・`post_process`・`total`）が含まれます。
+
 | メソッド | パス | 内容 |
 |---|---|---|
 | GET | `/healthz` `/health` | ヘルス JSON |
@@ -180,10 +193,14 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 
 | フィールド | 既定 | 説明 |
 |---|---|---|
-| `text` / `input` | 必須 | 読み上げ文章（1〜4096 文字） |
-| `model` | `irodori-tts-v5:q5_k` | 9 モデル ID（`irodori-tts-v5:f16` など F16 を含む）のいずれか（大小無視・別名: `f16`/`fp16`→標準 F16、`pdd-4`, `pdd_4`, `v5-mf`, `Q5_K`, `q8` など） |
+| `text` / `input` | 必須 | 読み上げ文章（1〜200,000 文字） |
+| `model` | `irodori-tts-v5:q5_k` | 9 モデル ID（`irodori-tts-v5:f16` など F16 を含む）のいずれか、またはローカル `.gguf` パス（大小無視・別名: `f16`/`fp16`→標準 F16、`pdd-4`, `pdd_4`, `v5-mf`, `Q5_K`, `q8` など） |
+| `checkpoint` | なし | ローカル `.gguf` チェックポイントのパス（`model` より優先） |
 | `voice` / `voice_id` | なし | 登録話者の名前または ID（参照音声と話し方を流用） |
-| `reference_audio` / `ref_wav` | なし | 参照音声・動画ファイルのパス（動画は音声トラックを抽出・プロジェクトルート相対または絶対・最大 1 件） |
+| `reference_audio` / `ref_wav` | なし | 参照音声・動画ファイルのパス（動画は音声トラックを抽出・プロジェクトルート相対または絶対）。配列で複数指定すると `ref_wavs` としてまとめてコンパイルされます |
+| `ref_wavs` | なし | 複数の参照音声・動画・`.gguf` パスの JSON 配列（CPU 上の `speech.exe voice` で順に連結） |
+| `ref_embed` | なし | Speaker Inversion 埋め込み（`.speaker.safetensors`）のパス |
+| `ref_normalize_db` | なし | 参照音声コンパイル時の目標ラウドネス（LUFS）。`"none"` で元の音量を維持 |
 | `extract_voice` | なし（種類で自動） | `voice` / `voice_id` を省略して `reference_audio` で直接クローンする場合の人声抽出（BGM・音楽除去）。省略時は動画ファイルなら `true`、音声ファイルなら `false`（登録話者の参照音声を使うときは省略時に人声抽出しません） |
 | `voice_caption` | なし | 言葉からの声作成（参照音声とは併用不可・v5-MF では不可） |
 | `style_caption` / `instructions` | なし | 話し方（Style Caption） |
@@ -191,7 +208,8 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 | `seed` | なし | シード（0〜2^53-1） |
 | `steps` / `num_steps` | モデル既定 | ステップ数 |
 | `seconds` | なし | 固定長（秒） |
-| `duration_scale`, `cfg_scale_*`, `cfg_guidance_mode`, `cfg_min_t*`, `cfg_max_t`, `sway_coeff`, `speaker_kv_scale`, `truncation_factor`, `rescale_k`, `rescale_sigma` | 既定値 | 生成設定 |
+| `duration_scale`, `cfg_scale_*`, `cfg_guidance_mode`, `cfg_min_t*`, `cfg_max_t`, `sway_coeff`, `t_schedule_mode`, `speaker_uncond_mode`, `speaker_kv_scale`, `speaker_kv_min_t`, `speaker_kv_max_layers`, `truncation_factor`, `rescale_k`, `rescale_sigma`, `trim_tail`（または `keep_tail`）, `tail_window_size`, `tail_std_threshold`, `tail_mean_threshold`, `max_seconds`, `split_long_text`, `max_ref_seconds`, `max_text_len`, `max_voice_len`, `max_style_len` | 既定値 | 生成設定（`duration_scale` 0.5〜2.0、`t_schedule_mode` 既定 `linear`／`sway`、`split_long_text` 既定 `true`、`trim_tail` 既定 `true`＝`keep_tail: false`、`max_seconds` 0.5〜60、トークン上限 1〜4096）。対象条件が空の CFG オプションは speech.dll へのリクエストから省略されます |
+| `chunk_pause_seconds` | `settings.chunk_pause_seconds` | 0.0〜2.0。長文分割チャンク間の無音秒数（0.0 で直結、0.3 で公式既定） |
 | `codec_decoder` | 設定値 | `original` / `w768-48k` / `w384-48k` |
 | `device` | 設定値 | `auto` / `gpu` / `cpu` / デバイス名 |
 | `speed` | 1.0 | 0.75〜1.5（FFmpeg atempo・**`stream=true` では未対応**） |
@@ -356,7 +374,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
     "serverInfo": {
       "name": "irodori-rust",
       "title": "Irodori-Rust-GUI",
-      "version": "1.0.3"
+      "version": "1.0.4"
     },
     "instructions": "Irodori-Rust-GUI MCP server for local Irodori-TTS v5 speech synthesis. ..."
   }
@@ -451,6 +469,8 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 
 `model` を受け取る引数はすべて、**大文字小文字を区別せず**、正規 ID・下記の別名のいずれかで指定できます（`models::map_model_alias` が HTTP API と共通で処理します）。
 
+さらに、すべての `model` 引数は**ローカル `.gguf` ファイルのパス**（絶対パス、またはワークスペースルート基準の相対パス）も受け付けます。パスは小文字化・別名変換されず、そのまま使われます。`checkpoint` 引数を持つツールでは `checkpoint` が `model` より優先されます。
+
 | 正規モデル ID（戻り値の `model` にはこの ID が入る） | 受け付ける別名（すべて大小無視） |
 |---|---|
 | `irodori-tts-v5:f16`（**フルサイズ・最大精度**） | **`f16`・`fp16`・`full`・`fullsize`**（正規 ID も `IRODORI-TTS-V5:F16` など大小無視で可） |
@@ -473,32 +493,50 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 | フィールド | 型 | 範囲 | デフォルト（`Generation::default()`） |
 |---|---|---|---|
 | `steps` | integer | 1〜120 | キー省略で未指定（モデル既定：標準 v5（F16 / Q8_0 / Q5_K）は 40、v5-MF / PDD-4（F16 / Q8_0）は 4、PDD-2（F16 / Q8_0）は 2） |
-| `duration_scale` | number | 0.5〜1.5 | `1.0` |
+| `duration_scale` | number | 0.5〜2.0 | `1.0` |
 | `seed` | integer | 0〜9007199254740991（2^53−1） | キー省略でランダム（戻り値の `seed` に実際に使われた値が入ります） |
+| `num_candidates` | integer | 1〜32 | `1`（候補 `i` は `seed + 100000 * i`。`synthesize` 参照） |
 | `cfg_scale_text` | number | 0〜10 | `3.0`（標準 v5 のみ有効） |
-| `cfg_scale_speaker` | number | 0〜10 | `5.0`（標準 v5 のみ） |
-| `cfg_scale_voice` | number | 0〜10 | `3.0`（標準 v5 のみ。内部では `cfg_scale_voice_caption` として渡されます） |
-| `cfg_scale_style` | number | 0〜10 | `5.0`（標準 v5 のみ。内部では `cfg_scale_instructions` として渡されます）。0 より大きい非既定値にする場合は空でない Style Caption が必要（下記注記） |
+| `cfg_scale_speaker` | number | 0〜10 | `5.0`（標準 v5 のみ。話者条件が無い場合は speech.dll へのリクエストから省略） |
+| `cfg_scale_voice` | number | 0〜10 | `3.0`（標準 v5 のみ。内部では `cfg_scale_voice_caption` として渡され、`voice_caption` が空なら省略） |
+| `cfg_scale_style` | number | 0〜10 | `5.0`（標準 v5 のみ。内部では `cfg_scale_instructions` として渡され、Style Caption が空なら省略） |
 | `cfg_scale_tag` | number | 0〜10 | `5.0`（標準 v5 のみ） |
 | `cfg_guidance_mode` | string | `"independent"` / `"alternating"` | `"independent"` |
 | `cfg_min_t` | number | 0〜1 | `0.5` |
 | `cfg_max_t` | number | 0〜1 | `1.0` |
-| `cfg_min_t_voice` | number | 0〜1 | `0.7` |
-| `cfg_min_t_style` | number | 0〜1 | `0.7` |
+| `cfg_min_t_voice` | number | 0〜1 | `0.7`（`voice_caption` が空なら省略） |
+| `cfg_min_t_style` | number | 0〜1 | `0.7`（Style Caption が空なら省略） |
 | `cfg_min_t_tag` | number | 0〜1 | `0.7` |
-| `sway_coeff` | number | -1〜1.5 | `-1.0` |
+| `t_schedule_mode` | string | `"linear"` / `"sway"` | `"linear"`（`sway_coeff = 0.0` の均等グリッドを送ります） |
+| `sway_coeff` | number | -1〜1.5 | `-1.0`（`t_schedule_mode` が `"sway"` のときだけ送ります） |
 | `seconds` | number | 0.5〜60 | キー省略で自動長さ |
-| `speaker_kv_scale` | number | 0.01〜10 | キー省略で未指定（モデル既定） |
-| `truncation_factor` | number | 0.01〜10 | キー省略で未指定（モデル既定） |
-| `rescale_k` | number | 0.01〜100 | キー省略で未指定 |
-| `rescale_sigma` | number | 0.01〜100 | キー省略で未指定 |
+| `max_seconds` | number | 0.5〜60 | キー省略でモデルの 1 パス上限（60 秒）。指定すると自動分割を無効化し、出力を 10 ms コサイン フェードアウトで打ち切ります |
+| `split_long_text` | boolean | — | `true`（モデル上限を超えるテキストを自動分割） |
+| `max_ref_seconds` | number | 有限値。`<= 0` で上限解除 | キー省略で参照音声の長さ上限なし |
+| `max_text_len` | integer | 1〜4096 | キー省略でモデルの `max_text_tokens` 上限（指定値はモデル上限にクランプ） |
+| `max_voice_len` | integer | 1〜4096 | キー省略で `256` |
+| `max_style_len` | integer | 1〜4096 | キー省略で `256` |
+| `speaker_uncond_mode` | string | `"mask"` / `"noise"` | `"mask"` |
+| `speaker_kv_scale` | number | 0.01〜10 | キー省略でモデル既定（話者条件があるときだけ送信） |
+| `speaker_kv_min_t` | number | 0〜1 | キー省略で speech.cpp 既定（`0.9`。`speaker_kv_scale` 指定時のみ送信） |
+| `speaker_kv_max_layers` | integer | 1〜12 | キー省略で speech.cpp 既定（`12`。`speaker_kv_scale` 指定時のみ送信） |
+| `truncation_factor` | number | 0.01〜10 | キー省略でモデル既定 |
+| `rescale_k` | number | 0.01〜100 | キー省略で無効 |
+| `rescale_sigma` | number | 0.01〜100 | キー省略で無効 |
+| `trim_tail` | boolean | — | `true`（speech.dll の `keep_tail = !trim_tail` に対応） |
+| `tail_window_size` | integer | 1〜1500 | `20` |
+| `tail_std_threshold` | number | 1e-6〜10 | `0.05` |
+| `tail_mean_threshold` | number | 1e-6〜10 | `0.1` |
 
- ⚠️ speech.cpp は各 CFG の対象条件が存在する場合にのみその値を受け付けます（`cfg_scale_speaker` は参照音声、`cfg_scale_voice` は `voice_caption`、`cfg_scale_style` は空でない Style Caption が必要）。対象条件が空のときに既定値と異なる値（0 より大きい値）を指定すると、合成が `a request without ... has nothing for ... to guide by`（または `no speaker condition`）で失敗します。
+**条件付き CFG 送信**: `engine::build_options` は条件が存在するときだけ条件固有のオプションを送ります — `cfg_scale_speaker`・`speaker_uncond_mode`・`speaker_kv_scale`・`speaker_kv_min_t`・`speaker_kv_max_layers` は話者参照があるときのみ、`cfg_scale_voice_caption` / `cfg_min_t_voice_caption` は `voice_caption` が非空のときのみ、`cfg_scale_instructions` / `cfg_min_t_instructions` は Style Caption が非空のときのみです。条件が無いオプションは speech.cpp のエラーにせずリクエストから省略されます。
 
 - 追加の条件（範囲チェックの後の `Generation::validate()` で判定）:
+  - `duration_scale` は 0.5〜2.0 の有限値、`num_candidates` は 1〜32 である必要があります。
+  - `t_schedule_mode` は `linear` / `sway`、`speaker_uncond_mode` は `mask` / `noise` のみ有効です。
   - `cfg_min_t` が `cfg_max_t` を超えるとエラーです（`Condition start must not exceed the end.`）。
   - `cfg_guidance_mode` が `"independent"` でも `"alternating"` でもない場合はエラーです（スキーマの `enum` でも拒否されます）。
   - `rescale_k` と `rescale_sigma` は**両方指定**する必要があります（どちらか一方だけ指定すると `"Specify both rescale fields."` のエラーになります）。
+  - `max_seconds` 0.5〜60、`tail_window_size` 1〜1500、`tail_std_threshold` / `tail_mean_threshold` 1e-6〜10、トークン上限 1〜4096、`speaker_kv_min_t` 0〜1、`speaker_kv_max_layers` 1〜12 の範囲チェックがあります。
   - CFG 系のパラメータは **標準 v5（`irodori-tts-v5:f16`・`q8_0`・`q5_k`）でのみモデルに渡され**、v5-MF・PDD-4・PDD-2 では無視されます（モデル側の仕様）。エラーにはなりません。
 - **`null` は受け付けられません**。`steps`・`seed`・`seconds`・`rescale_k` などに `null` を送るとスキーマ検証で拒否されます（例: ``Argument `generation.steps` must be of type integer``）。「未指定（既定）」にするには**そのキー自体を `generation` に入れない**方法のみです。
 - このため `update_script` の `generation`（部分マージ）では、既に設定されている `steps` や `seed` を後から「未指定（`null`）」へ戻すことはできません（値を別の整数に変更するか、台本を作り直してください）。
@@ -536,6 +574,9 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 | `text` | **必須** | string（最大 100,000 文字）。インラインタグは英語の小文字で書き、読み上げられません: 自由記述 `[...]` は delivery タグ（後続の話し方。2〜3 語をカンマ区切り。例 `[calm, measured narration]`・`[shy, breathy]`）または event タグ（その位置の音。例 `[soft inhalation]`・`[pause]`・`[sharp gasp]`・`[soft breathy giggle]`）、範囲タグは公式 7 種 `<whisper>` `<emphasis>` `<soft>` `<fast>` `<slow>` `<stress>` `<forceful>`（囲んだ本文に適用・入れ子可・内側に `[...]` 可・開始タグを閉じない場合は残り全文に適用）。範囲タグの誤りは `tag_issues` で警告（警告のみで生成は可能）。空文字 `""` は作れますが、空カードは合成・まとめ書き出しの対象外（`ordinals` で明示指定するとエラー） | （なし） |
 | `id` | 任意 | 32 文字の英数字（半角英数字以外・32 文字以外はエラー） | ランダムな 32 文字の 16 進 ID を自動生成 |
 | `voice_id` | 任意 | string。登録済みの声の **ID（32 桁の文字列）または完全一致の名前**を指定すると、内部で正規の ID に解決して保存されます。同名の声が複数いる場合は名前指定ではエラーになります（ID を指定してください） | `""`（未割り当て） |
+| `speaker_mode` | 任意 | `"voice"`（登録済み話者・既定）/ `"none"`（話者なし・自動）/ `"voice_caption"`（`voice_caption` からボイスデザイン） | `"voice"` |
+| `model_id` | 任意 | string。`speaker_mode` が `"none"` または `"voice_caption"` のときに使うモデル ID・別名・ローカル `.gguf` パス（`"voice"` では無視） | `""`（空なら既定モデル） |
+| `voice_caption` | 任意 | string（最大 2000 文字）。`speaker_mode` が `"voice_caption"` のときに使う Voice Caption（声デザイン対応モデルのみ。v5-MF では拒否） | `""` |
 | `style_caption` | 任意 | string（最大 2000 文字・`trim` しません）。Style 層（どう話すか: 感情・態度・速さ・音量・抑揚・明瞭さ。どの話者ソースとも併用可）。公式例文（日本語）: `落ち着いた、淡々としたナレーション。中程度の速度と音量を保ち、明瞭に、一定のリズムで語る。` / `明るく親しみやすい、快活な話し方。弾むようなリズムで抑揚を豊かに使い、最後は丁寧に結ぶ。`（公式リポジトリの例文を全 24 件収録：日本語 14・英語 10。出典は `docs/inference.md`・`skills/irodori-tts/`・`README.md` 等。GUI のプルダウンは全 24 件を選択中の UI 言語に翻訳して表示し、適用するキャプションは日本語文） | `""`（合成時に声の `style_caption`／`caption` を使います） |
 | `continuation` | 任意 | boolean（前のカードの音声とテキストから続きを生成する）。**1 枚目の `cards[0]` に `true` を入れても自動で `false` に修正されます** | `false` |
 | `speed` | 任意 | number（0.75〜1.5） | `1.0` |
@@ -549,7 +590,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 
 `get_settings` と `update_settings` は、**他のツールの `{ "ok": true, ... }` 形式とは異なり、`Settings` のフィールドを直接トップレベルに持つ JSON オブジェクトをそのまま `content[0].text` に返します（`ok` キーや `settings` というラッパーキーはありません）**。
 
-返るオブジェクトの全フィールド（29 項目）:
+返るオブジェクトの全フィールド（30 項目）:
 
 | フィールド | 型 | 内容 |
 |---|---|---|
@@ -566,7 +607,8 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 | `pattern` | string | ファイル名パターン（既定 `$連番$_$話者名$_$日付$`。使用可能トークン: `$連番$`・`$話者名$`・`$テキスト$`・`$日付$`） |
 | `txt` | boolean | 書き出し時に同名 `.txt` を保存するか（ZIP まとめにも適用） |
 | `bundle_gap_seconds` | number | まとめ WAV のセリフ間の無音秒数（0.0〜5.0・既定 0.0） |
-| `long_split_enabled` | boolean | セリフごとの長文分割・生成・結合トグル（既定 `false`。長いセリフの生成時に自動で `true` になり設定ファイルへ保存されます。`get_settings` / `get_status` で読めますが、`update_settings` では変更できません） |
+| `chunk_pause_seconds` | number | 長文分割時にチャンク間へ挿入する無音秒数（0.0〜2.0・既定 0.0・0.3 で公式既定。`update_settings` で変更可能） |
+| `long_split_enabled` | boolean | セリフごとの長文分割・生成・結合トグル（既定 `true`。長いセリフの生成時に自動で `true` になり設定ファイルへ保存されます。`get_settings` / `get_status` で読めますが、`update_settings` では変更できません） |
 | `last_project` | string | GUI が起動時に復元する台本 ID |
 | `http_api_enabled` | boolean | **GUI 起動時**にローカル HTTP API を自動開始するか（※ MCP サーバー自身を HTTP 起動する項目ではありません） |
 | `http_api_port` | integer | HTTP API ポート（1024〜65535・既定 9880） |
@@ -597,13 +639,13 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 
 - 戻り値の説明は、すべて「`result.content[0].text` を JSON としてパースして得られるオブジェクトのキー」を指します（`get_settings`・`update_settings` のみトップレベルに `ok` キーがなく `Settings` のオブジェクト本体が返ります）。
 - ここでの `voice` オブジェクトの形（`list_voices`・`register_voice`・`update_voice`・`replace_voice_audio` の戻り値に含まれるもの）は共通で、以下のキーを持ちます:
-  `id` (string, 32 桁)・`name` (string)・`model` (string, 正規モデル ID)・`revision` (int)・`sound_revision` (int)・`style_caption` (string)・`caption` (string・`style_caption` と同じ値に保たれます)・`style` (string, 実効 Style Caption = `style_caption` が非空ならそれ、空なら `caption`)・`audio` (string, `voices/...` 形式の相対パス)・`avatar` (string, 相対パスまたは空)・`audio_exists` (boolean, 参照音声ファイルが存在するか)。※ 声データに `creation` フィールドがある場合はそれも出力されます。
+  `id` (string, 32 桁)・`name` (string)・`model` (string, 正規モデル ID または `.gguf` パス)・`revision` (int)・`sound_revision` (int)・`style_caption` (string)・`caption` (string・`style_caption` と同じ値に保たれます)・`style` (string, 実効 Style Caption = `style_caption` が非空ならそれ、空なら `caption`)・`audio` (string, `voices/...` 形式の相対パスまたは `.gguf` ファイル)・`preview_audio` (string, プレビューがある場合は `voices/<id>/preview.wav`・無ければ空)・`preview_audio_exists` (boolean, `preview_audio` が非空のときのみ付きます)・`avatar` (string, 相対パスまたは空)・`audio_exists` (boolean, 参照音声ファイルが存在するか)。※ 声データに `creation` フィールドがある場合はそれも出力されます。
 
 #### 6.1 状態・実行機器（3 ツール）
 
 - **`get_status`**（読み取り専用）
   - **引数**: なし（`{}` を送ります）。
-  - **戻り値**: `ok` (`true`)、`server` (`{name: "irodori-rust", version: "1.0.3"}`)、`workspace_root` (string)、`speech_cpp_version` (string・エンジン初期化失敗時は `null`)、`engine`（下記）、`settings`（`Settings` 全 29 フィールドのオブジェクト）、`counts`（`{voices, models_total, models_fetched, scripts, dictionary_entries}`（`models_total` は `models::MODELS.len()`＝**9**）・`scripts` は `projects/*.json` の数）、`catalog_error` (string または `null`・`speech.exe` のカタログ取得に失敗した場合の理由)。
+  - **戻り値**: `ok` (`true`)、`server` (`{name: "irodori-rust", version: "1.0.4"}`)、`workspace_root` (string)、`speech_cpp_version` (string・エンジン初期化失敗時は `null`)、`engine`（下記）、`settings`（`Settings` 全 30 フィールドのオブジェクト）、`counts`（`{voices, models_total, models_fetched, scripts, dictionary_entries}`（`models_total` は `models::MODELS.len()`＝**9**）・`scripts` は `projects/*.json` の数）、`catalog_error` (string または `null`・`speech.exe` のカタログ取得に失敗した場合の理由)。
     - `engine` は成功時 `{speech_cpp_version, loaded_model, devices: [{name, kind, description, total_bytes, free_bytes}]}`、エンジン初期化（`speech.dll` のロード等）に失敗した場合は **`{error: "<エラーメッセージ>"}`** になります。この場合も `get_status` 自体は `isError: false` で `ok: true` を返します（初期化に失敗しても状態確認ツール自体は落とさない作りです）。
   - **補足**: 初回呼び出しで `speech.dll` をロードします（`speech.dll` が見つからない環境では `engine` が `{error: ...}` になります）。またモデルカタログの状態を調べるため `speech.exe` をサブプロセスで実行します。
 
@@ -649,21 +691,28 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 - **`register_voice`**
   - **引数**:
     - `name`（**必須**・string・trim 後 1〜80 文字）
-    - `audio_path`（**必須**・string・参照元の音声または動画ファイルのパス）
-    - `extract_voice`（任意・boolean・参照音声を保存する前に独立した人声抽出回路を実行して音楽・BGM を除去するか。省略時の既定値は **動画ファイルなら `true`、音声ファイルなら `false`**）
-    - `model`（任意・string・モデル ID または別名。既定 `irodori-tts-v5:q5_k`）
+    - `audio_path`（`audio_paths` / `ref_embed` のいずれも無い場合のみ必須・string・参照元の音声または動画ファイルのパス）
+    - `audio_paths`（任意・string の配列・minItems 1・複数の参照音声・動画・`.gguf` パス。CPU 上の `speech.exe voice` で順に連結）
+    - `ref_embed`（任意・string・Speaker Inversion 埋め込み `.speaker.safetensors` のパス。CPU 上で再利用可能な `.gguf` 声ファイルへ変換）
+    - `ref_normalize_db`（任意・number または `"none"`・`.gguf` 声ファイル作成時の目標ラウドネス LUFS（既定: モデル −16 LUFS）。`"none"` は元の音量を維持）
+    - `ref_keep_loudness`（任意・boolean・−16 LUFS へ正規化せず元の参照ラウドネスを維持）
+    - `max_ref_seconds`（任意・number・参照音声の長さ上限秒数。`<= 0` で上限なし）
+    - `model`（任意・string・モデル ID・別名・ローカル `.gguf` パス。既定 `irodori-tts-v5:q5_k`）
+    - `checkpoint`（任意・string・ローカル `.gguf` チェックポイントのパス。`model` より優先）
     - `style_caption`（任意・string・最大 2000 文字。既定 `""`）
-  - **戻り値**: `ok` (`true`)、`voice`（新規登録された `voice` オブジェクト。`audio` は `voices/<新id>/<ランダム>.wav` の相対パス）。
+    - `extract_voice`（任意・boolean・参照音声を保存する前に独立した人声抽出回路を実行して音楽・BGM を除去するか。省略時の既定値は **動画ファイルなら `true`、音声ファイルなら `false`**）
+  - **戻り値**: `ok` (`true`)、`voice`（新規登録された `voice` オブジェクト。`audio` は `voices/<新id>/<ランダム>.wav`、コンパイル時は `.gguf` の相対パス）。
   - **補足・制約**:
-    - 指定した音声・動画ファイルが存在しない場合は `isError: true`（`Audio file not found: ...`）。
-    - 入力を**モノラル 48 kHz・24bit WAV に正規化**して `voices/<id>/` に保存します。**長さは 1〜120 秒の範囲である必要があります**（範囲外は対象ファイルを削除してエラーを返します）。**対応形式**は音声（WAV・MP3・FLAC・OGG・M4A・AAC・Opus・WMA 等）と動画（MP4・MKV・MOV・AVI・WebM・M4V・WMV・FLV・TS・MPG・MPEG 等、FFmpeg が読めるコンテナ）で、WAV 以外（動画の音声トラックを含む）は FFmpeg の `-map 0:a:0 -vn -sn -dn` で先頭の音声トラックを抽出して変換します（**FFmpeg が必要**。FFmpeg が無い・動画に**音声トラックがない**場合は `No audio track found in ...` 等の明示エラーを返し、声の登録・中途ファイル・空フォルダを残しません）。
+    - 指定した参照ファイルが存在しない場合は `isError: true`（`Audio file not found: ...`）。`audio_path`・`audio_paths`・`ref_embed` のいずれか 1 つ以上が必要です。
+    - 入力を**モノラル 48 kHz・24bit WAV に正規化**して `voices/<id>/` に保存します。**長さの上限はありません**（v1.0.4 で 120 秒上限を撤去）。各クリップ **0.2 秒以上**、複数ファイルは合計 **0.5 秒以上**が必要です（クオリティの目安は合計 15〜60 秒）。**対応形式**は音声（WAV・MP3・FLAC・OGG・M4A・AAC・Opus・WMA 等）と動画（MP4・MKV・MOV・AVI・WebM・M4V・WMV・FLV・TS・MPG・MPEG 等、FFmpeg が読めるコンテナ）およびビルド済み `.gguf` 声ファイル（FFmpeg・人声抽出を通さずそのまま）で、WAV 以外（動画の音声トラックを含む）は FFmpeg の `-map 0:a:0 -vn -sn -dn` で先頭の音声トラックを抽出して変換します（**FFmpeg が必要**。FFmpeg が無い・動画に**音声トラックがない**場合は `No audio track found in ...` 等の明示エラーを返し、声の登録・中途ファイル・空フォルダを残しません）。
+    - 複数ファイル、`ref_embed`、`.gguf` 入力、ラウドネス指定のいずれかを使うと、CPU 上の `speech.exe voice` で `.gguf` 声ファイルを作成します。音声・動画から作成した場合は最大 **15 秒**のモノラル音声を `voices/<id>/preview.wav`（`preview_audio`）としても保存し、GUI の「試聴」で再生できます（合成は `.gguf` を直接使います）。
     - 登録後、`voices/index.json` に保存されます。MCP ツールの戻り値にはモデルのダウンロードや合成は含まれません（この操作は音声ファイルの加工と登録だけです）。
 
 - **`update_voice`**
   - **引数**:
     - `voice`（**必須**・string・対象の声の ID または名前）
     - `name`（任意・string・1〜80 文字）
-    - `model`（任意・string・モデル ID または別名）
+    - `model`（任意・string・モデル ID・別名・ローカル `.gguf` パス）
     - `style_caption`（任意・string・最大 2000 文字。**空文字 `""` を渡すとクリア**されます）
   - **戻り値**: `ok` (`true`)、`voice`（更新後の `voice` オブジェクト）。
   - **補足・制約**:
@@ -674,22 +723,23 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
   - **引数**: `voice`（**必須**・string）、`audio_path`（**必須**・string・差し替える音声または動画ファイルのパス）。
   - **任意引数**: `extract_voice`（boolean・人声抽出で BGM・音楽を除去してから置き換えるか。省略時の既定値は動画ファイルなら `true`、音声ファイルなら `false`）。
   - **戻り値**: `ok` (`true`)、`voice`（更新後の `voice` オブジェクト）、`duration_seconds` (float, 正規化後の音声の長さ秒数)。
-  - **補足・制約**: 入力は 1〜120 秒・正規化は `register_voice` と同じです。**新しいファイル名（`voices/<id>/<別のuid>.wav`）で作成するため、元の古い参照音声ファイルは `voices/<id>/` に残ります**。`revision` と `sound_revision` が +1 されます（`sound_revision` は新しい `revision` と同じ値に更新されます）。
+  - **補足・制約**: 入力の正規化は `register_voice` と同じです（最小 0.2 秒・**長さの上限なし**）。**新しいファイル名（`voices/<id>/<別のuid>.wav`）で作成するため、元の古い参照音声ファイルは `voices/<id>/` に残ります**。`revision` と `sound_revision` が +1 されます（`sound_revision` は新しい `revision` と同じ値に更新されます）。
 
 - **`delete_voice`**（`destructiveHint: true`）
   - **引数**: `voice`（**必須**・string・ID または名前）。
   - **戻り値**: `ok` (`true`)、`deleted`（`{id, name, model}`）、`note`（`"Reference audio and avatar files remain under voices/<id>/."` という文字列）。
   - **補足・重要な注意**:
-    - 削除するのは `voices/index.json` 上の登録だけです。`voices/<id>/` フォルダ内の**参照音声ファイルとアバター画像は削除されず残ります**（GUI の削除と同じ仕様です）。
-    - **既存の台本カードがその声を参照していても、カードの `voice_id` は書き換えられません**。後からその台本を `synthesize_script` で合成すると、そのカードは「声が未登録」として失敗します（`voice_id` を空文字 `""` にする `update_script` を先に行うか、別の声を割り当ててください）。
-    - 確認ダイアログはありません。
+    - 削除するのは `voices/index.json` 上の登録だけです。`voices/<id>/` フォルダ内の**参照音声ファイルとアバター画像はディスク上に残ります**（GUI と同じ挙動）。
+    - **既存の台本カードがその声を参照していても、カードの `voice_id` は書き換えられません**。後からその台本を `synthesize_script` で合成すると、事前検証で `voice is not registered` エラーになります。必要なら先に `update_script` で `voice_id` を空または別の声に変更してください。
+    - 確認ダイアログはありません（呼ぶと即座に実行されます）。
 
 #### 6.4 ボイスデザイン（1 ツール）
 
 - **`design_voice`**
   - **引数**:
     - `voice_caption`（**必須**・string・声の説明。空文字や空白のみでは実行時に `isError`）
-    - `model`（任意・string・既定 **`irodori-tts-v5:q5_k`**。`v5-mf` は `supports_voice_design: false` のため指定するとエラー）
+    - `model`（任意・string・モデル ID・別名・ローカル `.gguf` パス。既定 **`irodori-tts-v5:q5_k`**。`v5-mf` は `supports_voice_design: false` のため指定するとエラー）
+    - `checkpoint`（任意・string・ローカル `.gguf` チェックポイントのパス。`model` より優先）
     - `style_caption`（任意・string・サンプル生成に使う Style Caption。既定 `""`）
     - `candidates`（任意・integer・**1〜8**・既定 `1`）
     - `generation`（任意・5.3 の `generation` オブジェクト。**このツールにはトップレベルの `steps`・`seed` 引数は存在しません**。`steps` や `seed` を指定するには `generation` の中に `{"steps": 4, "seed": 42}` のように入れてください）
@@ -704,11 +754,17 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 
 - **`synthesize`**
   - **引数**:
-    - `text`（**必須**・string・スキーマ上 1〜100,000 文字。実行時に前後をトリムして空になると `text must not be empty.` で `isError`）
-    - `model`（任意・string・優先順位: ①この `model` 引数 → ②`voice` 引数で指定した声の `model` → ③既定 `irodori-tts-v5:q5_k`）
+    - `text`（**必須**・string・スキーマ上 1〜100,000 文字。実行時に前後をトリムして空になると `text must not be empty.`）
+    - `model`（任意・string・モデル ID・別名・ローカル `.gguf` パス。優先順位: ①この `model` 引数 → ②`voice` 引数で指定した声の `model` → ③既定 `irodori-tts-v5:q5_k`）
+    - `checkpoint`（任意・string・ローカル `.gguf` チェックポイントのパス。`model` より優先）
     - `voice`（任意・string・登録済みの声の ID または完全一致の名前）
-    - `reference_audio`（任意・string・参照用の音声または動画ファイルのパス。非 WAV や動画の音声トラックは合成時に自動で WAV へ変換されます）
-    - `extract_voice`（任意・boolean・`reference_audio` を直接指定（`voice` 未指定）したときに、クローン前に人声抽出で BGM・音楽を除去するか。省略時の既定値は `reference_audio` が動画なら `true`、音声なら `false`）
+    - `reference_audio`（任意・string・参照用の音声または動画ファイルのパス。非 WAV や動画の音声トラックは合成時に自動で WAV に変換されます）
+    - `reference_audios`（任意・string の配列・minItems 1・複数の参照音声・動画・`.gguf` パス。CPU 上の `speech.exe voice` で順に連結）
+    - `ref_embed`（任意・string・Speaker Inversion 埋め込み `.speaker.safetensors` のパス）
+    - `ref_normalize_db`（任意・number または `"none"`・参照声コンパイル時の目標ラウドネス LUFS。`"none"` は元の音量を維持）
+    - `ref_keep_loudness`（任意・boolean・−16 LUFS へ正規化せず元の参照ラウドネスを維持）
+    - `max_ref_seconds`（任意・number・参照音声の長さ上限秒数。`<= 0` で上限なし）
+    - `extract_voice`（任意・boolean・`reference_audio` を直接指定（`voice` 未指定）したときに、クローン前に人声抽出で音楽・BGM を除去するか。省略時は参照ファイルが動画なら `true`、音声なら `false`）
     - `voice_caption`（任意・string・言葉から声を作る場合の Voice Caption。既定 `""`）
     - `style_caption`（任意・string・Style Caption。優先順位: ①この引数（空でない文字列）→ ②`voice` 指定時はその声の `style` → ③`""`）
     - `continuation_wav`（任意・string・続き生成の元となる音声ファイルパス）
@@ -716,14 +772,14 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
     - `device`（任意・string・`auto`・`gpu`・`cpu`・デバイス名。既定は `settings.json` の `device`）
     - `codec_decoder`（任意・string・enum `"original"` / `"w768-48k"` / `"w384-48k"`。既定は `settings.json` の `codec_decoder`）
     - `generation`（任意・5.3 の `generation` オブジェクト）
-    - `steps`（任意・integer・1〜120）、`seed`（任意・integer・0〜9007199254740991）、`seconds`（任意・number・0.5〜60）、`duration_scale`（任意・number・0.5〜1.5）
-      - ※ この 4 つは **`generation` の同じフィールドより後に適用され、優先されます**（両方書くとトップレベルの引数が勝ちます）。
+    - `steps`（任意・integer・1〜120）、`seed`（任意・integer・0〜9007199254740991）、`num_candidates`（任意・integer・1〜32）、`seconds`（任意・number・0.5〜60）、`max_seconds`（任意・number・0.5〜60）、`split_long_text`（任意・boolean）、`max_ref_seconds`（任意・number）、`max_text_len` / `max_voice_len` / `max_style_len`（任意・integer・1〜4096）、`duration_scale`（任意・number・0.5〜2.0）、`chunk_pause_seconds`（任意・number・0.0〜2.0）
+      - ※ これらは **`generation` の同じフィールドより後に適用され、優先されます**（両方書くとトップレベル引数が勝ちます）。`chunk_pause_seconds`（0.0 で直結・0.3 で公式既定）は省略時に `settings.chunk_pause_seconds` が使われます。
     - `speed`（任意・number・0.75〜1.5・既定 `1.0`）
     - `silence`（任意・number・0.0〜10.0・既定 `0.0`・終了無音秒数）
     - `effects`（任意・5.4 の `effects` オブジェクト）
     - `apply_dictionary`（任意・boolean・既定 `false`）
-    - `out`（任意・string・出力ファイルのパス。拡張子がない場合は形式に応じて `.wav` または `.mp3` が付きます。既定は `outputs/exports/mcp_<YYYYMMDD>_<ランダム8桁>.wav` または `.mp3`）
-    - `format`（任意・string・enum `"wav"` / `"mp3"`・優先順位: ①この `format` 引数 → ②`out` の拡張子（`.mp3` なら `mp3`・`.wav` なら `wav`）→ ③`settings.output_format`（初期値 `wav`）。`out` に指定した `.wav` / `.mp3` 拡張子が決定された形式と矛盾すると `Output extension '...' does not match format '...'.` で `isError` になります）
+    - `out`（任意・string・出力ファイルのパス。拡張子がない場合は形式に応じて `.wav` または `.mp3` が付きます。省略時は `outputs/exports/mcp_<YYYYMMDD>_<8hex>.wav` または `.mp3`）
+    - `format`（任意・string・enum `"wav"` / `"mp3"`・優先順位: ①この `format` 引数 → ②`out` の拡張子（`.mp3` なら `mp3`・`.wav` なら `wav`）→ ③`settings.output_format`（既定 `wav`）。`out` の拡張子が解決された形式と矛盾する場合（例: 形式は `wav` なのに `out` が `.mp3`）は `Output extension '...' does not match format '...'.` エラー）
     - MP3 音質上書き引数（すべて任意・省略時は `settings.json` の `mp3_*` の値を使用し、`settings.json` 自体は書き換えません）:
       - `mp3_mode`（string・enum `"vbr"` / `"cbr"` / `"abr"`・既定 `settings.mp3_mode`＝`"vbr"`）
       - `mp3_bitrate_kbps`（integer 8〜320・既定 `192`・CBR 固定ビットレートまたは ABR 目標ビットレート（kbps）。CBR では有効なサンプリングレートと組み合わさる標準値のみ許可されます）
@@ -732,14 +788,15 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
       - `mp3_channels`（integer・enum `1` / `2`・既定 `1`・1 はモノラル、2 はステレオ）
       - `mp3_bit_reservoir`（boolean・既定 `true`・ビットリザーバ `-reservoir` を使うか）
       - `mp3_joint_stereo`（boolean・既定 `true`・ジョイントステレオ `-joint_stereo` を使うか。`mp3_channels` が `2` のときのみ引数に含まれます）
-  - **戻り値**: `ok` (`true`)、`path`（最終出力ファイルの絶対パス）、`relative_path`（root 配下の場合のみ）、`raw_path`（エフェクト・話速・無音処理前の生 WAV の絶対パス・`outputs/internal/<run_id>/01.wav`）、`format`（`"wav"` または `"mp3"`）、`size_bytes` (int)、`duration_seconds` (float・最終音声の秒数。MP3 の場合はエンコード前の音声長さで、デコード後の長さと一致します)、`sample_rate` (int・MP3 でリサンプリングした場合は変換後の出力サンプリングレート)、`seed` (int, 実際に使われたシード)、`device` (string, 実際に使われた実行デバイス)、`model` (string, 正規モデル ID)、`chunks_synthesized` (int・順番に生成して結合したチャンク数。分割なしなら `1`)、`text` (string, 辞書適用後など実際に読ませたテキスト)、`dictionary_applied` (bool)、`effects` (オブジェクト, 実際に適用した `effects` 全 8 値)、`speed` (float)、`silence` (float)、`tag_issues`（実際に読ませたテキスト内の範囲タグの誤りを示す英語の警告文字列の配列。未対応タグ・閉じ忘れ・対応しない終了タグ・入れ子の不一致。問題がなければ空配列。警告のみで生成は継続）、そして **`format` が `"mp3"` のときのみ** `mp3`（実際に使った `mode` / `bitrate_kbps` / `vbr_quality` / `sample_rate` / `channels` / `bit_reservoir` / `joint_stereo` を持つオブジェクト）。
+  - **戻り値**: `ok` (`true`)、`path`（最終出力ファイルの絶対パス）、`relative_path`（root 配下の場合のみ）、`raw_path`（エフェクト・話速・無音処理前の生 WAV の絶対パス・`outputs/internal/<run_id>/01.wav`）、`format`（`"wav"` または `"mp3"`）、`size_bytes` (int)、`duration_seconds` (float・最終音声の秒数。MP3 の場合はエンコード前の音声長さで、デコード後の長さと一致します)、`sample_rate` (int・MP3 でリサンプリングした場合は変換後の出力サンプリングレート)、`seed` (int, 実際に使われたシード)、`device` (string, 実際に使われた実行デバイス)、`model` (string, 正規モデル ID)、`chunks_synthesized` (int・順番に生成して結合したチャンク数。分割なしなら `1`)、`timings_ms`（ステージ別ミリ秒のオブジェクト: `model_load`・`reference_prepare`・`synthesize`・`chunk_XX`・`anchor_voice`・`join_chunks`・`post_process`・`total`）、`text` (string, 辞書適用後など実際に読ませたテキスト)、`dictionary_applied` (bool)、`effects` (オブジェクト, 実際に適用した `effects` 全 8 値)、`speed` (float)、`silence` (float)、`tag_issues`（実際に読ませたテキスト内の範囲タグの誤りを示す英語の警告文字列の配列。未対応タグ・閉じ忘れ・対応しない終了タグ・入れ子の不一致。問題がなければ空配列。警告のみで生成は継続）、**`num_candidates` が 2 以上のときのみ** `candidates`（`{index, path, raw_path, seed, duration_seconds, size_bytes, relative_path?}` の配列。トップレベルの `path`・`seed`・`duration_seconds` は候補 1 のもの）、そして **`format` が `"mp3"` のときのみ** `mp3`（実際に使った `mode` / `bitrate_kbps` / `vbr_quality` / `sample_rate` / `channels` / `bit_reservoir` / `joint_stereo` を持つオブジェクト）。
   - **補足・制約・正確な動作**:
     - **`voice` と `reference_audio` を両方指定すると、`voice` の参照音声が優先されて `reference_audio` は上書きされます**（`reference_audio` の値は無視されます）。
     - `reference_audio`（または `voice` による参照音声）と `voice_caption` は**同時に指定できません**（同時指定すると `Cannot combine reference audio/voice with voice_caption.` で `isError`）。`voice_caption` を指定する場合は声のデザインに対応するモデル（標準 v5・PDD-4・PDD-2）を使ってください（v5-MF は拒否されます）。
     - `continuation_wav` を指定する場合は **`original_text`（非空の文字列）も必須**です。指定したファイルが存在しない場合も `isError` になります。
     - `apply_dictionary: true` にすると、`config/reading_dictionary.json` の置換を `text` と `original_text` の両方に適用します（`text` は置換後の文字列が戻り値の `text` と合成に使われます）。既定の `false` では台本の `dictionary_enabled` とは無関係に辞書を適用しません。
     - インラインタグは英語の小文字で書き、読み上げられません（音声になりません）: 自由記述 `[...]` は delivery タグ（後続の話し方。2〜3 語をカンマ区切りで、冒頭や話し方が変わる位置に置く。例 `[calm, measured narration]`・`[shy, breathy]`・`[cheerful and animated]`）または event タグ（その位置の音。例 `[soft inhalation]`・`[pause]`・`[sharp gasp]`・`[soft breathy giggle]`）、範囲タグは公式 7 種 `<whisper>` `<emphasis>` `<soft>` `<fast>` `<slow>` `<stress>` `<forceful>`（囲んだ本文に適用。入れ子可・内側に `[...]` 可。開始タグを閉じない場合は残り全文に適用）。`tag_issues` は範囲タグの誤りを英語の警告として列挙します（未対応タグ・閉じ忘れ・対応しない終了タグ・入れ子の不一致）— **警告のみで合成は続行**します。タグの無い文章は Style Caption で感情を指定しても平坦になりやすいため、表現を付けたいときは冒頭に delivery タグを置いてください（中立の朗読はタグなしでも可）。Caption: Voice Caption は「誰が話すか」（年齢・性別・声の高さ・響き・質感）、Style Caption は「どう話すか」（感情・態度・速さ・音量・抑揚・明瞭さ）で、混ぜません。英語・日本語どちらも可、1〜2 文。
-    - `generation` 引数を省略した場合の生成設定は **台本のものや GUI の現在の台本ではなく、`Generation` のデフォルト値**（`duration_scale: 1.0`・`steps`・`seed`・`seconds` 未指定・CFG 既定値）になります。生成に関係する設定（`device`・`codec_decoder`）だけ `settings.json` を参照します。
+    - `generation` 引数を省略した場合の生成設定は **台本のものや GUI の現在の台本ではなく、`Generation` のデフォルト値**（`duration_scale: 1.0`・`steps`・`seed`・`seconds` 未指定・CFG 既定値・`num_candidates: 1`・`t_schedule_mode: "linear"`・`split_long_text: true`・`trim_tail: true`）になります。生成に関係する設定（`device`・`codec_decoder`・`chunk_pause_seconds`）だけ `settings.json` を参照します。
+    - **複数候補生成**: `num_candidates > 1` のとき、候補は `<stem>_001.<ext>`・`<stem>_002.<ext>` …（`out` の stem + `_0NN`）に書き出され、候補 `i` のシードは `base_seed + i * 100000`（`base_seed` は `seed` 指定時はその値、省略時は候補 1 で使われたシード）です。戻り値の `candidates` に一覧が入ります（トップレベルの各値は候補 1 のもの）。
     - **モデルがまだダウンロードされていない場合、自動的にダウンロードしてから合成します**（GUI の「このセリフを生成」が未ダウンロードなら事前エラーにするのとは異なります）。不要な大容量ダウンロードを避けるには事前に `list_models` で `fetched` を確認してください。
     - `pitch` を 1.0 以外にする場合や `speed` を 1.0 以外にする場合、参照音声が非 WAV の場合、または MP3 で出力する場合は **FFmpeg（ピッチ変更には rubberband、MP3 には `libmp3lame` 対応の FFmpeg）が必要**です。`FFmpeg` が見つからない・`libmp3lame` が無い環境では `isError: true` になります（途中の不完全な MP3 は残さず削除しますが、`outputs/internal/` の生 WAV は残ります）。
     - **`out` に既に存在するファイルを指定すると上書きされます**（確認ダイアログなし）。`out` を省略した場合は重複しないファイル名が自動生成されます。
@@ -752,7 +809,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 
 - **`get_script`**（読み取り専用）
   - **引数**: `script_id`（**必須**・string・**32 文字の半角英数字**。それ以外の形式はスキーマは通っても実行時に `Invalid script_id '...'` で `isError`）。
-  - **戻り値**: `script`（台本オブジェクト）、`script_id` (string)。`script` のキーは `schema`・`id`・`revision`・`name`・`selected`・`dictionary_enabled`・`generation`（全 20 フィールド）・`cards` です。各 `card` には入力項目のほかに `result`（生成結果オブジェクトまたは `null`）・`status`（日本語の状態値）・`error`・`missing_voice_name` が含まれます。あわせて `tag_issues`（範囲タグに誤りがあるカードの `{ordinal, card_id, issues}` 配列。問題がなければ空配列・警告のみ）が付きます。
+  - **戻り値**: `script`（台本オブジェクト）、`script_id` (string)。`script` のキーは `schema`・`id`・`revision`・`name`・`selected`・`dictionary_enabled`・`generation`（全 35 フィールド）・`cards` です。各 `card` には入力項目（`id`・`text`・`voice_id`・`speaker_mode`・`model_id`・`voice_caption`・`style_caption`・`continuation`・`speed`・`silence`・`effects`・`filename`）のほかに `result`（生成結果オブジェクトまたは `null`。`candidates` 配列と `timings`（`{stage, ms}` の配列）を含みます）・`status`（日本語の状態値）・`error`・`missing_voice_name` が含まれます。あわせて `tag_issues`（範囲タグに誤りがあるカードの `{ordinal, card_id, issues}` 配列。問題がなければ空配列・警告のみ）が付きます。
   - **補足**: ファイルが存在しない・JSON として壊れている場合は `Script not found: <id>` で `isError` になります。読み込み時に内部の `Project::normalize()` が適用されるため、`status` が `"待機中"`／`"生成中"` で保存されていたカードは `"中断（再生成できます）"` に正規化されて返ります。
 
 - **`create_script`**
@@ -798,8 +855,8 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
   - **実行の流れと正確な挙動**:
     1. **事前検証（この段階で失敗すると 1 枚も合成せず `isError: true` で返ります）**:
        - 対象カードの `text` が空でないこと（`ordinals` 未指定なら空カードは先に除外されるので問題なく、`ordinals` を指定して空テキストの番号を入れると `Card N has empty text.` エラー）。
-       - 対象カードに**登録済みの `voice_id`（ID 完全一致）が設定されていること**。`card.voice_id` が空または削除済みの ID なら `Card N: voice is not registered` で全体が `isError` になります（カード番号 1 つでも事前条件を外れると実行全体が始まりません）。
-       - 声の `model` が有効で、参照音声ファイルが存在すること。
+       - 対象カードの話者ソースが有効であること: `speaker_mode: "voice"`（既定）では `voice_id` が **登録済みの声の `id`**（ID 完全一致）であること（空または削除済みの ID なら `Card N: voice is not registered` で全体が `isError` になります）。`speaker_mode: "none"` / `"voice_caption"` では `model_id`（空なら既定モデル）が有効なモデルであること、`"voice_caption"` ではさらに非空の `voice_caption` と声デザイン対応モデル（v5-MF 不可）が必要です（カード番号 1 つでも事前条件を外れると実行全体が始まりません）。
+       - `speaker_mode: "voice"` では、声の `model` が有効で、参照音声ファイルが存在すること。
        - `effects` の値、`speed`（0.75〜1.5）、`silence`（0〜10）が有効な範囲であること。
        - `continuation: true` のカードは 1 枚目でないこと。かつ「**前のカード（`idx-1`）の生成済み音声ファイルが既にディスクに存在する**」か「**前のカードが今回の合成対象に含まれている**」こと（同じ実行対象に含まれていれば、実行時に直前のカードから続けて生成します）。
     2. **順次合成**: 対象カードを番号順に 1 枚ずつ合成します。使用するモデルは**そのカードの声に設定された `model`**（`voice.model`）で、`generation` 引数の上書きがあればそれを使います。
@@ -859,10 +916,10 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 
 - **`get_settings`**（読み取り専用）
   - **引数**: なし。
-  - **戻り値**: `Settings` の全 29 フィールドを直接持つ JSON オブジェクト（`config/settings.json` を読み、値の検証・正規化を行ったもの）。
+  - **戻り値**: `Settings` の全 30 フィールドを直接持つ JSON オブジェクト（`config/settings.json` を読み、値の検証・正規化を行ったもの）。
 
 - **`update_settings`**
-  - **引数**: 以下の 22 フィールドのうち **1 つ以上を指定**します（1 つも指定しない場合は `Provide at least one setting to update.` で `isError`）。
+  - **引数**: 以下の 23 フィールドのうち **1 つ以上を指定**します（1 つも指定しない場合は `Provide at least one setting to update.` で `isError`）。
 
 | 引数 | 型 | スキーマ・実行時の制約 | 既定値（初期設定） |
 |---|---|---|---|
@@ -872,6 +929,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 | `language` | string | enum `"Japanese"` / `"English"` / `"ChineseSimp"` / `"ChineseTrad"` / `"French"` / `"Spanish"` | `Japanese` |
 | `ui_scale` | number | 0.8〜1.6 | `1.25`（既存の config に値があればその値） |
 | `bundle_gap_seconds` | number | 0.0〜5.0 | `0.0` |
+| `chunk_pause_seconds` | number | 0.0〜2.0（長文分割チャンク間の無音。0.0 で直結、0.3 で公式既定） | `0.0` |
 | `auto_export` | boolean | — | `true` |
 | `custom_output` | boolean | — | `false` |
 | `output_dir` | string | `custom_output` が true（引数で更新後の値）のとき、空欄か**絶対パス**である必要がある | `""` |
@@ -889,7 +947,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 | `mp3_bit_reservoir` | boolean | — | `true` |
 | `mp3_joint_stereo` | boolean | — | `true` |
 
-  - **戻り値**: 更新後の `Settings` オブジェクト本体（29 フィールド）。
+  - **戻り値**: 更新後の `Settings` オブジェクト本体（30 フィールド）。
   - **補足・重要な注意**:
     - 指定しなかったフィールドは `config/settings.json` の現在値を保持します。
     - **`language` を更新しても、起動中の MCP サーバーや GUI の表示言語は即座には変わりません**（GUI は次回起動時に反映します。また GUI を開いたままだと GUI 側の自動保存で上書きされることがあります。後述の「7.3 GUI との競合」を必ず読んでください）。
@@ -903,7 +961,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
    - `get_status`（`{}`）を呼び、サーバーが応答し、`workspace_root` が期待する場所であること・`engine` に `error` が出ていないことを確認します。
    - `list_models` を呼び、使いたいモデルの `fetched` を確認します。`false` なら `download_model` を `{"model": "pdd-4"}` などで呼んで先にダウンロードしておくのが確実です（合成時に自動ダウンロードもされますが、事前ダウンロードの方が進捗とエラーを切り分けやすくなります）。
 2. **声の準備（3 通り）**:
-   - **手持ちの音声・動画で声を登録**: `register_voice` を `{"name": "話者A", "audio_path": "<音声または動画ファイルのパス>", "model": "pdd-4", "style_caption": "落ち着いた口調"}` で呼びます（1〜120 秒。MP4・MKV・MOV・WebM 等は先頭の音声トラックを抽出します）。戻り値の `voice.id`（32 文字）を控えます。
+   - **手持ちの音声・動画で声を登録**: `register_voice` を `{"name": "話者A", "audio_path": "<音声または動画ファイルのパス>", "model": "pdd-4", "style_caption": "落ち着いた口調"}` で呼びます（長さの上限なし・最小 0.2 秒。MP4・MKV・MOV・WebM 等は先頭の音声トラックを抽出します）。戻り値の `voice.id`（32 文字）を控えます。
    - **言葉で声をデザイン**: `design_voice` を `{"voice_caption": "明るく元気な女性の声", "model": "pdd-4", "candidates": 1, "generation": {"steps": 4}}` で呼び、戻り値の `candidates[0].relative_path` を `audio_path` に渡して `register_voice` を呼びます。
    - **既に登録済みの声を使う**: `list_voices` から使いたい `name` または `id` を選びます。
 3. **音声の合成**:
@@ -1043,11 +1101,11 @@ Irodori-Rust-GUI/
 │   ├── mcp.rs       # 組み込み stdio MCP サーバー（エージェント操作・25 ツール）
 │   ├── features.rs  # Undo/Redo 状態、入力データ、シグネチャ、まとめ WAV/ZIP
 │   ├── server.rs    # ローカル HTTP API・句単位ストリーミング
-│   ├── engine.rs    # speech.cpp エンジン・バックグラウンドジョブ
+│   ├── engine.rs    # speech.cpp エンジン・声ファイルのコンパイル（speech.exe voice）・バックグラウンドジョブ
 │   ├── speech.rs    # speech.dll C ABI バインディング
 │   ├── models.rs    # 9 モデル（F16 含む）の定義・カタログ・ダウンロード・SHA-256
-│   ├── store.rs     # 設定・話者・台本・読み辞書・モデル上限判定の分割・書き出し
-│   ├── longtext.rs  # モデル上限判定（speech_model_info_open）・チャンク順次生成と結合
+│   ├── store.rs     # 設定・話者・台本・読み辞書・normalize_text・分割・書き出し
+│   ├── longtext.rs  # モデル上限判定・品質優先チャンク生成・アンカー声・結合
 │   └── audio.rs     # WAV I/O・FFmpeg・WASAPI 再生
 ├── md/              # 使用解説書（USAGE.md / USAGE.ja.md）・画像・changelog・リリースノート
 ├── runtime/speech/  # speech.cpp v0.19.0 バイナリ（MIT・Vulkan/CPU）
@@ -1065,7 +1123,7 @@ Irodori-Rust-GUI/
 
 ## 検証済み（Windows 11 / RTX 5060 Ti 16GB / driver 621.47）
 
-- `cargo test` / `cargo test --release`: **51 passed / 0 failed** — モデル上限にかかる場合のみ分割（上限内は無分割・トークン／時間上限超過時のみ最小分割）の判定と順次結合波形の無音挿入のテスト・公式キャプション／タグ例の完全性と言語別非混在の検証・人声抽出のチャンク計画・窓関数・固定アセットハッシュのテスト・モデル取得状態のローカル自動更新テスト、クローン対応拡張子（音声＋動画）のテストと、MP3 設定検証と CBR/ABR ビットレート制約・モード別 FFmpeg 引数生成・MP3 スキーマ／設定検証・HTTP `parse_request` の MP3 受理／拒否のテストに加え、辞書のタグ保護、長文分割の可逆性・タグ均衡、ファイル名サニタイズ、入力データの往復・未登録話者処理、Undo スナップショットの入力・アウトカム復元、まとめ WAV の結合値・ZIP エントリ名（WAV + TXT）、生成シグネチャ不一致の拒否、句分割、API リクエスト検証、音声効果 DSP（音量・抑揚エンベロープ・ポーズ調整）、6 言語テーブル検証（プレースホルダ数一致）・言語切替、MCP プロトコル/ツールスキーマ検証、ワークスペース系ツール、声のライフサイクル、モデル別名の大小無視・拡張子自動付与・`gap_seconds` によるセリフ間無音の挿入、モデル別名の共通変換・`bundle_gap_seconds` の範囲チェック・F16 フルサイズモデルの選択と非 Q8 化検証（HTTP API の F16 別名含む）、範囲タグ検査・タグ包囲／公式 Style Caption 例文ヘルパー、MCP スクリプト系ツールの `tag_issues` 警告、公式 7 範囲タグ・公式 tags.csv（17,425 件）・公式補完ロジックのテスト、MCP の Style/タグ案内と公式例文・タグ一覧の一致テスト
+- `cargo test` / `cargo test --release`: **70 passed / 0 failed**（現在の `main`。`v1.0.4` タグ時点は 61 passed）— v1.0.4 で `build_options` の線形スケジュール／条件付き CFG 送信、公式 `normalize_text` の規則、引用符・小数点・送達タグ・スコープを考慮した `split_for_model_limits`、`Generation` の旧 JSON 互換デシリアライズと検証、`should_auto_split`、チャンクシード進行、クリーンなアンカー抜き出し、チャンク波形の結合・ポーズ、カスタム `.gguf` の `ResolvedModel`、`trim_wav_to_seconds`／10 ms フェード打ち切り／プレビュー WAV 生成、複数ファイルパスの重複除去、6 言語の i18n チェックのテストを追加; 加えて従来のモデル上限のみの長文分割（上限内は無分割・最小限のトークン／時間分割）・順次結合の無音検査・公式キャプション／タグ例の完全性と言語別非混在・人声抽出の計画・窓関数・固定アセットハッシュ・モデル状態のローカル自動更新・クローン対応拡張子（音声＋動画）・MP3 設定検証と CBR/ABR ビットレート制約・モード別 FFmpeg 引数生成・MP3 スキーマ／設定検証・HTTP `parse_request` の MP3 受理／拒否、辞書のタグ保護、長文分割の可逆性・タグ均衡、ファイル名サニタイズ、入力データの往復・未登録話者処理、Undo スナップショットの入力・アウトカム復元、まとめ WAV の結合値・ZIP エントリ名（WAV + TXT）、生成シグネチャ不一致の拒否、句分割、API リクエスト検証、音声効果 DSP（音量・抑揚エンベロープ・ポーズ調整）、6 言語テーブル検証（プレースホルダ数一致）・言語切替、MCP プロトコル/ツールスキーマ検証、ワークスペース系ツール、声のライフサイクル、モデル別名の大小無視・拡張子自動付与・`gap_seconds` によるセリフ間無音の挿入、モデル別名の共通変換・`bundle_gap_seconds` の範囲チェック・F16 フルサイズモデルの選択と非 Q8 化検証（HTTP API の F16 別名含む）、範囲タグ検査・タグ包囲／公式 Style Caption 例文ヘルパー、MCP スクリプト系ツールの `tag_issues` 警告、公式 7 範囲タグ・公式 tags.csv（17,425 件）・公式補完ロジック、MCP の Style/タグ案内と公式例文・タグ一覧の一致テスト。さらに後続コミットで、3000 フレーム参照上限へのフィット（`fit_reference_wavs_for_codec`・発話区間選択・無音圧縮・`parse_speech_ref_max_seconds`）と Mel-Band-RoFormer 人声抽出 DSP（Hann 窓・反射パディング・ステレオ→モノラル・BGM 漏れ抑制・55 Hz ハイパス）のテストを追加
 - 実生成（Vulkan1 / RTX 5060 Ti）: 標準 v5 Q5_K（40 steps）・参照音声クローン・続き生成・PDD-4 Q8_0（4 steps・Voice caption + Style caption）
 - **F16 フルサイズモデルの実測（4 系統すべて・Vulkan1 / RTX 5060 Ti）**:
   - 4 つの F16 GGUF すべてをアプリの `pull`（SHA-256 検証つき）でダウンロードし `models/` 配下に保存済み（`irodori-tts-v5:f16` 2,747,820,800 B・`v5-mf:f16` 2,727,357,792 B・`pdd4:f16` 2,849,323,584 B・`pdd2:f16` 2,849,159,488 B）。
@@ -1082,6 +1140,11 @@ Irodori-Rust-GUI/
   - CLI `synth`: VBR（`--mp3-mode vbr --mp3-vbr-quality 2`）で `codec=mp3`・48,000 Hz・モノラル・デコード後 3.88 秒・peak 0.999。CBR（`--mp3-mode cbr --mp3-bitrate 192 --mp3-sample-rate 44100 --mp3-channels 2 --format mp3`）で `codec=mp3`・**44,100 Hz・2ch・ビットレート 192,000 bps ぴったり**・デコード後 3.08 秒・peak 0.905。ABR（`--mp3-mode abr --mp3-bitrate 160`）で `codec=mp3`（ABR 制御）・デコード後 2.40 秒・peak 0.897。不正な CBR（`--mp3-bitrate 150`）は終了コード `1`・`CBR bitrate 150 kbps is not valid at 48000 Hz. Allowed kbps values: ...` のエラーを出して MP3 ファイルを残さないことを確認。通常の `--out`（`.wav`）は従来どおり 24bit PCM の `RIFF/WAVE` を出力。
   - HTTP API: `POST /v1/irodori/synthesize` に `response_format: "mp3"`・`mp3_mode: "cbr"`・`mp3_bitrate_kbps: 128`・`mp3_sample_rate: 44100`・`mp3_channels: 2` を送信 → HTTP 200・`Content-Type: audio/mpeg`・`X-Sample-Rate: 44100`・MP3 が 44,100 Hz・2ch・**128,000 bps ぴったり**・peak 0.881 で返ることを確認。既定の WAV は `audio/wav`（RIFF/WAVE）のまま。`mp3` と `stream=true` の併用・`mp3_vbr_quality: 10` はどちらも HTTP 400 を確認。
   - MCP: `get_settings` が 28 キーを返すこと、`update_settings` が MP3 項目を保存し不正値（`mp3_bitrate_kbps: 999`・`mp3_sample_rate: 22051`）を拒否することを確認。`synthesize` に `format: "mp3"` と拡張子なしの `out` を渡すと `.mp3` が自動付与され `format: "mp3"` が返り、`duration_seconds` 3.08 秒が実デコード長 3.08 秒と一致。`out` の `.mp3` 拡張子だけでも MP3 と判定され CBR 160,000 bps ぴったりの出力を確認。`synthesize_script` に `output_format: "mp3"` を渡すと 2 枚とも `.mp3` で自動書き出され（`settings.json` は不変）、`export_bundle`（`format: "mp3"`・`gap_seconds: 0.3`）で 11.54 秒の MP3（戻り値 `duration_seconds` 11.54・実デコード 11.54 秒・peak 0.962）が作られることを確認。実 GUI のオプション設定画面で「出力形式: MP3」と MP3 音質設定パネル（および上部バー `v1.0.0`）が正しく表示されることも確認。検証で作った一時ファイル・一時設定はすべて削除・バイト一致復元済み。
+- **v1.0.4 検証（実 CUDA0 スモークテスト・RTX 5060 Ti・`Irodori-TTS-1.3B-v5-F16.gguf`）** — 詳細な表は [v1.0.4 リリースノート](../md/release-notes-v1.0.4.md) を参照:
+  - `--checkpoint` + CFG + `--max-seconds 15` + `--no-split-long-text`: 4.68 秒・RMS 0.15634・ピーク 0.94831・クリップ 0、`[timings] model_load=982.9ms, synthesize=8706.4ms, total=9700.8ms, post_process=1.9ms`。
+  - `--max-ref-seconds 5` + `--ref-normalize-db none`: 4.48 秒・RMS 0.16810・ピーク 0.91202・クリップ 0、`model_load=994.0ms, reference_prepare=3377.1ms, synthesize=4020.5ms, total=8410.2ms, post_process=2.1ms`。
+  - 引用符付き長文 + `--voice-caption` + `--chunk-pause 0.3`（結合）: 54.86 秒・RMS 0.12901・ピーク 0.83257・クリップ 0、`chunk_01=12873.8ms, anchor_voice=6983.7ms, chunk_02=4278.0ms, join_chunks=1.1ms, total=24151.0ms, post_process=11.3ms`（`anchor_clean.wav` 12.00 秒・`chunk_001.wav` 47.52 秒・`chunk_002.wav` 7.04 秒）。
+  - リポジトリ直下の正式実行ファイル: `irodori-rust 1.0.4`。`0308e36` で計測した 20,846,080 バイトのビルドの SHA-256 は `a8a4cdd21075aedd76499d8040441111f6ecedcb9489fde82349c4553d44e628`。現在の `main`（コミット `fb85ae9`「Remove 120-second upper limit on reference audio…」および `1c4d9e2`「Fix speech.cpp 3000-frame reference overflow and upgrade vocal extraction to Mel-Band-RoFormer CUDA」後）は 20,914,688 バイトの実行ファイルで SHA-256 は `722df54c604fd81d7a2c08b8fb47ba02a859c4b383f827bcd8d06089196072c3`。
 - 動画からのクローン実機検証（FFmpeg で音声つき MP4・MKV と無音 MP4 を作成・元の音声は本物の TTS 音声・PDD-4 Q8_0・Vulkan1 / RTX 5060 Ti・FFmpeg 7.1-full）:
   - MCP `register_voice` に `sample.mp4`（H.264 + AAC）を指定 → `voices/<id>/*.wav` が **48 kHz・モノラル・24-bit PCM**・長さ 6.123 秒・peak 0.78（881,708 B）で保存。登録したその声（`voice`）で `synthesize` を実行してクローン合成が成功し、別の文章の WAV（2.92 秒・peak 0.986）が生成されました。`sample.mkv` の登録も成功（6.144 秒・peak 0.78）、`sample.mp3` の音声クローンも従来どおり成功（6.12 秒）しています。
   - 音声トラックなしの `silent.mp4` の登録は `isError: true`（`No audio track found in ... Choose an audio file or a video with an audio track.`）で拒否され、`voices/index.json` の件数は不変・中途ファイルや空フォルダも残りません。
@@ -1103,7 +1166,8 @@ Irodori-Rust-GUI/
 - CLI のヘルプ・CLI 固有メッセージは日本語のみです（GUI は 6 言語対応）
 - 中国語 UI は Windows の CJK フォント（Microsoft YaHei / Microsoft JhengHei）に依存します。無い環境では Zen Maru Gothic にフォールバックし、一部の中国語文字が表示できない場合があります
 - 組み込み MCP サーバーは stdio トランスポート（改行区切り JSON-RPC）のみで、ツール呼び出しは順次処理されます
-- 人声抽出（BGM・音楽除去）には FFmpeg が必要で、初回実行時は人声分離モデル（約 316 MB）と ONNX Runtime を `models/vocal-extract/` にダウンロードします。分離処理には数十秒かかります
+- 人声抽出（BGM・音楽除去）には FFmpeg が必要で、初回実行時は Mel-Band-RoFormer 声モデル（`melband_roformer_vocals_fp16_fused.onnx`・494,813,618 バイト≒約 472 MB・MIT）と ONNX Runtime GPU 1.32.0（CUDA プロバイダ＋CPU フォールバック）を `models/vocal-extract/` にダウンロードします（SHA-256 検証つき）。分離は CUDA Execution Provider が使える環境では自動で CUDA、それ以外は CPU で実行されます（v1.0.4 で入力長の上限を撤去。サブプロセスのタイムアウトは 30 分）。
+- エンジン側（`speech.cpp` v0.19.0）に残る差異は `speech.cpp` の拡張または公式 PyTorch ランタイムが必要です（Rust 側の差異はすべて解消済み。詳細は [v1.0.4 リリースノート](../md/release-notes-v1.0.4.md) §10）: 動的 PEFT LoRA アダプタ読み込み（`--lora-adapter`）、標準 v5 / v5-MF 向け公式 24 kHz LFM Fast Decoder への差し替え、24 ステップの区分 `t_schedule_mode = "nonuniform"` グリッド、単体の Duration Predictor 問い合わせ、ゼロラウンドトリップの生 latent テンソル入出力、Unigram の稀トークン分割、GPU バッチ推論、SilentCipher 音声ウォーターマーク。静的にマージした LoRA モデルを `.gguf` に変換したものは `--checkpoint`／`Local .gguf…` で読み込めます
 
 ## クレジット・ライセンス
 
@@ -1113,7 +1177,7 @@ Irodori-Rust-GUI/
 - フォント: **Zen Maru Gothic**（SIL Open Font License 1.1）。中国語 UI とアイコンは Windows のシステムフォント（Microsoft YaHei / Microsoft JhengHei / Segoe UI Symbol）を実行時に使用（同梱なし）
 - 音声変換: **FFmpeg**（LGPL ビルドをシステムから利用）
 - タグ候補: **Aratako / Irodori-TTS** の `docs/tags.csv`（MIT）
-- 人声分離: **HT-Demucs FT vocals ONNX モデル**（`StemSplitio/htdemucs-ft-vocals-onnx`・MIT）と **ONNX Runtime**（`Microsoft.ML.OnnxRuntime` 1.23.2・MIT。初回の人声抽出時に別途自動取得）
+- 人声分離: **Mel-Band-RoFormer vocals ONNX モデル**（`nyatori/mel-band-roformer-vocals-onnx`・`smank/mel-band-roformer-vocals-onnx`／`KimberleyJSN/melbandroformer` の FP16 fused-Attention 変換・MIT）と **ONNX Runtime GPU 1.32.0**（`Microsoft.ML.OnnxRuntime.Gpu.Windows`・MIT・CUDA Execution Provider と自動 CPU フォールバック。初回の人声抽出時に別途自動取得）
 
 詳細は `licenses/THIRD-PARTY-NOTICES.md` を参照してください。
 

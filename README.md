@@ -23,8 +23,11 @@ A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engi
   - DeNA PDD-2 (2 steps, F16 / Q8_0) — same as PDD-4, fastest (F16 ~2.85 GB)
 - Features
   - **UI**: 6 languages (Japanese / English / Simplified Chinese / Traditional Chinese / French / Spanish) switchable in Settings with immediate effect and saved to `config/settings.json`; UI scale 100 / 110 / 125 / 150% (applied immediately); bundled Zen Maru Gothic font plus Windows CJK fonts for Chinese
-  - **Audio creation**: three-pane studio editor (left navigation, center script cards with inline text editing, right tools panel for the selected line), speaker selection, style captions with official examples (Style Caption dropdown: all 24 official examples; Voice design dropdown: all 20 official examples — labels are translated into the current UI language, and the applied caption text is Japanese), the official tag helper in the right panel (7 scoped tag buttons in official order + `[...]`; with the cursor inside a scoped tag, pressing the same tag removes it and another tag replaces it, plus a **Remove tag** button for the tag at the cursor or all tags in the selection; autocomplete from the official `docs/tags.csv` with frequency tiers, tag checks and an untagged hint, the official tagged text examples dropdown with 137 examples, plus an official tag/caption guide), continuation from the previous line, speed (FFmpeg atempo), trailing silence, generation settings (CFG, steps, seed, seconds, duration_scale, etc.) in the right panel shared by all cards, automatic long-text splitting on model limits only with a **Split, generate & join** toggle next to **Generate all** (`long_split_enabled`, default `false`) and a per-line split button (text exceeding the model's token limit or 60 s one-pass duration is split minimally, synthesized chunk by chunk in order and joined into one audio file; text within limits is never split unless split is requested), auto-save, auto-export
-  - **Voice registration & management**: clone from local audio **or video** (1–120 s), with an optional (default-on in GUI) **dedicated vocal-extraction circuit** that removes music/BGM in a separate process before handing clean vocals to the TTS engine, voice design from captions (generate candidates → pick one to register), edit name/model/style/**avatar image**, replace reference audio, delete
+  - **Audio creation**: three-pane studio editor (left navigation, center script cards with inline text editing, right tools panel for the selected line), per-card **Speaker source** (`Registered voice` / `None (auto)` / `Voice caption`, with a `Model:` selector and `Voice caption:` field with the 20 official examples for the non-voice sources), style captions with official examples (Style Caption dropdown: all 24 official examples; Voice design dropdown: all 20 official examples — labels are translated into the current UI language, and the applied caption text is Japanese), the official tag helper in the right panel (7 scoped tag buttons in official order + `[...]`; with the cursor inside a scoped tag, pressing the same tag removes it and another tag replaces it, plus a **Remove tag** button for the tag at the cursor or all tags in the selection; autocomplete from the official `docs/tags.csv` with frequency tiers, tag checks and an untagged hint, the official tagged text examples dropdown with 137 examples, plus an official tag/caption guide), continuation from the previous line, speed (FFmpeg atempo), trailing silence, shared generation settings (35 fields: CFG, steps, seed, `num_candidates` 1–32, seconds, `duration_scale` 0.5–2.0, `t_schedule_mode` (`linear` default / `sway`), `max_seconds`, `max_ref_seconds`, `max_text_len` / `max_voice_len` / `max_style_len`, `trim_tail` and `tail_*` thresholds, `speaker_uncond_mode`, `speaker_kv_scale` / `speaker_kv_min_t` / `speaker_kv_max_layers`, `split_long_text` default `true`) in the right panel shared by all cards, automatic long-text splitting on model limits only with a **Split, generate & join** toggle next to **Generate all** (`long_split_enabled`, default `true`) and a per-line split button (text exceeding the model's token limit or 60 s one-pass duration is split minimally with official quote/decimal/scope-aware boundaries and `normalize_text`, synthesized chunk by chunk in order with `seed + chunk_index` and a quality-first speaker anchor on chunk 1 when no reference is given, and joined into one audio file with optional `chunk_pause_seconds`; text within limits is never split unless split is requested), per-stage timings on completed cards (hover for the breakdown), auto-save, auto-export
+  - **Voice registration & management**: clone from one or more local audio **or video** files **or `.gguf` voices** (**no upper duration limit**; 0.2 s minimum per clip, 0.5 s minimum total; 15–60 s recommended) — `+ Add files…` appends across folders, drag-and-drop audio/video/`.gguf`, manual path `Add` and `Clear all`, and an ordered queue with per-file/total WAV duration and `↑` / `↓` / `×` controls; CPU compilation with `speech.exe voice` (multi-WAV references, Speaker Inversion `.speaker.safetensors` embeddings via **Register from Speaker Inversion embedding**, `Reference loudness` — standard −16 LUFS, custom LUFS, or **Keep original loudness**), a 15 s `preview.wav` kept for the Voices-tab **Preview** button, replace a voice's reference audio with one or multiple files, voice design from captions (generate candidates → pick one to register), edit name/model/style/**avatar image**, delete, with an optional (default-on in GUI) **dedicated vocal-extraction circuit** (**Mel-Band-RoFormer** vocals model on ONNX Runtime, CUDA Execution Provider with automatic CPU fallback) that removes music/BGM in a separate process before handing clean vocals to the TTS engine; references longer than the codec limit are fitted automatically to speech.cpp's 3000-frame / 120 s reference ceiling (app ceiling 119 s / 2975 frames via dead-gap compaction and speech-segment selection)
+  - **Long text & text normalization**: official `normalize_text` (tag-preserving symbol/dash/bracket/NFKC/ellipsis rules) and official boundary-priority splitting (outer sentence > inner-quote sentence > clause > space; decimal points, delivery tags, scoped tags and outer scopes respected); quality-first speaker anchoring (chunk 1 only, 2–12 s clean active-speech excerpt, 10 ms fades, peak ≤ 0.95, compiled once on CPU with `--keep-loudness`; later chunks reuse it with `cfg_scale_speaker ≤ 3.0` and `speaker_kv_scale = None`); `chunk_pause_seconds` (0.0 s direct join default; `0.30 s (official)` preset adds 300 ms with 3 ms cosine boundary fades); `max_ref_seconds`, `max_seconds` (10 ms fade-out clamp) and per-request token limits (`max_text_len`, `max_voice_len`, `max_style_len`)
+  - **Custom local `.gguf` checkpoints**: `Local .gguf…` picker beside model selectors (Audio, Voice registration, Voice edit) and `--checkpoint` / `checkpoint` across CLI, HTTP API, MCP, voice registration and voice design; pre-built `.gguf` voice files pass straight to `speech.dll`
+  - **Per-stage timings**: `StageTiming` (`model_load`, `reference_prepare`, `synthesize`, `chunk_XX`, `anchor_voice`, `join_chunks`, `post_process`, `total`) in CLI `[timings]`, HTTP `X-Irodori-Timings`, MCP `timings_ms`, and a GUI card duration label with hover breakdown
   - **Models**: list/status/download/delete for the 9 models (including full-size F16; Range resume, progress, SHA-256 verification); the bottom of the left menu shows `Models: X / 9` (downloaded count / 9; `モデル: X / 9 種` in Japanese UI) and updates in real time with local file checks
   - **Reading dictionary**: keyboard-driven entry — Enter in Word moves to Reading (or registers when both are filled), Enter in Reading registers and returns to Word, Enter during IME conversion is ignored, clicking an entry loads it for editing; add/update/delete entries in `config/reading_dictionary.json` (tag markup `[...]` / `<soft>` is preserved; spoken text inside a scoped tag `<soft>…</soft>` is still replaced)
   - **Undo / Redo**: up to 100 input snapshots (cards, generation settings, dictionary ON/OFF); each card's rendered result/status is restored by card ID. Toolbar buttons and `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`)
@@ -41,17 +44,17 @@ All screenshots on this page are from the **English UI** (switch in **Settings �
 | Main screen — **Audio** tab (editor & voice effects) | Card text, voice & generation controls |
 |---|---|
 | <a href="md/images/en/01-editor-effects.png"><img src="md/images/en/01-editor-effects.png" alt="Audio editor and voice effects (English UI)" width="500"></a> | <a href="md/images/en/02-editor-text.png"><img src="md/images/en/02-editor-text.png" alt="Text, voice, speed and generation buttons (English UI)" width="500"></a> |
-| Top bar (`Irodori-Rust v1.0.3`), left navigation with rabbit logo, center script toolbar (incl. **Save combined WAV…**, **Save combined MP3…**, **Save combined ZIP…**) and the **Generate all** / **Split, generate & join** controls, script cards with inline text editing, and the right tools panel (`Selected: line 1`) with **Voice**, **Speed**, **Trailing silence**, **Style Caption** and official examples, **Continue from previous line** and the **Voice effects** vertical sliders (volume, pitch, intonation, short pause). | The center script list scrolled to **Line 2** and **Line 3** with their inline text boxes, estimated length, and **Generate this line** / **Split, generate & join** buttons; the right tools panel keeps the selected line's settings and voice effects visible. |
+| Top bar (`Irodori-Rust v1.0.4`), left navigation with rabbit logo, center script toolbar (incl. **Save combined WAV…**, **Save combined MP3…**, **Save combined ZIP…**) with the checked **Split, generate & join** toggle next to **Generate all**, script cards with inline text editing, and the right tools panel (`Selected: line 1`) with **Speaker source** (`Registered voice`), **Voice** (`Bright assistant (v5 Q5_K)`), **Speed**, **Trailing silence**, **Style Caption** and official examples, **Continue from previous line** and the **Voice effects** vertical sliders (volume, pitch, intonation, short pause). | The center script list scrolled to **Line 2** and **Line 3** with their inline text boxes, estimated length, and **Generate this line** / **Split, generate & join** buttons; the right tools panel keeps the selected line's settings and voice effects visible. |
 
 | **Voices** tab | **Models** tab |
 |---|---|
 | <a href="md/images/en/03-voices.png"><img src="md/images/en/03-voices.png" alt="Voices tab (English UI)" width="500"></a> | <a href="md/images/en/04-models.png"><img src="md/images/en/04-models.png" alt="Models tab (English UI)" width="500"></a> |
-| Registered voices (3 in the figure) with **Preview** / **Delete** and **Register a new voice** (Name, Models, Style Caption) with **Clone from local audio or video (1–120 s)** expanded: the `Audio / video file:` field and **Choose…**, the checked **Extract vocals only (remove music/BGM)** box (on by default) and **Register with this audio**, plus the voice-design collapsible below. Clicking a voice opens **Edit selected voice** (`Save changes`, `Replace audio`, `Replace after vocal extraction`, icon buttons). | The 9 MIT models (full-size F16 included) with `Downloaded` / `Not downloaded` status, size, **Download** / **Delete** buttons and relative storage paths. |
+| Registered voices (3 in the figure) with **Preview** / **Delete** and **Register a new voice** (Name, Models with **Local .gguf…**, Style Caption) with **Clone from local audio/video (multiple allowed)** expanded: **+ Add files…**, **Clear all**, the path field with **Add**, the ordered queue (`Selected: 2 file(s) (WAV total 56.2 s)` with `↑` / `↓` / `×`), **Reference loudness** (`Standard (-16 LUFS)`), **Max reference seconds (<= 0 unlimited)**, the checked **Extract vocals only (remove music/BGM)** box and **Register with this audio**, plus **Register from Speaker Inversion embedding (.speaker.safetensors)** and the voice-design collapsible below. Clicking a voice opens **Edit selected voice**. | The 9 MIT models (full-size F16 included) with `Downloaded` / `Not downloaded` status, size, **Download** / **Delete** buttons and relative storage paths. |
 
 | **Dictionary** tab | **Settings** tab |
 |---|---|
 | <a href="md/images/en/05-dictionary.png"><img src="md/images/en/05-dictionary.png" alt="Reading dictionary tab (English UI)" width="500"></a> | <a href="md/images/en/06-settings.png"><img src="md/images/en/06-settings.png" alt="Settings tab (English UI)" width="500"></a> |
-| Tag-preserving word → reading replacement with the keyboard hint (`Enter in Word → move to Reading ...`), **Word:** / **Reading:** inputs with **Add / Update**, and three registered entries (each with **Delete**). Clicking an entry loads it into the inputs for editing. | Shown with **Output format** set to `MP3`, scrolled to the lower part: `Save text`, `Gap between lines in bundle WAV` (`0.00 s`), **`Output format`** (`MP3`), the expanded **`MP3 audio quality settings`** panel (`Bitrate mode: VBR (variable bitrate, recommended)`, **`VBR quality: 0`**, `Sample rate: Keep source sample rate`, `Channels: Mono (1 ch)`, `Use bit reservoir` checked, `Joint stereo` grayed out for mono, and the MP3 explanation), and the **Local HTTP API** box (`Start the API server automatically when the GUI starts (127.0.0.1 only)` unchecked, `Port: 9880`, **Start API server**, **Stop API server**, `API server stopped`, the authentication-token note and endpoint line). Upper settings (`Language`, `Device`, `Lightweight decoder (for PDD)`, `Color theme`, `UI scale`, `Auto export`, `Save location`, `File name pattern`) are above the scroll position. |
+| Tag-preserving word → reading replacement with the keyboard hint (`Enter in Word → move to Reading ...`), **Word:** / **Reading:** inputs with **Add / Update**, and three registered entries (each with **Delete**). Clicking an entry loads it into the inputs for editing. | Shown with **Output format** set to `MP3`, scrolled to the lower part: `Save text` (unchecked), `Gap between lines in bundle WAV` (`0.00 s`), `Pause between long-text chunks` (`0.00 s` and the **`0.30 s (official)`** button), **`Output format`** (`MP3`), the expanded **`MP3 audio quality settings`** panel (`Bitrate mode: VBR (variable bitrate, recommended)`, **`VBR quality: 0`**, `Sample rate: Keep source sample rate`, `Channels: Mono (1 ch)`, `Use bit reservoir` checked, `Joint stereo` grayed out for mono, and the MP3 explanation), the **Local HTTP API** box (`Start the API server automatically when the GUI starts (127.0.0.1 only)` unchecked, `Port: 9880`, **Start API server**, **Stop API server**, `API server stopped`, the authentication-token note and endpoint line) and **Save settings** / **Unload model from memory**. Upper settings (`Language`, `Device`, `Lightweight decoder (for PDD)`, `Color theme`, `UI scale`, `Auto export`, `Save location`, `File name pattern`) are above the scroll position. |
 
 Step-by-step GUI instructions with matching-language screenshots are in the **[User Guide (English)](md/USAGE.md)**.
 
@@ -99,6 +102,14 @@ A prebuilt `irodori-rust.exe` is included at the repository root. Requirements t
 .\irodori-rust.exe synth --model irodori-tts-v5-pdd4:q8_0 `
   --text "[cheerful, animated]おはようございます！" `
   --voice-caption "明るい声の若い女性" --style-caption "元気よく話す" --out outputs/pdd4.wav
+
+# Custom local .gguf checkpoint with 4 candidates (seed + 100000 * i)
+.\irodori-rust.exe synth --model irodori-tts-v5:q5_k --checkpoint models\my\custom.gguf `
+  --text "おはようございます。" --num-candidates 4 --out outputs\candidate.wav
+
+# Multiple reference files compiled on CPU (speech.exe voice), keeping the original loudness
+.\irodori-rust.exe synth --model irodori-tts-v5:q5_k --ref-wavs ref_a.wav ref_b.wav `
+  --ref-normalize-db none --text "おはようございます。" --out outputs\multi_ref.wav
 
 # Preview playback (WASAPI / MCI fallback)
 .\irodori-rust.exe play outputs\hello.wav
@@ -164,6 +175,8 @@ Start/stop from **Settings → Local HTTP API** in the GUI (optional auto-start 
 
 Every request requires an authentication token generated at each server start: send `Authorization: Bearer <token>` or `X-Irodori-Token: <token>`. While the server is running, the token is shown in **Settings → Local HTTP API** (with a Copy button); `irodori-rust serve` prints it on startup. Missing or invalid tokens get HTTP 401. The `Host` header must be loopback (`127.0.0.1`, `localhost`, or `[::1]`, optional port) and any `Origin` header must be a local `http://` origin; otherwise the server returns HTTP 403. The token changes on every server start and is not stored in settings.
 
+Non-streaming responses include `X-Sample-Rate`, `X-TTS-Seed` and `X-Irodori-Timings` (`stage=ms,...` for `model_load`, `reference_prepare`, `synthesize`, `chunk_XX`, `anchor_voice`, `join_chunks`, `post_process`, `total`).
+
 | Method | Path | Description |
 |---|---|---|
 | GET | `/healthz`, `/health` | Health JSON |
@@ -180,10 +193,14 @@ Every request requires an authentication token generated at each server start: s
 
 | Field | Default | Description |
 |---|---|---|
-| `text` / `input` | required | Text to speak (1–4096 characters) |
-| `model` | `irodori-tts-v5:q5_k` | One of the 9 model IDs including F16 such as `irodori-tts-v5:f16` (case-insensitive; aliases: `f16` / `fp16` → standard F16, `pdd-4`, `pdd_4`, `v5-mf`, `Q5_K`, `q8`, ...) |
+| `text` / `input` | required | Text to speak (1–200,000 characters) |
+| `model` | `irodori-tts-v5:q5_k` | One of the 9 model IDs including F16 such as `irodori-tts-v5:f16`, or a local `.gguf` path (case-insensitive; aliases: `f16` / `fp16` → standard F16, `pdd-4`, `pdd_4`, `v5-mf`, `Q5_K`, `q8`, ...) |
+| `checkpoint` | none | Local `.gguf` checkpoint path (overrides `model`) |
 | `voice` / `voice_id` | none | Registered voice name or ID (uses its reference audio and style) |
-| `reference_audio` / `ref_wav` | none | Path to a reference audio or video file (video audio track is extracted; relative to project root or absolute, max 1) |
+| `reference_audio` / `ref_wav` | none | Path to a reference audio or video file (video audio track is extracted; relative to project root or absolute). An array with more than one path is accepted and compiled together (as `ref_wavs`) |
+| `ref_wavs` | none | JSON array of multiple reference audio/video/`.gguf` paths, concatenated in order via `speech.exe voice` on CPU |
+| `ref_embed` | none | Speaker Inversion embedding (`.speaker.safetensors`) path |
+| `ref_normalize_db` | none | Target loudness in LUFS when compiling a reference, or `"none"` to keep the original loudness |
 | `extract_voice` | none (auto by file type) | When cloning directly with `reference_audio` (without a registered `voice`/`voice_id` override), runs vocal separation to remove music/BGM before cloning; default when omitted is `true` for video files and `false` for audio files |
 | `voice_caption` | none | Voice design from a caption (cannot be combined with reference audio; not supported by v5-MF) |
 | `style_caption` / `instructions` | none | Style caption |
@@ -191,7 +208,8 @@ Every request requires an authentication token generated at each server start: s
 | `seed` | none | Seed (0–2^53-1) |
 | `steps` / `num_steps` | model default | Sampling steps |
 | `seconds` | none | Fixed duration in seconds |
-| `duration_scale`, `cfg_scale_*`, `cfg_guidance_mode`, `cfg_min_t*`, `cfg_max_t`, `sway_coeff`, `speaker_kv_scale`, `truncation_factor`, `rescale_k`, `rescale_sigma` | defaults | Generation settings |
+| `duration_scale`, `cfg_scale_*`, `cfg_guidance_mode`, `cfg_min_t*`, `cfg_max_t`, `sway_coeff`, `t_schedule_mode`, `speaker_uncond_mode`, `speaker_kv_scale`, `speaker_kv_min_t`, `speaker_kv_max_layers`, `truncation_factor`, `rescale_k`, `rescale_sigma`, `trim_tail` (or `keep_tail`), `tail_window_size`, `tail_std_threshold`, `tail_mean_threshold`, `max_seconds`, `split_long_text`, `max_ref_seconds`, `max_text_len`, `max_voice_len`, `max_style_len` | defaults | Generation settings (`duration_scale` 0.5–2.0; `t_schedule_mode` `linear` default / `sway`; `split_long_text` default `true`; `trim_tail` default `true` = `keep_tail: false`; `max_seconds` 0.5–60; token limits 1–4096). Condition-specific CFG options are omitted from the speech.dll request when their condition is empty |
+| `chunk_pause_seconds` | `settings.chunk_pause_seconds` | 0.0–2.0; silence inserted between long-text chunks (0.0 direct join, 0.3 official) |
 | `codec_decoder` | settings value | `original` / `w768-48k` / `w384-48k` |
 | `device` | settings value | `auto` / `gpu` / `cpu` / device name |
 | `speed` | 1.0 | 0.75–1.5 (FFmpeg atempo; **not supported with `stream=true`**) |
@@ -355,7 +373,7 @@ Actual response shape when requesting `"2025-06-18"` (the long `instructions` st
     "serverInfo": {
       "name": "irodori-rust",
       "title": "Irodori-Rust-GUI",
-      "version": "1.0.3"
+      "version": "1.0.4"
     },
     "instructions": "Irodori-Rust-GUI MCP server for local Irodori-TTS v5 speech synthesis. ..."
   }
@@ -450,6 +468,8 @@ Before running a tool, `arguments` are checked against the `inputSchema` publish
 
 All `model` arguments accept canonical IDs or the aliases below, **case-insensitively**, through the same resolver used by the HTTP API (`models::map_model_alias`).
 
+In addition, every `model` argument accepts a **local `.gguf` file path** (absolute or relative to the workspace root); a path is used as-is (not lowercased or alias-mapped). Where a tool has a `checkpoint` argument, `checkpoint` overrides `model`.
+
 | Canonical model ID (returned in `model` fields) | Accepted aliases (case-insensitive) |
 |---|---|
 | `irodori-tts-v5:f16` (**full-size, max precision**) | **`f16` · `fp16` · `full` · `fullsize`** (canonical ID also works, e.g. `IRODORI-TTS-V5:F16`) |
@@ -473,32 +493,50 @@ The `generation` argument is a JSON object in which you pass **only the fields y
 | Field | Type | Allowed range | Default when omitted (`Generation::default()`) |
 |---|---|---|---|
 | `steps` | integer | 1–120 | omitted (`null` internally) → model default: 40 for standard v5 (F16 / Q8_0 / Q5_K), 4 for v5-MF / PDD-4 (F16 / Q8_0), 2 for PDD-2 (F16 / Q8_0) |
-| `duration_scale` | number | 0.5–1.5 | `1.0` |
+| `duration_scale` | number | 0.5–2.0 | `1.0` |
 | `seed` | integer | 0–9007199254740991 (2^53−1) | omitted (`null` internally) → random seed (the actual seed used is returned in `seed`) |
+| `num_candidates` | integer | 1–32 | `1` (candidate `i` uses `seed + 100000 * i`; see `synthesize`) |
 | `cfg_scale_text` | number | 0–10 | `3.0` (standard v5 only) |
-| `cfg_scale_speaker` | number | 0–10 | `5.0` (standard v5 only) |
-| `cfg_scale_voice` | number | 0–10 | `3.0` (passed to speech.cpp as `cfg_scale_voice_caption`; standard v5 only) |
-| `cfg_scale_style` | number | 0–10 | `5.0` (passed to speech.cpp as `cfg_scale_instructions`; standard v5 only). Requires a non-empty Style Caption when set to a non-default value > 0 (see note below) |
+| `cfg_scale_speaker` | number | 0–10 | `5.0` (standard v5 only; omitted from the speech.dll request when no speaker condition is present) |
+| `cfg_scale_voice` | number | 0–10 | `3.0` (passed to speech.cpp as `cfg_scale_voice_caption`; standard v5 only; omitted when `voice_caption` is empty) |
+| `cfg_scale_style` | number | 0–10 | `5.0` (passed to speech.cpp as `cfg_scale_instructions`; standard v5 only; omitted when Style Caption is empty) |
 | `cfg_scale_tag` | number | 0–10 | `5.0` (standard v5 only) |
 | `cfg_guidance_mode` | string | `"independent"` / `"alternating"` | `"independent"` |
 | `cfg_min_t` | number | 0–1 | `0.5` |
 | `cfg_max_t` | number | 0–1 | `1.0` |
-| `cfg_min_t_voice` | number | 0–1 | `0.7` |
-| `cfg_min_t_style` | number | 0–1 | `0.7` |
+| `cfg_min_t_voice` | number | 0–1 | `0.7` (omitted when `voice_caption` is empty) |
+| `cfg_min_t_style` | number | 0–1 | `0.7` (omitted when Style Caption is empty) |
 | `cfg_min_t_tag` | number | 0–1 | `0.7` |
-| `sway_coeff` | number | -1 to 1.5 | `-1.0` |
+| `t_schedule_mode` | string | `"linear"` / `"sway"` | `"linear"` (sends `sway_coeff = 0.0`, a uniform time grid) |
+| `sway_coeff` | number | -1 to 1.5 | `-1.0` (sent only when `t_schedule_mode` is `"sway"`) |
 | `seconds` | number | 0.5–60 | omitted (`null` internally) → automatic length |
-| `speaker_kv_scale` | number | 0.01–10 | omitted → model default |
+| `max_seconds` | number | 0.5–60 | omitted → model one-pass limit (60 s); setting it disables auto-splitting and clamps output (10 ms cosine fade-out at the cut) |
+| `split_long_text` | boolean | — | `true` (auto-split text that exceeds the model limits) |
+| `max_ref_seconds` | number | finite; `<= 0` disables the cap | omitted → no cap on reference audio length |
+| `max_text_len` | integer | 1–4096 | omitted → the model's `max_text_tokens` limit (a given value is clamped to the model limit) |
+| `max_voice_len` | integer | 1–4096 | omitted → `256` |
+| `max_style_len` | integer | 1–4096 | omitted → `256` |
+| `speaker_uncond_mode` | string | `"mask"` / `"noise"` | `"mask"` |
+| `speaker_kv_scale` | number | 0.01–10 | omitted → model default (sent only when a speaker condition is present) |
+| `speaker_kv_min_t` | number | 0–1 | omitted → speech.cpp default (`0.9`; sent only when `speaker_kv_scale` is set) |
+| `speaker_kv_max_layers` | integer | 1–12 | omitted → speech.cpp default (`12`; sent only when `speaker_kv_scale` is set) |
 | `truncation_factor` | number | 0.01–10 | omitted → model default |
 | `rescale_k` | number | 0.01–100 | omitted → disabled |
 | `rescale_sigma` | number | 0.01–100 | omitted → disabled |
+| `trim_tail` | boolean | — | `true` (mapped to speech.dll `keep_tail = !trim_tail`) |
+| `tail_window_size` | integer | 1–1500 | `20` |
+| `tail_std_threshold` | number | 1e-6–10 | `0.05` |
+| `tail_mean_threshold` | number | 1e-6–10 | `0.1` |
 
- ⚠️ speech.cpp requires the matching condition to be non-empty: `cfg_scale_speaker` needs reference audio, `cfg_scale_voice` needs `voice_caption`, and `cfg_scale_style` needs a non-empty Style Caption (e.g. `style_caption`). Setting one of them to a non-default value (`> 0`) while its condition is empty fails synthesis with `a request without ... has nothing for ... to guide by` (or `no speaker condition`).
+**Conditional CFG emission**: `engine::build_options` sends condition-specific options only when the matching condition exists — `cfg_scale_speaker`, `speaker_uncond_mode`, `speaker_kv_scale`, `speaker_kv_min_t`, `speaker_kv_max_layers` only when a speaker reference is present; `cfg_scale_voice_caption` / `cfg_min_t_voice_caption` only when `voice_caption` is non-empty; `cfg_scale_instructions` / `cfg_min_t_instructions` only when Style Caption is non-empty. Options with an absent condition are omitted from the request instead of causing a speech.cpp error.
 
 Additional validation rules (`Generation::validate()` after schema checks):
 
+- `duration_scale` must be 0.5–2.0 and finite; `num_candidates` must be 1–32.
+- `t_schedule_mode` must be `linear` or `sway`; `speaker_uncond_mode` must be `mask` or `noise`.
 - `cfg_min_t` must not exceed `cfg_max_t` (else `Condition start must not exceed the end.`).
 - `rescale_k` and `rescale_sigma` must be **specified together** (setting only one fails with `"Specify both rescale fields."`).
+- `max_seconds` 0.5–60; `tail_window_size` 1–1500; `tail_std_threshold` / `tail_mean_threshold` 1e-6–10; token limits 1–4096; `speaker_kv_min_t` 0–1; `speaker_kv_max_layers` 1–12.
 - CFG fields are forwarded **only to standard v5 (`irodori-tts-v5:*`)**; v5-MF and PDD models ignore them without error.
 - **`null` values are rejected by the schema.** Sending `null` for `steps`, `seed`, `seconds`, `rescale_k`, etc. fails schema validation with e.g. ``Argument `generation.steps` must be of type integer``. To leave a field at its default in a fresh `generation` object, **omit that key** rather than passing `null`.
 - Consequently, with `update_script`'s partial `generation` merge, you **cannot reset a previously set `steps` or `seed` back to "unset (`null`)"** through the tool (you can change it to another integer, or create a new script).
@@ -533,6 +571,9 @@ Exact thresholds and processing order:
 | `text` | **yes** | string (max 100,000 chars). Inline tags are written in English, lower case, and are not read aloud: free-form `[...]` are delivery tags (how the following words are spoken; two or three comma-separated descriptors, e.g. `[calm, measured narration]`, `[shy, breathy]`) or event tags (a sound at that point, e.g. `[soft inhalation]`, `[pause]`, `[sharp gasp]`, `[soft breathy giggle]`); scoped tags are exactly the official seven `<whisper>` `<emphasis>` `<soft>` `<fast>` `<slow>` `<stress>` `<forceful>` (enclose the text they affect; nest; free-form tags may be inside; an open tag without its closing tag applies to the rest of the text). Scoped-tag problems are reported in `tag_issues` (warnings only). `""` is allowed at creation, but empty cards are skipped by bundle checks and rejected when explicitly selected by `ordinals`. | — |
 | `id` | no | string of **exactly 32 alphanumeric characters** | auto-generated 32-hex-character UID |
 | `voice_id` | no | string: a registered voice's **`id` or exact `name`**. If given non-empty, it is resolved and stored as the canonical voice `id`. Duplicate names fail — use the `id`. | `""` (unassigned) |
+| `speaker_mode` | no | `"voice"` (registered voice, default) / `"none"` (unconstrained auto) / `"voice_caption"` (voice design from `voice_caption`) | `"voice"` |
+| `model_id` | no | string: model id, alias, or local `.gguf` path used when `speaker_mode` is `"none"` or `"voice_caption"` (ignored for `"voice"`) | `""` (empty → default model) |
+| `voice_caption` | no | string (max 2,000 chars): Voice Caption used when `speaker_mode` is `"voice_caption"` (voice-design-capable models only; rejected for v5-MF) | `""` |
 | `style_caption` | no | string (max 2,000 chars; stored untrimmed as passed). Style layer (how the text is spoken: emotion, attitude, pace, volume, intonation, articulation; works with any voice source). Official examples (Japanese): `落ち着いた、淡々としたナレーション。中程度の速度と音量を保ち、明瞭に、一定のリズムで語る。` / `明るく親しみやすい、快活な話し方。弾むようなリズムで抑揚を豊かに使い、最後は丁寧に結ぶ。` (24 official examples in all — 14 Japanese, 10 English, from Irodori-TTS `docs/inference.md`, `skills/irodori-tts/` and other official docs; the GUI dropdown shows all 24 translated into the selected UI language and applies the Japanese caption text) | `""` (falls back to the voice's `style` at synthesis time) |
 | `continuation` | no | boolean; **`cards[0]` is always forced to `false`** even if you pass `true` | `false` |
 | `speed` | no | number (0.75–1.5) | `1.0` |
@@ -546,7 +587,7 @@ Exact thresholds and processing order:
 
 `get_settings` and `update_settings` return the **`Settings` object directly** in `content[0].text`. They do **not** wrap it in `{ "ok": true, ... }` and there is **no `ok` key** — parse `text` and read the fields directly.
 
-The exact 29 fields:
+The exact 30 fields:
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -563,7 +604,8 @@ The exact 29 fields:
 | `pattern` | string | Filename pattern (default `$連番$_$話者名$_$日付$`; tokens `$連番$` · `$話者名$` · `$テキスト$` · `$日付$`) |
 | `txt` | boolean | Write sidecar `.txt` on export (also used in bundle ZIPs) |
 | `bundle_gap_seconds` | number | Default gap (seconds) between lines in bundle WAVs (0.0–5.0, default `0.0`) |
-| `long_split_enabled` | boolean | Per-line long-text split/generate/join toggle (default `false`; set to `true` and saved automatically when a long line is generated; read via `get_settings` / `get_status`, **not** editable via `update_settings`) |
+| `chunk_pause_seconds` | number | Default silence inserted between chunks when long text is split (0.0–2.0, default `0.0`; 0.3 = official timing; editable via `update_settings`) |
+| `long_split_enabled` | boolean | Per-line long-text split/generate/join toggle (default `true`; set to `true` and saved automatically when any generated line is long; read via `get_settings` / `get_status`, **not** editable via `update_settings`) |
 | `last_project` | string | Script ID the GUI restores at startup |
 | `http_api_enabled` | boolean | Whether the **GUI** auto-starts its local HTTP API on launch (does **not** start an HTTP server in MCP) |
 | `http_api_port` | integer | HTTP API port (1024–65535, default `9880`) |
@@ -595,13 +637,13 @@ Every tool validates `arguments` strictly against `inputSchema` from `tools/list
 
 - Descriptions below describe the **object obtained by parsing `result.content[0].text` as JSON** (for `get_settings` and `update_settings`, that JSON is the `Settings` object itself, without `ok`).
 - Common **`voice` object** (returned by `list_voices` and inside `register_voice` / `update_voice` / `replace_voice_audio` results):
-  `id` (string, 32 chars) · `name` (string) · `model` (string, canonical ID) · `revision` (int) · `sound_revision` (int) · `style_caption` (string) · `caption` (string, kept equal to `style_caption`) · `style` (string, effective Style Caption: `style_caption` if non-empty else `caption`) · `audio` (string, relative path such as `voices/<id>/<file>.wav`) · `avatar` (string, relative path or `""`) · `audio_exists` (boolean, whether the reference file exists on disk). If a voice record contains a `creation` field, it is included too.
+  `id` (string, 32 chars) · `name` (string) · `model` (string, canonical ID or `.gguf` path) · `revision` (int) · `sound_revision` (int) · `style_caption` (string) · `caption` (string, kept equal to `style_caption`) · `style` (string, effective Style Caption: `style_caption` if non-empty else `caption`) · `audio` (string, relative path such as `voices/<id>/<file>.wav` or a `.gguf` file) · `preview_audio` (string, relative path `voices/<id>/preview.wav` when a preview exists, else `""`) · `preview_audio_exists` (boolean, present when `preview_audio` is non-empty) · `avatar` (string, relative path or `""`) · `audio_exists` (boolean, whether the reference file exists on disk). If a voice record contains a `creation` field, it is included too.
 
 #### 6.1 Status and devices (3 tools)
 
 - **`get_status`** (read-only)
   - **Arguments**: none (`{}`).
-  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "1.0.3"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 29-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `9` (`models::MODELS.len()`); `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
+  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "1.0.4"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 30-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `9` (`models::MODELS.len()`); `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
     - `engine` is `{speech_cpp_version, loaded_model, devices: [{name, kind, description, total_bytes, free_bytes}]}` on success, or **`{error: "<message>"}`** if engine initialization (`speech.dll` load) fails. Even in that failure case `get_status` returns `isError: false` with `ok: true`.
   - **Notes**: First call loads `speech.dll` (does not load a model yet, so no model VRAM is allocated). Model status queries spawn `speech.exe models --json` briefly.
 
@@ -647,14 +689,21 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
 - **`register_voice`**
   - **Arguments**:
     - `name` (**required**, string, 1–80 chars after trimming)
-    - `audio_path` (**required**, string — path to a source audio **or video** file)
-    - `extract_voice` (optional, boolean — run the dedicated vocal-separation circuit to remove music/BGM before saving the reference WAV. Default when omitted: `true` for video files, `false` for audio files)
-    - `model` (optional, string — model ID or alias; default `irodori-tts-v5:q5_k`)
+    - `audio_path` (optional unless `audio_paths` / `ref_embed` is given; string — path to a source audio **or video** file)
+    - `audio_paths` (optional, array of strings, minItems 1 — multiple reference audio/video/`.gguf` paths concatenated in order via `speech.exe voice` on CPU)
+    - `ref_embed` (optional, string — Speaker Inversion embedding `.speaker.safetensors` path converted to a reusable `.gguf` voice file on CPU)
+    - `ref_normalize_db` (optional, number or `"none"` — target loudness in LUFS when compiling a `.gguf` voice file (default: model −16 LUFS); `"none"` keeps the original loudness)
+    - `ref_keep_loudness` (optional, boolean — keep original reference loudness instead of normalizing to −16 LUFS)
+    - `max_ref_seconds` (optional, number — optional maximum reference audio duration in seconds; `<= 0` disables the cap)
+    - `model` (optional, string — model ID, alias, or local `.gguf` path; default `irodori-tts-v5:q5_k`)
+    - `checkpoint` (optional, string — local `.gguf` checkpoint path, overrides `model`)
     - `style_caption` (optional, string, up to 2,000 chars; default `""`)
-  - **Returns**: `ok` (`true`), `voice` (the newly registered `voice` object; `audio` is `voices/<new-id>/<uid>.wav`).
+    - `extract_voice` (optional, boolean — run the dedicated vocal-separation circuit to remove music/BGM before saving the reference WAV. Default when omitted: `true` for video files, `false` for audio files)
+  - **Returns**: `ok` (`true`), `voice` (the newly registered `voice` object; `audio` is `voices/<new-id>/<uid>.wav`, or a `.gguf` file when compiled).
   - **Notes and constraints**:
-    - Nonexistent `audio_path` → `isError: true` (`Audio file not found: ...`).
-    - Input is normalized to **mono 48 kHz 24-bit WAV** and stored under `voices/<id>/`. **Duration must be 1–120 seconds** (out-of-range input is deleted from the target and rejected). **Audio formats** include WAV / MP3 / FLAC / OGG / M4A / AAC / Opus / WMA and **video formats** include MP4 / MKV / MOV / AVI / WebM / M4V / WMV / FLV / TS / MPG / MPEG (any FFmpeg-readable container): non-WAV input, including video audio tracks, is decoded with FFmpeg (`-map 0:a:0 -vn -sn -dn`). **FFmpeg is required** for non-WAV inputs (resolved via `IRODORI_FFMPEG`, `runtime/ffmpeg/bin`, or system `PATH`). If FFmpeg is missing, registration fails; if the video has **no audio track**, registration fails with an explicit `No audio track found in ...` error — either way no voice entry, partial file, or empty voice folder is left.
+    - Nonexistent source path → `isError: true` (`Audio file not found: ...`). Provide at least one of `audio_path`, `audio_paths` or `ref_embed`.
+    - Input is normalized to **mono 48 kHz 24-bit WAV** and stored under `voices/<id>/`. **There is no upper duration limit**; each clip must be at least **0.2 s** and multiple clips must total at least **0.5 s** (15–60 s is recommended for cloning quality). **Audio formats** include WAV / MP3 / FLAC / OGG / M4A / AAC / Opus / WMA and **video formats** include MP4 / MKV / MOV / AVI / WebM / M4V / WMV / FLV / TS / MPG / MPEG (any FFmpeg-readable container): non-WAV input, including video audio tracks, is decoded with FFmpeg (`-map 0:a:0 -vn -sn -dn`). **FFmpeg is required** for non-WAV inputs (resolved via `IRODORI_FFMPEG`, `runtime/ffmpeg/bin`, or system `PATH`). If FFmpeg is missing, registration fails; if the video has **no audio track**, registration fails with an explicit `No audio track found in ...` error — either way no voice entry, partial file, or empty voice folder is left.
+    - Multiple files, `ref_embed`, `.gguf` sources, or loudness options compile a `.gguf` voice file on CPU with `speech.exe voice`; when compiled from audio/video sources, up to **15 s** of mono audio is also saved as `voices/<id>/preview.wav` (`preview_audio`) for GUI Preview playback (synthesis uses the `.gguf` directly).
     - Updates `voices/index.json`. No model download or synthesis is performed by this tool.
 
 - **`update_voice`**
@@ -672,7 +721,7 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
   - **Arguments**: `voice` (**required**, string), `audio_path` (**required**, string — new audio or video file).
   - **Optional**: `extract_voice` (boolean — extract vocals only via vocal separation, removing BGM/music. Default when omitted: `true` for video files, `false` for audio files).
   - **Returns**: `ok` (`true`), `voice` (updated `voice` object), `duration_seconds` (float — normalized clip length in seconds).
-  - **Notes and constraints**: Same 1–120 s and normalization rules as `register_voice`. Writes to a **new** filename (`voices/<id>/<different-uid>.wav`), so **the previous reference audio file remains in `voices/<id>/`**. Increments `revision` by 1 and sets `sound_revision` equal to the new `revision`.
+  - **Notes and constraints**: Same normalization rules as `register_voice` (minimum 0.2 s, **no upper duration limit**). Writes to a **new** filename (`voices/<id>/<different-uid>.wav`), so **the previous reference audio file remains in `voices/<id>/`**. Increments `revision` by 1 and sets `sound_revision` equal to the new `revision`.
 
 - **`delete_voice`** (`destructiveHint: true`)
   - **Arguments**: `voice` (**required**, string — ID or exact name).
@@ -687,7 +736,8 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
 - **`design_voice`**
   - **Arguments**:
     - `voice_caption` (**required**, string — description of the voice; whitespace-only fails at runtime with `isError`)
-    - `model` (optional, string — default **`irodori-tts-v5:q5_k`**. `v5-mf` is rejected because it has `supports_voice_design: false`)
+    - `model` (optional, string — model ID, alias, or local `.gguf` path; default **`irodori-tts-v5:q5_k`**. `v5-mf` is rejected because it has `supports_voice_design: false`)
+    - `checkpoint` (optional, string — local `.gguf` checkpoint path, overrides `model`)
     - `style_caption` (optional, string — Style Caption for sample generation; default `""`)
     - `candidates` (optional, integer — **1–8**, default `1`)
     - `generation` (optional, `generation` object from 5.3. **There are no top-level `steps` or `seed` arguments on this tool** — pass them inside `generation`, e.g. `{"steps": 4, "seed": 42}`)
@@ -703,9 +753,15 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
 - **`synthesize`**
   - **Arguments**:
     - `text` (**required**, string — schema 1–100,000 chars; trimmed at runtime, empty after trim → `text must not be empty.`)
-    - `model` (optional, string — priority: ① this `model` → ② the `model` of `voice` if `voice` is given → ③ default `irodori-tts-v5:q5_k`)
+    - `model` (optional, string — model id, alias, or a local `.gguf` path; priority: ① this `model` → ② the `model` of `voice` if `voice` is given → ③ default `irodori-tts-v5:q5_k`)
+    - `checkpoint` (optional, string — local `.gguf` checkpoint path; overrides `model`)
     - `voice` (optional, string — registered voice ID or exact name)
     - `reference_audio` (optional, string — reference audio or video file path; non-WAV inputs and video audio tracks are converted to WAV automatically at synthesis time)
+    - `reference_audios` (optional, array of strings, minItems 1 — multiple reference audio/video/`.gguf` paths concatenated in order via `speech.exe voice` on CPU)
+    - `ref_embed` (optional, string — Speaker Inversion embedding `.speaker.safetensors` path)
+    - `ref_normalize_db` (optional, number or `"none"` — target loudness in LUFS for reference voice compilation, or `"none"` to keep the original loudness)
+    - `ref_keep_loudness` (optional, boolean — keep original reference loudness instead of normalizing to −16 LUFS)
+    - `max_ref_seconds` (optional, number — maximum reference audio duration in seconds; `<= 0` disables the cap)
     - `extract_voice` (optional, boolean — applies when `reference_audio` is given directly (and `voice` is not): run vocal separation to remove music/BGM before cloning. Default when omitted: `true` if `reference_audio` is a video file, otherwise `false`)
     - `voice_caption` (optional, string — voice design from text; default `""`)
     - `style_caption` (optional, string — Style Caption; priority: ① non-empty `style_caption` argument → ② `voice`'s `style` when `voice` is given → ③ `""`)
@@ -714,8 +770,8 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
     - `device` (optional, string — `auto` / `gpu` / `cpu` / device name; default `settings.json`'s `device`)
     - `codec_decoder` (optional, string — enum `"original"` / `"w768-48k"` / `"w384-48k"`; default `settings.json`'s `codec_decoder`)
     - `generation` (optional, `generation` object from 5.3)
-    - `steps` (optional, integer 1–120), `seed` (optional, integer 0–9007199254740991), `seconds` (optional, number 0.5–60), `duration_scale` (optional, number 0.5–1.5)
-      - These four top-level overrides are applied **after** `generation`, so they **win over** the same keys inside `generation` when both are provided.
+    - `steps` (optional, integer 1–120), `seed` (optional, integer 0–9007199254740991), `num_candidates` (optional, integer 1–32), `seconds` (optional, number 0.5–60), `max_seconds` (optional, number 0.5–60), `split_long_text` (optional, boolean), `max_ref_seconds` (optional, number), `max_text_len` / `max_voice_len` / `max_style_len` (optional, integer 1–4096), `duration_scale` (optional, number 0.5–2.0), `chunk_pause_seconds` (optional, number 0.0–2.0)
+      - These top-level overrides are applied **after** `generation`, so they **win over** the same keys inside `generation` when both are provided. `chunk_pause_seconds` (0.0 direct join, 0.3 official) defaults to `settings.chunk_pause_seconds` when omitted.
     - `speed` (optional, number 0.75–1.5, default `1.0`)
     - `silence` (optional, number 0.0–10.0, default `0.0`, trailing silence seconds)
     - `effects` (optional, `effects` object from 5.4)
@@ -730,14 +786,15 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
       - `mp3_channels` (integer enum `1` / `2`, default `1` — 1 mono, 2 stereo)
       - `mp3_bit_reservoir` (boolean, default `true` — libmp3lame `-reservoir`)
       - `mp3_joint_stereo` (boolean, default `true` — libmp3lame `-joint_stereo`, passed only when `mp3_channels` is `2`)
-  - **Returns**: `ok` (`true`), `path` (final output file absolute path), `relative_path` (when inside root), `raw_path` (raw pre-effects WAV path `outputs/internal/<run_id>/01.wav`), `format` (`"wav"` or `"mp3"`), `size_bytes` (int), `duration_seconds` (float — length of the final audio in seconds; for MP3 this is the source length before encoding and matches decoded length), `sample_rate` (int — output sample rate after any MP3 resampling), `seed` (int, actual seed used), `device` (string, actual execution device), `model` (string, canonical ID), `chunks_synthesized` (int — number of sequentially synthesized chunks joined into the output; `1` when not split), `text` (string, text actually spoken after dictionary replacement), `dictionary_applied` (bool), `effects` (object, effective 8 effect values), `speed` (float), `silence` (float), `tag_issues` (array of English warning strings for malformed scoped tags in the spoken text — `Unsupported tag`, `not closed`, `no matching opening tag`, `contains a closing`; empty when clean; warnings only), plus `mp3` (object with the effective `mp3_mode`/`bitrate_kbps`/`vbr_quality`/`sample_rate`/`channels`/`bit_reservoir`/`joint_stereo` values) **only when `format` is `"mp3"`**.
+  - **Returns**: `ok` (`true`), `path` (final output file absolute path), `relative_path` (when inside root), `raw_path` (raw pre-effects WAV path `outputs/internal/<run_id>/01.wav`), `format` (`"wav"` or `"mp3"`), `size_bytes` (int), `duration_seconds` (float — length of the final audio in seconds; for MP3 this is the source length before encoding and matches decoded length), `sample_rate` (int — output sample rate after any MP3 resampling), `seed` (int, actual seed used), `device` (string, actual execution device), `model` (string, canonical ID), `chunks_synthesized` (int — number of chunks synthesized in order and joined; `1` when not split), `timings_ms` (object of per-stage milliseconds: `model_load`, `reference_prepare`, `synthesize`, `chunk_XX`, `anchor_voice`, `join_chunks`, `post_process`, `total`), `text` (string, text actually spoken after dictionary replacement), `dictionary_applied` (bool), `effects` (object, effective 8 effect values), `speed` (float), `silence` (float), `tag_issues` (array of English warning strings for malformed scoped tags in the spoken text — `Unsupported tag`, `not closed`, `no matching opening tag`, `contains a closing`; empty when clean; warnings only), `candidates` (array of `{index, path, raw_path, seed, duration_seconds, size_bytes, relative_path?}` — **only when `num_candidates > 1`**; the top-level `path`/`seed`/`duration_seconds` are candidate 1), plus `mp3` (object with the effective `mp3_mode`/`bitrate_kbps`/`vbr_quality`/`sample_rate`/`channels`/`bit_reservoir`/`joint_stereo` values) **only when `format` is `"mp3"`**.
   - **Exact behavior and constraints**:
     - **When both `voice` and `reference_audio` are given, `voice` wins and overwrites `reference_audio` with that voice's reference audio.**
     - Reference audio (via `voice` or `reference_audio`) **cannot be combined with `voice_caption`** (`Cannot combine reference audio/voice with voice_caption.`). `voice_caption` also requires a voice-design-capable model (v5-MF fails).
     - `continuation_wav` **requires a non-empty `original_text`**. Nonexistent file paths return `isError: true`.
     - `apply_dictionary: true` applies `config/reading_dictionary.json` to both `text` and `original_text` (returned `text` is the post-dictionary text). Default `false` never applies the dictionary (independent of any script's `dictionary_enabled`).
     - Inline tags are written in English, lower case, and are not read aloud: free-form `[...]` tags are delivery tags (how the following words are spoken; two or three comma-separated descriptors at the start or where the delivery changes, e.g. `[calm, measured narration]`, `[shy, breathy]`, `[cheerful and animated]`) or event tags (a sound at that point, e.g. `[soft inhalation]`, `[pause]`, `[sharp gasp]`, `[soft breathy giggle]`); scoped tags are exactly seven: `<whisper>` whispered, `<emphasis>` emphasized word or phrase, `<soft>` soft gentle quiet voice (not a whisper), `<fast>` spoken quickly, `<slow>` spoken slowly drawn out (fast and slow also change the predicted length), `<stress>` strong stress on a word (rarest), `<forceful>` forceful loud projected. Scoped tags nest, free-form tags may be written inside them, and an open tag without its closing tag applies to the rest of the text. `tag_issues` lists malformed scoped tags as English warnings (unsupported tag, unclosed tag, unexpected closing tag, mismatched nesting) — **warnings only, synthesis still runs**. Untagged text tends to come out flat even with an emotional Style caption; for expressive speech place a delivery tag at the start (neutral narration may be plain or `[calm, measured narration]`).
-    - Omitting `generation` uses `Generation` defaults (`duration_scale: 1.0`, `steps`/`seed`/`seconds` unset, default CFG values) — **not** any script's settings. Only `device` and `codec_decoder` fall back to `settings.json`.
+    - Omitting `generation` uses `Generation` defaults (`duration_scale: 1.0`, `steps`/`seed`/`seconds` unset, default CFG values, `num_candidates: 1`, `t_schedule_mode: "linear"`, `split_long_text: true`, `trim_tail: true`) — **not** any script's settings. Only `device`, `codec_decoder` and `chunk_pause_seconds` fall back to `settings.json`.
+    - **Multi-candidate generation**: with `num_candidates > 1`, candidates are written as `<stem>_001.<ext>`, `<stem>_002.<ext>`, … (the `out` stem + `_0NN`), candidate `i` uses seed `base_seed + i * 100000` (base seed = `seed` if given, otherwise the first candidate's random seed), and the response lists them in `candidates` (top-level fields describe candidate 1).
     - **Automatically downloads missing models** before synthesis (unlike the GUI's generate button, which refuses an undownloaded model). Call `list_models` first if you want to avoid surprise multi-GB downloads.
     - FFmpeg is required when `pitch != 1.0`, `speed != 1.0`, reference audio is non-WAV, or MP3 output is selected (`pitch` requires rubberband; MP3 uses `libmp3lame`). Without FFmpeg (or without `libmp3lame` for MP3), returns `isError: true` without producing a partial MP3 file (internal WAVs under `outputs/internal/` remain).
     - **Existing `out` files are overwritten without confirmation.** Omit `out` to get an auto-generated non-colliding filename.
@@ -750,7 +807,7 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
 
 - **`get_script`** (read-only)
   - **Arguments**: `script_id` (**required**, string — **32 alphanumeric characters**; anything else fails at runtime with `Invalid script_id '...'` because schema only checks `type: string`).
-  - **Returns**: `script` (script object), `script_id` (string). `script` keys: `schema`, `id`, `revision`, `name`, `selected`, `dictionary_enabled`, `generation` (all 20 fields), `cards`. Each card contains all `Card` fields (`id`, `text`, `voice_id`, `style_caption`, `continuation`, `speed`, `silence`, `effects`, `filename`, `result`, `status`, `error`, `missing_voice_name`). Also `tag_issues`: array of `{ordinal, card_id, issues}` entries for cards whose `text` has malformed scoped tags (empty array when clean; warnings only).
+  - **Returns**: `script` (script object), `script_id` (string). `script` keys: `schema`, `id`, `revision`, `name`, `selected`, `dictionary_enabled`, `generation` (all 35 fields), `cards`. Each card contains all `Card` fields (`id`, `text`, `voice_id`, `speaker_mode`, `model_id`, `voice_caption`, `style_caption`, `continuation`, `speed`, `silence`, `effects`, `filename`, `result`, `status`, `error`, `missing_voice_name`); a `result` includes `candidates` (array of candidate paths) and `timings` (array of `{stage, ms}`). Also `tag_issues`: array of `{ordinal, card_id, issues}` entries for cards whose `text` has malformed scoped tags (empty array when clean; warnings only).
   - **Notes**: Missing or corrupt files return `Script not found: <id>` (`isError: true`). `Project::normalize()` runs on load, so a card saved with `status` `"待機中"` or `"生成中"` is returned as `"中断（再生成できます）"`.
 
 - **`create_script`**
@@ -796,8 +853,8 @@ The `voice` argument (used to address an existing voice) accepts a voice **`id`*
   - **Execution pipeline (exact behavior)**:
     1. **Up-front validation (if anything here fails, nothing is rendered and `isError: true` is returned)**:
        - Every target card has non-empty `text` (empty cards are filtered out only when `ordinals` is omitted; explicitly selecting an empty card via `ordinals` errors with `Card N has empty text.`).
-       - Every target card has a `voice_id` matching a **registered voice's `id`** in `voices/index.json`. Unassigned or deleted voice IDs fail with `Card N: voice is not registered (voice_id=...). Assign a registered voice with update_script.` — **a single unassigned card blocks the entire run before rendering starts.**
-       - Voice `model` is a valid model, and the voice's reference audio file exists on disk.
+       - Every target card's speaker source is valid: for `speaker_mode: "voice"` (default) the `voice_id` must match a **registered voice's `id`** in `voices/index.json` (unassigned or deleted voice IDs fail with `Card N: voice is not registered (voice_id=...). Assign a registered voice with update_script.`); for `speaker_mode: "none"` or `"voice_caption"` the card's `model_id` (or the default model when empty) must be a supported model, and `"voice_caption"` additionally needs a non-empty `voice_caption` on a voice-design-capable model (v5-MF is rejected). **A single failing card blocks the entire run before rendering starts.**
+       - For `speaker_mode: "voice"`, the voice `model` is a valid model and the voice's reference audio file exists on disk.
        - `effects` values, `speed` (0.75–1.5), and `silence` (0–10) are within range.
        - `continuation: true` is not on card 1, and the previous card (`idx - 1`) either **already has a rendered audio file on disk** or **is itself in this run's target set** (`ordinals`).
     2. **Sequential rendering**: target cards render in ascending card-number order. Each card uses **its voice's `model`** (`voice.model`) — `generation` overrides apply to sampling settings, not the model.
@@ -852,14 +909,14 @@ Stored in `config/reading_dictionary.json` (`{"word": "reading", ...}`), shared 
 
 #### 6.9 Settings (2 tools)
 
-Stored in `config/settings.json`. Return values are the **`Settings` object itself** (29 fields, no `ok` wrapper — see 5.6).
+Stored in `config/settings.json`. Return values are the **`Settings` object itself** (30 fields, no `ok` wrapper — see 5.6).
 
 - **`get_settings`** (read-only)
   - **Arguments**: none.
-  - **Returns**: `Settings` object (29 fields) loaded from `config/settings.json` after validation/normalization.
+  - **Returns**: `Settings` object (30 fields) loaded from `config/settings.json` after validation/normalization.
 
 - **`update_settings`**
-  - **Arguments**: **at least one** of the following 22 fields (none → `Provide at least one setting to update.` with `isError: true`).
+  - **Arguments**: **at least one** of the following 23 fields (none → `Provide at least one setting to update.` with `isError: true`).
 
 | Argument | Type | Schema / runtime constraint | Initial default |
 |---|---|---|---|
@@ -869,6 +926,7 @@ Stored in `config/settings.json`. Return values are the **`Settings` object itse
 | `language` | string | enum `"Japanese"` / `"English"` / `"ChineseSimp"` / `"ChineseTrad"` / `"French"` / `"Spanish"` | `Japanese` |
 | `ui_scale` | number | 0.8–1.6 | `1.25` (existing file value is kept if present) |
 | `bundle_gap_seconds` | number | 0.0–5.0 | `0.0` |
+| `chunk_pause_seconds` | number | 0.0–2.0 (silence between long-text chunks; 0.0 direct join, 0.3 official) | `0.0` |
 | `auto_export` | boolean | — | `true` |
 | `custom_output` | boolean | — | `false` |
 | `output_dir` | string | when `custom_output` is `true` (after this update), must be empty or an **absolute path** | `""` |
@@ -886,7 +944,7 @@ Stored in `config/settings.json`. Return values are the **`Settings` object itse
 | `mp3_bit_reservoir` | boolean | — | `true` |
 | `mp3_joint_stereo` | boolean | — | `true` |
 
-  - **Returns**: updated `Settings` object (29 fields).
+  - **Returns**: updated `Settings` object (30 fields).
   - **Notes and warnings**:
     - Unspecified fields keep their current values in `config/settings.json`.
     - Changing `language` does **not** change the running MCP process (it stays English) or an already-running GUI (the GUI picks it up on next launch — and may overwrite it earlier; see **7.3**).
@@ -900,7 +958,7 @@ Stored in `config/settings.json`. Return values are the **`Settings` object itse
    - Call `get_status` (`{}`): check `ok: true`, `workspace_root` is the intended folder, and `engine` does not contain an `error` key.
    - Call `list_models`: check `fetched` for the model you want. If `false`, pre-download with `download_model` (e.g. `{"model": "pdd-4"}`) — synthesis also auto-downloads, but pre-downloading separates download errors from synthesis errors.
 2. **Prepare a voice (three ways)**:
-   - **Clone from a local audio or video file**: call `register_voice` with `{"name": "Speaker A", "audio_path": "<audio or video file>", "model": "pdd-4", "style_caption": "calm delivery"}` (1–120 s; MP4/MKV/MOV/WebM etc. extract the first audio track). Note `voice.id`.
+   - **Clone from a local audio or video file**: call `register_voice` with `{"name": "Speaker A", "audio_path": "<audio or video file>", "model": "pdd-4", "style_caption": "calm delivery"}` (no upper duration limit, minimum 0.2 s; MP4/MKV/MOV/WebM etc. extract the first audio track). Note `voice.id`.
    - **Design a voice from words**: call `design_voice` with `{"voice_caption": "bright energetic female voice", "model": "pdd-4", "candidates": 1, "generation": {"steps": 4}}`, then pass `candidates[0].relative_path` as `audio_path` to `register_voice`.
    - **Use an already registered voice**: pick its `name` or `id` from `list_voices`.
 3. **Synthesize**:
@@ -1033,11 +1091,11 @@ Irodori-Rust-GUI/
 │   ├── mcp.rs       # Built-in stdio MCP server for agent control (25 tools)
 │   ├── features.rs  # Undo/Redo state, input documents, signatures, bundle WAV/ZIP
 │   ├── server.rs    # Local HTTP API and phrase-level streaming
-│   ├── engine.rs    # speech.cpp engine and background jobs
+│   ├── engine.rs    # speech.cpp engine, voice compilation (speech.exe voice) and background jobs
 │   ├── speech.rs    # speech.dll C ABI bindings
 │   ├── models.rs    # Model catalog (9 models incl. F16), download, SHA-256
-│   ├── store.rs     # Settings, voices, projects, reading dictionary, model-limit text splitting, export
-│   ├── longtext.rs  # Model-limit check (via speech_model_info_open) + sequential chunk synthesis & join
+│   ├── store.rs     # Settings, voices, projects, reading dictionary, normalize_text, splitting, export
+│   ├── longtext.rs  # Model-limit check + quality-first chunk synthesis, anchor voice & join
 │   └── audio.rs     # WAV I/O, FFmpeg, WASAPI playback
 ├── md/              # Usage guides (USAGE.md / USAGE.ja.md), images, changelog, release notes
 ├── runtime/speech/  # speech.cpp v0.19.0 binaries (MIT, Vulkan/CPU)
@@ -1055,7 +1113,7 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 
 ## Verified (Windows 11 / RTX 5060 Ti 16GB / driver 621.47)
 
-- `cargo test` / `cargo test --release`: **51 passed / 0 failed** — model-limit-only long-text splitting (no split within limits, minimal token/duration splits) and sequential join waveform gap checks, official caption/tag example completeness and per-language non-mixing checks, vocal-extraction plan/window/pinned asset hash tests, model status local polling refresh (fetched/partial updates), reference clone extension coverage (audio + video formats), MP3 options validation and CBR/ABR bitrate rules, MP3 FFmpeg argument construction by mode/channels, MP3 tool-schema and settings validation, HTTP `parse_request` MP3 accept/reject rules, plus dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation, voice effects DSP (volume, intonation envelope, pause adjustment), six-language tables (placeholder parity) and language switching, MCP protocol/tool-schema validation, workspace tools and voice lifecycle, model alias case handling, `.wav` extension auto-append and `gap_seconds` silence insertion in bundles, shared model alias mapping, `bundle_gap_seconds` settings validation, and F16 full-size model availability / non-remapping to Q8_0 (incl. HTTP API `parse_request` F16 aliases), scoped-tag validation and tag wrapping/official-style-example helpers, MCP `tag_issues` warnings in the script tools, official scoped-tag/tag-dictionary/autocomplete helper tests, and checks that MCP style/tag guidance uses the official examples and tag list
+- `cargo test` / `cargo test --release`: **70 passed / 0 failed** on current `main` (61 passed at the `v1.0.4` tag) — v1.0.4 adds tests for `build_options` linear-schedule/conditional-CFG emission, official `normalize_text` rules, quote/decimal/delivery-tag/scope-aware `split_for_model_limits`, `Generation` legacy deserialization and validation, `should_auto_split`, chunk seed progression, clean anchor extraction, chunk waveform join/pause, custom `.gguf` `ResolvedModel`, `trim_wav_to_seconds` / 10 ms fade trim / preview WAV building, multi-file path dedup, and 6-language i18n checks; plus the earlier coverage of model-limit-only long-text splitting (no split within limits, minimal token/duration splits) and sequential join waveform gap checks, official caption/tag example completeness and per-language non-mixing checks, vocal-extraction plan/window/pinned asset hash tests, model status local polling refresh (fetched/partial updates), reference clone extension coverage (audio + video formats), MP3 options validation and CBR/ABR bitrate rules, MP3 FFmpeg argument construction by mode/channels, MP3 tool-schema and settings validation, HTTP `parse_request` MP3 accept/reject rules, plus dictionary tag protection, lossless long-text splitting, filename sanitization, input document roundtrip/unknown voices, undo snapshot/outcome restore, bundle WAV concat values and ZIP entries (WAV + TXT), generation signature mismatch rejection, phrase segmentation, API request validation, voice effects DSP (volume, intonation envelope, pause adjustment), six-language tables (placeholder parity) and language switching, MCP protocol/tool-schema validation, workspace tools and voice lifecycle, model alias case handling, `.wav` extension auto-append and `gap_seconds` silence insertion in bundles, shared model alias mapping, `bundle_gap_seconds` settings validation, and F16 full-size model availability / non-remapping to Q8_0 (incl. HTTP API `parse_request` F16 aliases), scoped-tag validation and tag wrapping/official-style-example helpers, MCP `tag_issues` warnings in the script tools, official scoped-tag/tag-dictionary/autocomplete helper tests, and checks that MCP style/tag guidance uses the official examples and tag list; subsequent commits on `main` add tests for the 3000-frame reference fitting (`fit_reference_wavs_for_codec`, speech-segment selection, silence compaction, `parse_speech_ref_max_seconds`) and the Mel-Band-RoFormer vocal-extraction DSP (Hann window, reflect padding, stereo-to-mono, BGM bleed suppression, 55 Hz high-pass)
 - Real synthesis (Vulkan1 / RTX 5060 Ti): standard v5 Q5_K (40 steps), reference-audio clone, continuation, PDD-4 Q8_0 (4 steps, Voice caption + Style caption)
 - **F16 full-size models verified (all 4 families, Vulkan1 / RTX 5060 Ti)**:
   - All 4 F16 GGUFs downloaded via the app's `pull` with SHA-256 verification and stored under `models/` (`irodori-tts-v5:f16` 2,747,820,800 B, `v5-mf:f16` 2,727,357,792 B, `pdd4:f16` 2,849,323,584 B, `pdd2:f16` 2,849,159,488 B).
@@ -1072,6 +1130,11 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
   - HTTP API: `POST /v1/irodori/synthesize` with `response_format: "mp3"`, `mp3_mode: "cbr"`, `mp3_bitrate_kbps: 128`, `mp3_sample_rate: 44100`, `mp3_channels: 2` returned HTTP 200, `Content-Type: audio/mpeg`, `X-Sample-Rate: 44100`, MP3 stream 44100 Hz / 2 ch / exact 128,000 bps / peak 0.881. Default WAV remained `audio/wav` RIFF. `mp3` + `stream=true` and `mp3_vbr_quality: 10` returned HTTP 400.
   - MCP: `get_settings` returned 28 keys; `update_settings` saved MP3 fields and rejected invalid `mp3_bitrate_kbps` / `mp3_sample_rate`; `synthesize` with `format: "mp3"` and extensionless `out` appended `.mp3` and returned `format: "mp3"` (`duration_seconds` 3.08 = decoded 3.08 s); `.mp3` `out` without `format` produced exact CBR 160,000 bps; `synthesize_script` with `output_format: "mp3"` auto-exported both cards as `.mp3` without changing saved `settings.json`; `export_bundle` with `format: "mp3"` and `gap_seconds: 0.3` produced an 11.54 s MP3 (`duration_seconds` 11.54 = decoded 11.54 s). GUI Settings capture showed `Output format: MP3` and the MP3 quality panel (top bar `v1.0.0`). Test files removed and settings byte-identically restored.
 - MCP follow-up verification: engine/storage errors return English (`Reference audio must be 1–120 seconds.`); case-insensitive model ids (`IRODORI-TTS-V5:Q5_K`, `PDD_4`) resolve; `.wav` appended to extensionless `out`; `synthesize_script` one-off `generation` override runs without altering saved script defaults; `export_bundle` with `gap_seconds: 0.4` on the 9-line / 3-speaker conversation produced a 56.28 s WAV (8,104,364 bytes, 53.08 s + 8 × 0.4 s)
+- **v1.0.4 verification (real CUDA0 smoke tests, RTX 5060 Ti, `Irodori-TTS-1.3B-v5-F16.gguf`)** — the full table is in [v1.0.4 Release Notes](md/release-notes-v1.0.4.md):
+  - `--checkpoint` + CFG + `--max-seconds 15` + `--no-split-long-text`: 4.68 s, RMS 0.15634, peak 0.94831, clip 0, `[timings] model_load=982.9ms, synthesize=8706.4ms, total=9700.8ms, post_process=1.9ms`.
+  - `--max-ref-seconds 5` + `--ref-normalize-db none`: 4.48 s, RMS 0.16810, peak 0.91202, clip 0, `model_load=994.0ms, reference_prepare=3377.1ms, synthesize=4020.5ms, total=8410.2ms, post_process=2.1ms`.
+  - Long text with quotes + `--voice-caption` + `--chunk-pause 0.3` (joined): 54.86 s, RMS 0.12901, peak 0.83257, clip 0; `chunk_01=12873.8ms, anchor_voice=6983.7ms, chunk_02=4278.0ms, join_chunks=1.1ms, total=24151.0ms, post_process=11.3ms` (`anchor_clean.wav` 12.00 s, `chunk_001.wav` 47.52 s, `chunk_002.wav` 7.04 s).
+  - Official executable at repository root: `irodori-rust 1.0.4`; the 20,846,080-byte build measured at `0308e36` had SHA-256 `a8a4cdd21075aedd76499d8040441111f6ecedcb9489fde82349c4553d44e628`. The current `main` (after commits `fb85ae9`, "Remove 120-second upper limit on reference audio…", and `1c4d9e2`, "Fix speech.cpp 3000-frame reference overflow and upgrade vocal extraction to Mel-Band-RoFormer CUDA") ships a 20,914,688-byte executable with SHA-256 `722df54c604fd81d7a2c08b8fb47ba02a859c4b383f827bcd8d06089196072c3`.
 - Video-to-clone verification (MP4 / MKV / silent MP4 generated with FFmpeg; source audio is real TTS speech; PDD-4 Q8_0, Vulkan1 / RTX 5060 Ti, FFmpeg 7.1-full):
   - MCP `register_voice` with `sample.mp4` (H.264 + AAC): stored `voices/<id>/*.wav` as **48 kHz mono 24-bit PCM**, 6.123 s, peak 0.78 (881,708 B). `synthesize` using that registered voice succeeded (`voice` cloned from MP4; output WAV 2.92 s, peak 0.986). `sample.mkv` registration also succeeded (6.144 s, peak 0.78), and `sample.mp3` audio clone kept working unchanged (6.12 s).
   - Audio-less `silent.mp4` registration failed with `isError: true` (`No audio track found in ... Choose an audio file or a video with an audio track.`), leaving `voices/index.json` unchanged and no partial or empty leftover folder.
@@ -1093,7 +1156,8 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 - CLI help and CLI-only messages are Japanese only (the GUI supports 6 UI languages)
 - Chinese UI depends on Windows CJK fonts (Microsoft YaHei / Microsoft JhengHei); if they are unavailable, the app falls back to Zen Maru Gothic and some Chinese glyphs may not render
 - The built-in MCP server uses stdio transport only (newline-delimited JSON-RPC) and handles tool calls sequentially
-- Vocal separation (removing music/BGM from clone references) requires FFmpeg and, on first use, downloads the vocal-separation model (~316 MB) and ONNX Runtime into `models/vocal-extract/`; each separation takes tens of seconds
+- Vocal separation (removing music/BGM from clone references) requires FFmpeg and, on first use, downloads the Mel-Band-RoFormer vocals model (`melband_roformer_vocals_fp16_fused.onnx`, 494,813,618 bytes ≈ 472 MB, MIT) and ONNX Runtime GPU 1.32.0 (CUDA provider + CPU fallback) into `models/vocal-extract/` (SHA-256 verified); separation runs automatically on the CUDA Execution Provider when available and on CPU otherwise (no input duration cap since v1.0.4; the subprocess timeout is 30 minutes)
+- Remaining engine-side differences require `speech.cpp` v0.19.0 extensions or the official PyTorch runtime (all Rust-side gaps are closed; see [v1.0.4 Release Notes](md/release-notes-v1.0.4.md) §10): dynamic PEFT LoRA adapter loading (`--lora-adapter`), the official 24 kHz LFM Fast Decoder swap for standard v5 / v5-MF, a 24-step piecewise `t_schedule_mode = "nonuniform"` grid, standalone Duration Predictor query, zero-roundtrip raw latent tensor I/O, Unigram rare-token splitting, GPU batched inference, and SilentCipher audio watermarking. Static merged LoRA models converted to `.gguf` can be loaded via `--checkpoint` / `Local .gguf…`
 
 ## Credits & License
 
@@ -1103,7 +1167,7 @@ Data is stored in `voices/index.json`, `projects/*.json`, `config/reading_dictio
 - Font: **Zen Maru Gothic** (SIL Open Font License 1.1); Chinese UI and icons use Windows system fonts (Microsoft YaHei / Microsoft JhengHei / Segoe UI Symbol) loaded at runtime (not bundled)
 - Audio processing: **FFmpeg** (LGPL build used from the system)
 - Tag suggestions: **Aratako / Irodori-TTS** `docs/tags.csv` (MIT)
-- Vocal separation: **HT-Demucs FT vocals ONNX model** (`StemSplitio/htdemucs-ft-vocals-onnx`, MIT) running on **ONNX Runtime** (`Microsoft.ML.OnnxRuntime` 1.23.2, MIT), downloaded separately at first use
+- Vocal separation: **Mel-Band-RoFormer vocals ONNX model** (`nyatori/mel-band-roformer-vocals-onnx`, FP16 fused-Attention conversion of `smank/mel-band-roformer-vocals-onnx` / `KimberleyJSN/melbandroformer`, MIT) running on **ONNX Runtime GPU 1.32.0** (`Microsoft.ML.OnnxRuntime.Gpu.Windows`, MIT; CUDA Execution Provider with automatic CPU fallback), downloaded separately at first use
 
 See `licenses/THIRD-PARTY-NOTICES.md` for details.
 
