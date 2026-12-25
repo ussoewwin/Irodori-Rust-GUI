@@ -2,9 +2,9 @@
 //!
 //! Dataset preparation runs 100% locally using existing components:
 //!   1. Optional Mel-Band-RoFormer BGM removal (`vocal_extract::extract_clean_voice`)
-//!   2. Optional RE-USE noise/reverb enhancement (`speech.exe enhance`)
-//!   3. Silero VAD utterance slicing (`speech.exe vad --split`)
-//!   4. ReazonSpeech v2 Japanese transcription (`speech.exe asr --format json`)
+//!   2. Silero VAD utterance slicing (`speech.exe vad --split`)
+//!   3. Optional RE-USE noise/reverb enhancement on valid 1..25 s clips (`runtime/speech/speech.exe enhance` on Vulkan GPU)
+//!   4. ReazonSpeech v2 Japanese transcription (`runtime/speech-cuda/speech.exe asr --format json`)
 //!
 //! Training runs the standalone native Rust CUDA/CPU trainer binary (`irodori-trainer.exe`)
 //! on DACVAE latents pre-encoded by `speech.exe voice`, outputting a `.speaker.safetensors`
@@ -14,7 +14,7 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -245,10 +245,19 @@ fn natural_sort_key(path: &Path) -> (String, u64, String) {
     (stem.to_string(), 0, name)
 }
 
-fn find_enhance_device(root: &Path) -> String {
-    let exe = models::speech_exe(root);
+fn find_enhance_speech_exe(root: &Path) -> PathBuf {
+    let vulkan = root.join("runtime").join("speech").join("speech.exe");
+    if vulkan.is_file() {
+        vulkan
+    } else {
+        models::speech_exe(root)
+    }
+}
+
+fn find_enhance_device(root: &Path) -> (PathBuf, String) {
+    let exe = find_enhance_speech_exe(root);
     if !exe.is_file() {
-        return "cpu".to_string();
+        return (exe, "cpu".to_string());
     }
     let mut cmd = Command::new(&exe);
     cmd.arg("devices")
@@ -267,18 +276,18 @@ fn find_enhance_device(root: &Path) -> String {
                     continue;
                 };
                 if kind.eq_ignore_ascii_case("gpu") {
-                    return name.to_string();
+                    return (exe, name.to_string());
                 }
                 if kind.eq_ignore_ascii_case("igpu") && igpu.is_none() {
                     igpu = Some(name.to_string());
                 }
             }
             if let Some(d) = igpu {
-                return d;
+                return (exe, d);
             }
         }
     }
-    "cpu".to_string()
+    (exe, "cpu".to_string())
 }
 
 fn find_asr_speech_exe(root: &Path) -> PathBuf {
@@ -290,16 +299,32 @@ fn find_asr_speech_exe(root: &Path) -> PathBuf {
     }
 }
 
-fn run_speech_cmd(root: &Path, args: &[String], err_prefix: &str) -> Result<String, String> {
-    let exe = if args.first().map(|s| s.as_str()) == Some("asr") {
-        find_asr_speech_exe(root)
-    } else {
-        models::speech_exe(root)
+fn run_speech_cmd(
+    root: &Path,
+    args: &[String],
+    err_prefix: &str,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
+    run_speech_cmd_with_progress(root, args, err_prefix, cancel, None)
+}
+
+fn run_speech_cmd_with_progress(
+    root: &Path,
+    args: &[String],
+    err_prefix: &str,
+    cancel: &AtomicBool,
+    on_stderr_line: Option<&(dyn Fn(&str) + Send + Sync)>,
+) -> Result<String, String> {
+    let exe = match args.first().map(|s| s.as_str()) {
+        Some("asr") => find_asr_speech_exe(root),
+        Some("enhance") => find_enhance_speech_exe(root),
+        _ => models::speech_exe(root),
     };
     if !exe.is_file() {
         return Err(trf!("speech.exe が見つかりません: {}", exe.display()));
     }
-    let exec_once = |run_args: &[String]| -> Result<std::process::Output, String> {
+
+    let exec_once = |run_args: &[String]| -> Result<(std::process::ExitStatus, String, String), String> {
         let mut cmd = Command::new(&exe);
         cmd.args(run_args)
             .env("SPEECH_MODEL_DIR", root.join("models"))
@@ -308,42 +333,106 @@ fn run_speech_cmd(root: &Path, args: &[String], err_prefix: &str) -> Result<Stri
             .stderr(Stdio::piped());
         #[cfg(windows)]
         cmd.creation_flags(CREATE_NO_WINDOW);
-        cmd.output()
-            .map_err(|e| trf!("speech.exe を起動できません: {}", e))
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| trf!("speech.exe を起動できません: {}", e))?;
+
+        let stdout_pipe = child.stdout.take();
+        let stderr_pipe = child.stderr.take();
+
+        std::thread::scope(|scope| {
+            let stdout_handle = scope.spawn(move || -> String {
+                let mut buf = String::new();
+                if let Some(out) = stdout_pipe {
+                    for line in BufReader::new(out).lines().flatten() {
+                        buf.push_str(&line);
+                        buf.push('\n');
+                    }
+                }
+                buf
+            });
+            let stderr_handle = scope.spawn(move || -> String {
+                let mut buf = String::new();
+                if let Some(err) = stderr_pipe {
+                    for line in BufReader::new(err).lines().flatten() {
+                        if let Some(cb) = on_stderr_line {
+                            cb(&line);
+                        }
+                        if !buf.is_empty() {
+                            buf.push('\n');
+                        }
+                        buf.push_str(&line);
+                    }
+                }
+                buf
+            });
+
+            let status = loop {
+                if cancel.load(Ordering::Relaxed) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = stdout_handle.join();
+                    let _ = stderr_handle.join();
+                    return Err(t("中止しました。").to_string());
+                }
+                match child.try_wait() {
+                    Ok(Some(st)) => break st,
+                    Ok(None) => std::thread::sleep(Duration::from_millis(80)),
+                    Err(e) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        let _ = stdout_handle.join();
+                        let _ = stderr_handle.join();
+                        return Err(format!("{err_prefix}: {e}"));
+                    }
+                }
+            };
+
+            let stdout = stdout_handle.join().unwrap_or_default();
+            let stderr = stderr_handle.join().unwrap_or_default();
+            Ok((status, stdout, stderr))
+        })
     };
-    let mut output = exec_once(args)?;
-    let mut stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    let mut stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+
+    let (mut status, mut stdout, mut stderr) = exec_once(args)?;
 
     // Automatic CPU fallback when a GPU backend rejects an unsupported op (e.g. MAMBA1 on CUDA0).
-    if !output.status.success() {
+    if !status.success() {
         let low = stderr.to_ascii_lowercase();
         let needs_cpu = low.contains("does not compute") || low.contains("load it on the cpu");
         if needs_cpu {
             if let Some(pos) = args.iter().position(|a| a == "--device") {
                 if pos + 1 < args.len() && !args[pos + 1].eq_ignore_ascii_case("cpu") {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err(t("中止しました。").to_string());
+                    }
                     let mut cpu_args = args.to_vec();
                     cpu_args[pos + 1] = "cpu".to_string();
-                    output = exec_once(&cpu_args)?;
-                    stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-                    stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+                    (status, stdout, stderr) = exec_once(&cpu_args)?;
                 }
             }
         }
     }
 
-    if !output.status.success() {
-        let code = output.status.code().unwrap_or(-1);
+    if !status.success() {
+        let code = status.code().unwrap_or(-1);
         // speech.exe asr exits with 3 when output truncated at max tokens — keep stdout.
         if !(code == 3 && !stdout.trim().is_empty()) {
             let detail = stderr.trim();
-            return Err(format!("{err_prefix}: {}", if detail.is_empty() { format!("exit {code}") } else { detail.to_string() }));
+            return Err(format!(
+                "{err_prefix}: {}",
+                if detail.is_empty() {
+                    format!("exit {code}")
+                } else {
+                    detail.to_string()
+                }
+            ));
         }
     }
     Ok(stdout)
 }
 
-/// Spawn dataset preparation (BGM removal → optional enhance → VAD split → ReazonSpeech ASR).
+/// Spawn dataset preparation (BGM removal → VAD split → optional enhance → ReazonSpeech ASR).
 pub fn spawn_build_dataset(
     root: PathBuf,
     cfg: DatasetBuildConfig,
@@ -417,6 +506,7 @@ fn build_dataset_inner(
     let enh_model = find_local_gguf(root, "sakasegawa--NVIDIA-NemotronLabs-RE-USE-GGUF", "re-use");
 
     let n_src = cfg.sources.len() as f32;
+    let source_stage_end = if cfg.enhance_audio { 0.50 } else { 0.65 };
     let mut raw_clips: Vec<PathBuf> = Vec::new();
 
     for (idx, src) in cfg.sources.iter().enumerate() {
@@ -424,54 +514,31 @@ fn build_dataset_inner(
             let _ = fs::remove_dir_all(&work_dir);
             return Err(t("中止しました。").to_string());
         }
-        let base_p = (idx as f32 / n_src) * 0.65;
-        let span_p = (1.0 / n_src) * 0.65;
+        let base_p = (idx as f32 / n_src) * source_stage_end;
+        let span_p = (1.0 / n_src) * source_stage_end;
         let clean_wav = work_dir.join(format!("clean_{idx}.wav"));
 
         if cfg.extract_vocals {
             let mut cb = |label: &str, f: f32| {
                 let _ = tx.send(JobMsg::Progress {
                     label: format!("[{}/{}] {}", idx + 1, cfg.sources.len(), label),
-                    fraction: Some(base_p + f * span_p * 0.7),
+                    fraction: Some(base_p + f * span_p * 0.8),
                 });
             };
-            vocal_extract::extract_clean_voice(root, src, &clean_wav, &mut cb, cancel)?;
+            if let Err(e) = vocal_extract::extract_clean_voice(root, src, &clean_wav, &mut cb, cancel) {
+                let _ = fs::remove_dir_all(&work_dir);
+                return Err(e);
+            }
         } else {
             let _ = tx.send(JobMsg::Progress {
                 label: trf!("音声を正規化中… ({}/{})", idx + 1, cfg.sources.len()),
-                fraction: Some(base_p + span_p * 0.2),
+                fraction: Some(base_p + span_p * 0.3),
             });
-            audio::normalize_to_wav(root, src, &clean_wav)?;
-        }
-
-        let vad_input = if cfg.enhance_audio {
-            if cancel.load(Ordering::Relaxed) {
+            if let Err(e) = audio::normalize_to_wav(root, src, &clean_wav) {
                 let _ = fs::remove_dir_all(&work_dir);
-                return Err(t("中止しました。").to_string());
+                return Err(e);
             }
-            let enh_wav = work_dir.join(format!("enh_{idx}.wav"));
-            let _ = tx.send(JobMsg::Progress {
-                label: trf!("ノイズ・残響を除去中… ({}/{})", idx + 1, cfg.sources.len()),
-                fraction: Some(base_p + span_p * 0.78),
-            });
-            let enh_dev = find_enhance_device(root);
-            run_speech_cmd(
-                root,
-                &[
-                    "enhance".to_string(),
-                    enh_model.clone(),
-                    "-o".to_string(),
-                    enh_wav.to_string_lossy().into_owned(),
-                    "--device".to_string(),
-                    enh_dev,
-                    clean_wav.to_string_lossy().into_owned(),
-                ],
-                t("ノイズ除去に失敗しました"),
-            )?;
-            enh_wav
-        } else {
-            clean_wav
-        };
+        }
 
         if cancel.load(Ordering::Relaxed) {
             let _ = fs::remove_dir_all(&work_dir);
@@ -483,7 +550,7 @@ fn build_dataset_inner(
             label: trf!("発話区間を分割中（VAD）… ({}/{})", idx + 1, cfg.sources.len()),
             fraction: Some(base_p + span_p * 0.9),
         });
-        run_speech_cmd(
+        if let Err(e) = run_speech_cmd(
             root,
             &[
                 "vad".to_string(),
@@ -498,10 +565,14 @@ fn build_dataset_inner(
                 cfg.min_silence_ms.to_string(),
                 "--speech-pad-ms".to_string(),
                 cfg.speech_pad_ms.to_string(),
-                vad_input.to_string_lossy().into_owned(),
+                clean_wav.to_string_lossy().into_owned(),
             ],
             t("発話区間の分割（VAD）に失敗しました"),
-        )?;
+            cancel,
+        ) {
+            let _ = fs::remove_dir_all(&work_dir);
+            return Err(e);
+        }
 
         let mut parts: Vec<PathBuf> = fs::read_dir(&split_dir)
             .into_iter()
@@ -543,7 +614,104 @@ fn build_dataset_inner(
         return Err(t("有効な発話クリップが見つかりませんでした（1～25秒）。").to_string());
     }
 
+    // Optional RE-USE enhancement AFTER VAD slicing so only valid speech clips are processed,
+    // using the Vulkan build (`runtime/speech/speech.exe`) and single-pass chunks (`chunk=30s`).
+    if cfg.enhance_audio {
+        let (_enh_exe, enh_dev) = find_enhance_device(root);
+        let enh_batch_size = 32usize;
+        let total_clips = clips.len();
+        let done_count = AtomicUsize::new(0);
+
+        for (bi, batch) in clips.chunks(enh_batch_size).enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                let _ = fs::remove_dir_all(&work_dir);
+                return Err(t("中止しました。").to_string());
+            }
+            let enh_dir = work_dir.join(format!("enh_batch_{bi}"));
+            if let Err(e) = fs::create_dir_all(&enh_dir) {
+                let _ = fs::remove_dir_all(&work_dir);
+                return Err(trf!("保存先を作成できません: {}", e));
+            }
+            let cur = done_count.load(Ordering::Relaxed).min(total_clips);
+            let _ = tx.send(JobMsg::Progress {
+                label: format!(
+                    "{} [{}]",
+                    trf!("ノイズ・残響を除去中… ({}/{})", cur, total_clips),
+                    enh_dev
+                ),
+                fraction: Some(0.50 + (cur as f32 / total_clips.max(1) as f32) * 0.28),
+            });
+
+            let mut args = vec![
+                "enhance".to_string(),
+                enh_model.clone(),
+                "-o".to_string(),
+                enh_dir.to_string_lossy().into_owned(),
+                "--device".to_string(),
+                enh_dev.clone(),
+                "--chunk-size-in-seconds".to_string(),
+                "30".to_string(),
+            ];
+            for c in batch.iter() {
+                args.push(c.wav_path.clone());
+            }
+
+            let on_line = |line: &str| {
+                if line.contains(" to ") && line.contains("RTFx") {
+                    let cur_done = (done_count.fetch_add(1, Ordering::Relaxed) + 1).min(total_clips);
+                    let _ = tx.send(JobMsg::Progress {
+                        label: format!(
+                            "{} [{}]",
+                            trf!("ノイズ・残響を除去中… ({}/{})", cur_done, total_clips),
+                            enh_dev
+                        ),
+                        fraction: Some(0.50 + (cur_done as f32 / total_clips.max(1) as f32) * 0.28),
+                    });
+                }
+            };
+
+            if let Err(e) = run_speech_cmd_with_progress(
+                root,
+                &args,
+                t("ノイズ除去に失敗しました"),
+                cancel,
+                Some(&on_line),
+            ) {
+                let _ = fs::remove_dir_all(&work_dir);
+                return Err(e);
+            }
+
+            for c in batch.iter() {
+                let orig = Path::new(&c.wav_path);
+                let Some(fname) = orig.file_name() else {
+                    continue;
+                };
+                let enhanced = enh_dir.join(fname);
+                if !enhanced.is_file() {
+                    let _ = fs::remove_dir_all(&work_dir);
+                    return Err(format!(
+                        "{}: {}",
+                        t("ノイズ除去に失敗しました"),
+                        enhanced.display()
+                    ));
+                }
+                if orig.is_file() {
+                    let _ = fs::remove_file(orig);
+                }
+                if fs::rename(&enhanced, orig).is_err() {
+                    if let Err(e) = fs::copy(&enhanced, orig) {
+                        let _ = fs::remove_dir_all(&work_dir);
+                        return Err(trf!("ファイルを保存できません: {}", e));
+                    }
+                    let _ = fs::remove_file(&enhanced);
+                }
+            }
+        }
+    }
+
     // Batch transcribe with ReazonSpeech v2 (16 clips per invocation to stay well under Windows cmd limit).
+    let asr_start = if cfg.enhance_audio { 0.78 } else { 0.65 };
+    let asr_span = 0.98 - asr_start;
     let chunk_size = 16usize;
     let total_chunks = (clips.len() + chunk_size - 1) / chunk_size;
     for (ci, chunk) in clips.chunks_mut(chunk_size).enumerate() {
@@ -553,7 +721,7 @@ fn build_dataset_inner(
         }
         let _ = tx.send(JobMsg::Progress {
             label: trf!("文字起こし中（ReazonSpeech v2）… ({}/{})", ci + 1, total_chunks),
-            fraction: Some(0.65 + (ci as f32 / total_chunks.max(1) as f32) * 0.33),
+            fraction: Some(asr_start + (ci as f32 / total_chunks.max(1) as f32) * asr_span),
         });
         let mut args = vec![
             "asr".to_string(),
@@ -566,7 +734,13 @@ fn build_dataset_inner(
         for c in chunk.iter() {
             args.push(c.wav_path.clone());
         }
-        let stdout = run_speech_cmd(root, &args, t("文字起こし（ASR）に失敗しました"))?;
+        let stdout = match run_speech_cmd(root, &args, t("文字起こし（ASR）に失敗しました"), cancel) {
+            Ok(out) => out,
+            Err(e) => {
+                let _ = fs::remove_dir_all(&work_dir);
+                return Err(e);
+            }
+        };
         for line in stdout.lines() {
             if let Some((file, text)) = parse_asr_json_line(line) {
                 let fpath = Path::new(&file);
@@ -973,6 +1147,26 @@ mod tests {
         assert_eq!(loaded.name, ds.name);
         assert_eq!(loaded.clips.len(), 1);
         assert_eq!(loaded.clips[0].text, "テスト発話です。");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn find_enhance_speech_exe_prefers_vulkan_over_cuda() {
+        let dir = std::env::temp_dir().join(format!("irodori_enh_exe_{}", store::uid()));
+        let vk_dir = dir.join("runtime").join("speech");
+        let cuda_dir = dir.join("runtime").join("speech-cuda");
+        fs::create_dir_all(&vk_dir).unwrap();
+        fs::create_dir_all(&cuda_dir).unwrap();
+        let vk_exe = vk_dir.join("speech.exe");
+        let cuda_exe = cuda_dir.join("speech.exe");
+        fs::write(&vk_exe, b"vk").unwrap();
+        fs::write(&cuda_exe, b"cuda").unwrap();
+
+        assert_eq!(find_enhance_speech_exe(&dir), vk_exe);
+        assert_eq!(find_asr_speech_exe(&dir), cuda_exe);
+
+        let _ = fs::remove_file(&vk_exe);
+        assert_eq!(find_enhance_speech_exe(&dir), models::speech_exe(&dir));
         let _ = fs::remove_dir_all(&dir);
     }
 }
