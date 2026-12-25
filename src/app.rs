@@ -127,7 +127,18 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let project_json = serde_json::to_string(&project).unwrap_or_default();
         let settings_snapshot = serde_json::to_string(&settings).unwrap_or_default();
-        let default_model = models::DEFAULT_MODEL_ID.to_string();
+        let default_model = if models_list
+            .iter()
+            .any(|m| m.spec.id == models::DEFAULT_MODEL_ID && m.fetched)
+        {
+            models::DEFAULT_MODEL_ID.to_string()
+        } else {
+            models_list
+                .iter()
+                .find(|m| m.fetched)
+                .map(|m| m.spec.id.to_string())
+                .unwrap_or_else(|| models::DEFAULT_MODEL_ID.to_string())
+        };
         let last_input = features::project_input_state(&project);
         let font_lang = i18n::lang_index(&settings.language);
         let mut app = Self {
@@ -1537,7 +1548,44 @@ impl App {
 
     // ------------------------------------------------------------------ voices tab
 
+    fn add_clone_audio_paths(&mut self, incoming: Vec<PathBuf>) -> usize {
+        let typed = self.new_voice_audio.trim().to_string();
+        if !typed.is_empty() {
+            let p = PathBuf::from(&typed);
+            if p.is_file() {
+                append_unique_paths(&mut self.new_voice_audios, &[p]);
+                self.new_voice_audio.clear();
+            }
+        }
+        append_unique_paths(&mut self.new_voice_audios, &incoming)
+    }
+
     fn voices_tab(&mut self, ui: &mut egui::Ui) {
+        // Support drag-and-drop of multiple audio/video/.gguf reference files onto the Voices tab.
+        let dropped: Vec<PathBuf> = ui.ctx().input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .filter(|p| {
+                    let ext = p
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .map(|e| e.to_ascii_lowercase())
+                        .unwrap_or_default();
+                    audio::REFERENCE_AUDIO_EXTS.contains(&ext.as_str())
+                        || audio::REFERENCE_VIDEO_EXTS.contains(&ext.as_str())
+                        || ext == "gguf"
+                })
+                .collect()
+        });
+        if !dropped.is_empty() {
+            let added = self.add_clone_audio_paths(dropped);
+            if added > 0 {
+                self.set_status(trf!("{} 件のファイルを追加しました。", added));
+            }
+        }
+
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.heading(t("登録済みの声"));
             if self.voices.is_empty() {
@@ -1657,20 +1705,25 @@ impl App {
                             Err(e) => self.set_error(e),
                         }
                     }
-                    if ui.button(t("別の音声で置き換え")).clicked() {
+                    if ui.button(t("別の音声で置き換え（複数可）")).clicked() {
                         let mut exts: Vec<&str> = audio::REFERENCE_AUDIO_EXTS.to_vec();
                         exts.extend_from_slice(audio::REFERENCE_VIDEO_EXTS);
-                        if let Some(path) = rfd::FileDialog::new()
+                        exts.push("gguf");
+                        if let Some(paths) = rfd::FileDialog::new()
                             .add_filter(t("音声・動画"), &exts)
-                            .pick_file()
+                            .pick_files()
                         {
-                            if self.voice_replace_extract_clean {
-                                self.start_voice_replace_job(&path);
-                            } else {
-                                match self.replace_voice_audio(&path) {
+                            if paths.len() == 1
+                                && !self.voice_replace_extract_clean
+                                && !engine::is_gguf_file(&paths[0])
+                                && !engine::is_speaker_embed_file(&paths[0])
+                            {
+                                match self.replace_voice_audio(&paths[0]) {
                                     Ok(()) => self.set_status(t("参照音声を置き換えました。")),
                                     Err(e) => self.set_error(e),
                                 }
+                            } else {
+                                self.start_voice_replace_job(paths, self.voice_replace_extract_clean);
                             }
                         }
                     }
@@ -1694,27 +1747,109 @@ impl App {
             ui.add_space(4.0);
             ui.collapsing(t("手元の音声・動画からクローン登録（1〜120秒・複数可）"), |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(t("音声・動画ファイル:"));
-                    ui.add(egui::TextEdit::singleline(&mut self.new_voice_audio).desired_width(340.0));
-                    if ui.button(t("選ぶ…")).clicked() {
+                    if ui.button(t("＋ ファイルを追加…")).clicked() {
                         let mut exts: Vec<&str> = audio::REFERENCE_AUDIO_EXTS.to_vec();
                         exts.extend_from_slice(audio::REFERENCE_VIDEO_EXTS);
+                        exts.push("gguf");
                         if let Some(paths) = rfd::FileDialog::new()
                             .add_filter(t("音声・動画"), &exts)
                             .pick_files()
                         {
-                            if paths.len() == 1 {
-                                self.new_voice_audio = paths[0].to_string_lossy().into_owned();
-                                self.new_voice_audios.clear();
-                            } else if paths.len() > 1 {
-                                self.new_voice_audios = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-                                self.new_voice_audio = format!("({} files)", paths.len());
+                            let added = self.add_clone_audio_paths(paths);
+                            if added > 0 {
+                                self.set_status(trf!("{} 件のファイルを追加しました。", added));
                             }
                         }
                     }
+                    let has_any = !self.new_voice_audios.is_empty() || !self.new_voice_audio.trim().is_empty();
+                    if ui.add_enabled(has_any, egui::Button::new(t("すべてクリア"))).clicked() {
+                        self.new_voice_audios.clear();
+                        self.new_voice_audio.clear();
+                    }
                 });
-                if self.new_voice_audios.len() > 1 {
-                    ui.small(trf!("複数ファイル結合（{} 件）", self.new_voice_audios.len()));
+                ui.small(t("音声・動画ファイルまたは .gguf を複数選択・ドラッグ＆ドロップできます（合計 15〜60 秒推奨）。"));
+                ui.horizontal(|ui| {
+                    ui.label(t("音声・動画ファイル:"));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.new_voice_audio)
+                            .desired_width(300.0)
+                            .hint_text(t("パスを直接入力するか、上のボタン／ドラッグ＆ドロップで複数追加")),
+                    );
+                    let typed_non_empty = !self.new_voice_audio.trim().is_empty();
+                    if ui.add_enabled(typed_non_empty, egui::Button::new(t("追加"))).clicked() {
+                        let p = PathBuf::from(self.new_voice_audio.trim());
+                        let added = append_unique_paths(&mut self.new_voice_audios, &[p]);
+                        self.new_voice_audio.clear();
+                        if added > 0 {
+                            self.set_status(trf!("{} 件のファイルを追加しました。", added));
+                        }
+                    }
+                });
+                if !self.new_voice_audios.is_empty() {
+                    let mut total_wav_dur = 0.0f64;
+                    let mut wav_count = 0usize;
+                    let mut durs: Vec<Option<f64>> = Vec::with_capacity(self.new_voice_audios.len());
+                    for s in &self.new_voice_audios {
+                        let p = Path::new(s);
+                        let is_wav = p
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .map(|e| e.eq_ignore_ascii_case("wav"))
+                            .unwrap_or(false);
+                        let d = if is_wav && p.is_file() {
+                            audio::wav_duration_seconds(p).ok()
+                        } else {
+                            None
+                        };
+                        if let Some(sec) = d {
+                            total_wav_dur += sec;
+                            wav_count += 1;
+                        }
+                        durs.push(d);
+                    }
+                    if wav_count > 0 {
+                        ui.small(trf!(
+                            "選択中: {} 件（WAV合計 {} 秒・推奨 15〜60 秒）",
+                            self.new_voice_audios.len(),
+                            format!("{:.1}", total_wav_dur)
+                        ));
+                    } else {
+                        ui.small(trf!("選択中: {} 件", self.new_voice_audios.len()));
+                    }
+                    let mut move_up: Option<usize> = None;
+                    let mut move_down: Option<usize> = None;
+                    let mut remove_idx: Option<usize> = None;
+                    let list_len = self.new_voice_audios.len();
+                    for (idx, path_str) in self.new_voice_audios.iter().enumerate() {
+                        let fname = Path::new(path_str)
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or(path_str.as_str());
+                        let dur_str = match durs[idx] {
+                            Some(sec) => format!("{sec:.1} s"),
+                            None => "—".to_string(),
+                        };
+                        ui.horizontal(|ui| {
+                            if ui.add_enabled(idx > 0, egui::Button::new("↑").small()).clicked() {
+                                move_up = Some(idx);
+                            }
+                            if ui.add_enabled(idx + 1 < list_len, egui::Button::new("↓").small()).clicked() {
+                                move_down = Some(idx);
+                            }
+                            if ui.add(egui::Button::new("×").small()).clicked() {
+                                remove_idx = Some(idx);
+                            }
+                            ui.small(format!("{}. {} ({})", idx + 1, fname, dur_str))
+                                .on_hover_text(path_str);
+                        });
+                    }
+                    if let Some(i) = move_up {
+                        self.new_voice_audios.swap(i - 1, i);
+                    } else if let Some(i) = move_down {
+                        self.new_voice_audios.swap(i, i + 1);
+                    } else if let Some(i) = remove_idx {
+                        self.new_voice_audios.remove(i);
+                    }
                 }
                 ui.horizontal(|ui| {
                     ui.label(t("参照ラウドネス:"));
@@ -1745,28 +1880,42 @@ impl App {
                     .add_enabled(self.busy.is_none(), egui::Button::new(t("この音声で登録")))
                     .clicked()
                 {
-                    let sources: Vec<PathBuf> = if self.new_voice_audios.len() > 1 {
-                        self.new_voice_audios.iter().map(PathBuf::from).collect()
-                    } else if !self.new_voice_audio.trim().is_empty() {
-                        vec![PathBuf::from(self.new_voice_audio.trim())]
-                    } else {
-                        Vec::new()
-                    };
+                    let mut sources: Vec<PathBuf> = self.new_voice_audios.iter().map(PathBuf::from).collect();
+                    let typed = self.new_voice_audio.trim();
+                    if !typed.is_empty() {
+                        let p = PathBuf::from(typed);
+                        let dup = sources.iter().any(|existing| {
+                            #[cfg(windows)]
+                            {
+                                existing.to_string_lossy().eq_ignore_ascii_case(&p.to_string_lossy())
+                            }
+                            #[cfg(not(windows))]
+                            {
+                                existing == &p
+                            }
+                        });
+                        if !dup {
+                            sources.push(p);
+                        }
+                    }
                     let lufs = if self.new_voice_loudness_mode == "custom" {
                         Some(self.new_voice_lufs)
                     } else {
                         None
                     };
                     let keep_loudness = self.new_voice_loudness_mode == "keep";
+                    let single_gguf_or_embed = sources.len() == 1
+                        && (engine::is_gguf_file(&sources[0]) || engine::is_speaker_embed_file(&sources[0]));
                     if self.voice_extract_clean
                         || sources.len() > 1
                         || lufs.is_some()
                         || keep_loudness
                         || self.new_voice_max_ref_seconds.is_some()
+                        || single_gguf_or_embed
                     {
                         self.start_clone_register_sources_job(sources, self.voice_extract_clean, lufs, keep_loudness);
-                    } else {
-                        match self.register_new_voice_from_path() {
+                    } else if let Some(single) = sources.first() {
+                        match self.register_new_voice_from_path_str(single) {
                             Ok(()) => {
                                 self.new_voice_audio.clear();
                                 self.new_voice_audios.clear();
@@ -1774,6 +1923,8 @@ impl App {
                             }
                             Err(e) => self.set_error(e),
                         }
+                    } else {
+                        self.set_error(t("音声または動画ファイルを選んでください。"));
                     }
                 }
             });
@@ -1977,7 +2128,7 @@ impl App {
         );
     }
 
-    fn start_voice_replace_job(&mut self, path: &Path) {
+    fn start_voice_replace_job(&mut self, sources: Vec<PathBuf>, extract_voice: bool) {
         if self.busy.is_some() {
             return;
         }
@@ -1987,25 +2138,26 @@ impl App {
             return;
         }
         self.error_message.clear();
-        self.busy = Some(t("人声抽出中…").to_string());
+        self.busy = Some(if extract_voice {
+            t("人声抽出中…").to_string()
+        } else {
+            t("話者を登録中…").to_string()
+        });
         self.progress = 0.0;
-        self.progress_label = t("人声分離の準備中…").to_string();
+        self.progress_label = if extract_voice {
+            t("人声分離の準備中…").to_string()
+        } else {
+            t("準備中…").to_string()
+        };
         self.cancel.store(false, Ordering::Relaxed);
         spawn_voice_replace_job(
             self.root.clone(),
             id,
-            path.to_path_buf(),
+            sources,
+            extract_voice,
             self.tx.clone(),
             self.cancel.clone(),
         );
-    }
-
-    fn register_new_voice_from_path(&mut self) -> Result<(), String> {
-        let path = PathBuf::from(self.new_voice_audio.trim());
-        if self.new_voice_audio.trim().is_empty() {
-            return Err(t("音声または動画ファイルを選んでください。").to_string());
-        }
-        self.register_new_voice_from_path_str(&path)
     }
 
     fn register_new_voice_from_path_str(&mut self, path: &Path) -> Result<(), String> {
@@ -3580,10 +3732,36 @@ fn spawn_voice_register_sources_job(
     });
 }
 
+fn append_unique_paths(list: &mut Vec<String>, incoming: &[PathBuf]) -> usize {
+    let mut added = 0usize;
+    for path in incoming {
+        let s = path.to_string_lossy().into_owned();
+        if s.trim().is_empty() {
+            continue;
+        }
+        let dup = list.iter().any(|existing| {
+            #[cfg(windows)]
+            {
+                existing.eq_ignore_ascii_case(&s)
+            }
+            #[cfg(not(windows))]
+            {
+                existing == &s
+            }
+        });
+        if !dup {
+            list.push(s);
+            added += 1;
+        }
+    }
+    added
+}
+
 fn spawn_voice_replace_job(
     root: PathBuf,
     voice_id: String,
-    source: PathBuf,
+    sources: Vec<PathBuf>,
+    extract_voice: bool,
     tx: Sender<JobMsg>,
     cancel: Arc<AtomicBool>,
 ) {
@@ -3594,15 +3772,16 @@ fn spawn_voice_replace_job(
                 fraction: Some(f.clamp(0.0, 1.0)),
             });
         };
-        let range_err = t("参照音声は 1～120 秒にしてください。");
-        let res = engine::replace_voice_audio_with(
+        let res = engine::replace_voice_audio_from_sources(
             &root,
             &voice_id,
-            &source,
-            true,
+            &sources,
+            extract_voice,
+            None,
+            false,
+            None,
             Some(&mut progress_cb),
             Some(&cancel),
-            range_err,
         );
         match res {
             Ok(_) => {
@@ -3627,7 +3806,8 @@ fn spawn_voice_replace_job(
 
 #[cfg(test)]
 mod dictionary_ui_tests {
-    use super::{dict_enter_action, DictEnterAction};
+    use super::{append_unique_paths, dict_enter_action, DictEnterAction};
+    use std::path::PathBuf;
 
     #[test]
     fn dictionary_enter_key_routing() {
@@ -3637,5 +3817,28 @@ mod dictionary_ui_tests {
         assert_eq!(dict_enter_action(false, true, "表記", "よみ"), DictEnterAction::Save);
         assert_eq!(dict_enter_action(false, true, "", ""), DictEnterAction::Save);
         assert_eq!(dict_enter_action(false, false, "表記", "よみ"), DictEnterAction::None);
+    }
+
+    #[test]
+    fn multi_ref_path_append_dedups_and_preserves_order() {
+        let mut list = vec![r"C:\voices\a.wav".to_string()];
+        let added = append_unique_paths(
+            &mut list,
+            &[
+                PathBuf::from(r"c:\voices\A.WAV"),
+                PathBuf::from(r"C:\voices\b.wav"),
+                PathBuf::from(r"C:\voices\c.wav"),
+                PathBuf::from(r"C:\voices\b.wav"),
+            ],
+        );
+        assert_eq!(added, 2);
+        assert_eq!(
+            list,
+            vec![
+                r"C:\voices\a.wav".to_string(),
+                r"C:\voices\b.wav".to_string(),
+                r"C:\voices\c.wav".to_string(),
+            ]
+        );
     }
 }

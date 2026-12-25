@@ -1295,5 +1295,21 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "音訊為空：{}",
         "L'audio est vide : {}",
         "El audio está vacío: {}"
+    ),
+    e!(
+        "各参照音声は 0.2～120 秒にしてください。",
+        "Each reference audio clip must be between 0.2 and 120 seconds.",
+        "每段参考音频须在 0.2～120 秒之间。",
+        "每段參考音訊須在 0.2～120 秒之間。",
+        "Chaque audio de référence doit durer entre 0,2 et 120 secondes.",
+        "Cada audio de referencia debe durar entre 0,2 y 120 segundos."
+    ),
+    e!(
+        "参照音声の合計長は 1～120 秒にしてください。",
+        "Total reference audio length must be between 1 and 120 seconds.",
+        "参考音频总时长须在 1～120 秒之间。",
+        "參考音訊總時長須在 1～120 秒之間。",
+        "La durée totale de l'audio de référence doit être comprise entre 1 et 120 secondes.",
+        "La duración total del audio de referencia debe estar entre 1 y 120 segundos."
     )
 ];

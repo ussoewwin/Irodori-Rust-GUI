@@ -2902,5 +2902,77 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "參考上限秒數（<= 0 不限制）",
         "Durée max de référence (<= 0 illimité)",
         "Segundos máx de referencia (<= 0 sin límite)"
+    ),
+    e!(
+        "{} 件のファイルを追加しました。",
+        "Added {} file(s).",
+        "已添加 {} 个文件。",
+        "已新增 {} 個檔案。",
+        "{} fichier(s) ajouté(s).",
+        "Se añadió/añadieron {} archivo(s)."
+    ),
+    e!(
+        "別の音声で置き換え（複数可）",
+        "Replace audio (multiple allowed)",
+        "替换为其他音频（可多选）",
+        "替換為其他音訊（可多選）",
+        "Remplacer l'audio (multiple autorisé)",
+        "Reemplazar audio (múltiple permitido)"
+    ),
+    e!(
+        "＋ ファイルを追加…",
+        "+ Add files…",
+        "＋ 添加文件…",
+        "＋ 新增檔案…",
+        "+ Ajouter des fichiers…",
+        "+ Añadir archivos…"
+    ),
+    e!(
+        "すべてクリア",
+        "Clear all",
+        "全部清空",
+        "全部清除",
+        "Tout effacer",
+        "Borrar todo"
+    ),
+    e!(
+        "音声・動画ファイルまたは .gguf を複数選択・ドラッグ＆ドロップできます（合計 15〜60 秒推奨）。",
+        "Select or drag & drop multiple audio/video or .gguf files (15–60 s total recommended).",
+        "可多选或拖放多个音频/视频或 .gguf 文件（建议总计 15〜60 秒）。",
+        "可多選或拖放多個音訊/影片或 .gguf 檔案（建議總計 15〜60 秒）。",
+        "Sélectionnez ou glissez-déposez plusieurs fichiers audio/vidéo ou .gguf (15–60 s recommandés au total).",
+        "Selecciona o arrastra y suelta varios archivos de audio/vídeo o .gguf (se recomiendan 15–60 s en total)."
+    ),
+    e!(
+        "パスを直接入力するか、上のボタン／ドラッグ＆ドロップで複数追加",
+        "Type a path directly, or add multiple files above / via drag & drop",
+        "直接输入路径，或通过上方按钮/拖放添加多个文件",
+        "直接輸入路徑，或透過上方按鈕/拖放新增多個檔案",
+        "Saisissez un chemin ou ajoutez plusieurs fichiers ci-dessus / par glisser-déposer",
+        "Escribe una ruta o añade varios archivos arriba / arrastrando y soltando"
+    ),
+    e!(
+        "追加",
+        "Add",
+        "添加",
+        "新增",
+        "Ajouter",
+        "Añadir"
+    ),
+    e!(
+        "選択中: {} 件（WAV合計 {} 秒・推奨 15〜60 秒）",
+        "Selected: {} file(s) (WAV total {} s; 15–60 s recommended)",
+        "已选：{} 个（WAV 总计 {} 秒・建议 15〜60 秒）",
+        "已選：{} 個（WAV 總計 {} 秒・建議 15〜60 秒）",
+        "Sélectionnés : {} fichier(s) (total WAV {} s ; 15–60 s recommandés)",
+        "Seleccionados: {} archivo(s) (total WAV {} s; 15–60 s recomendados)"
+    ),
+    e!(
+        "選択中: {} 件",
+        "Selected: {} file(s)",
+        "已选：{} 个",
+        "已選：{} 個",
+        "Sélectionnés : {} fichier(s)",
+        "Seleccionados: {} archivo(s)"
     )
 ];

@@ -1540,6 +1540,143 @@ pub fn register_voice_from_sources(
     )
 }
 
+/// Prepare one or more audio/video/`.gguf` sources, compile them into `out_gguf` via CPU
+/// `speech.exe voice`, and build an optional 15 s `preview.wav` at `preview_path`.
+/// Returns the total WAV duration across prepared clips.
+#[allow(clippy::too_many_arguments)]
+fn compile_audio_sources_to_gguf(
+    root: &Path,
+    model_gguf: &Path,
+    voice_id: &str,
+    sources: &[PathBuf],
+    out_gguf: &Path,
+    preview_path: &Path,
+    extract_voice: bool,
+    lufs: Option<f64>,
+    keep_loudness: bool,
+    max_ref_seconds: Option<f64>,
+    on_progress: &mut Option<&mut dyn FnMut(&str, f32)>,
+    cancel: Option<&AtomicBool>,
+) -> Result<(f64, bool), String> {
+    let multi = sources.len() > 1;
+    let ffmpeg_limit = match max_ref_seconds {
+        Some(cap) if cap > 0.0 => Some(cap),
+        Some(_) => None, // <= 0 removes cap
+        None => Some(120.0),
+    };
+    let relax_upper = matches!(max_ref_seconds, Some(cap) if cap <= 0.0);
+    let dummy_cancel = AtomicBool::new(false);
+    let cancel_ref: &AtomicBool = cancel.unwrap_or(&dummy_cancel);
+    let mut temp_files: Vec<PathBuf> = Vec::new();
+    let mut inputs: Vec<PathBuf> = Vec::with_capacity(sources.len());
+    let mut remaining = match max_ref_seconds {
+        Some(cap) if cap.is_finite() && cap > 0.0 => Some(cap),
+        _ => None,
+    };
+    let mut total_wav_dur = 0.0f64;
+    let mut had_gguf_input = false;
+    let total_s = sources.len().max(1) as f32;
+
+    let cleanup_temps = |temps: &[PathBuf]| {
+        for tf in temps {
+            let _ = std::fs::remove_file(tf);
+        }
+    };
+
+    for (idx, src) in sources.iter().enumerate() {
+        if is_gguf_file(src) {
+            had_gguf_input = true;
+            inputs.push(src.clone());
+            continue;
+        }
+        if let Some(rem) = remaining {
+            if rem <= 0.01 {
+                break;
+            }
+        }
+        let tmp_wav = root.join("temp").join(format!("reg_{}_{}.wav", &voice_id[..8.min(voice_id.len())], idx));
+        let res = if extract_voice {
+            let mut forward = |label: &str, f: f32| {
+                if let Some(cb) = on_progress.as_deref_mut() {
+                    cb(label, ((idx as f32) + f * 0.8) / total_s);
+                }
+            };
+            crate::vocal_extract::extract_clean_voice(root, src, &tmp_wav, &mut forward, cancel_ref)
+        } else {
+            audio::normalize_to_wav_with_limit(root, src, &tmp_wav, ffmpeg_limit)
+        };
+        if let Err(e) = res {
+            cleanup_temps(&temp_files);
+            let _ = std::fs::remove_file(&tmp_wav);
+            return Err(e);
+        }
+        let mut dur = audio::wav_duration_seconds(&tmp_wav).unwrap_or(0.0);
+        if let Some(rem) = remaining.as_mut() {
+            let trim_tmp = root.join("temp").join(format!("reg_trim_{}_{}.wav", &voice_id[..8.min(voice_id.len())], idx));
+            match audio::trim_wav_to_seconds(&tmp_wav, &trim_tmp, *rem) {
+                Ok((true, eff)) => {
+                    let _ = std::fs::rename(&trim_tmp, &tmp_wav);
+                    dur = eff;
+                    *rem = 0.0;
+                }
+                Ok((false, eff)) => {
+                    dur = eff;
+                    *rem = (*rem - eff).max(0.0);
+                }
+                Err(e) => {
+                    let _ = std::fs::remove_file(&trim_tmp);
+                    cleanup_temps(&temp_files);
+                    let _ = std::fs::remove_file(&tmp_wav);
+                    return Err(e);
+                }
+            }
+        }
+        let min_clip = if multi { 0.2 } else { 1.0 };
+        let valid_clip = if relax_upper {
+            dur >= min_clip
+        } else {
+            (min_clip..=120.0).contains(&dur)
+        };
+        if !valid_clip {
+            cleanup_temps(&temp_files);
+            let _ = std::fs::remove_file(&tmp_wav);
+            return Err(if multi {
+                t("各参照音声は 0.2～120 秒にしてください。").to_string()
+            } else {
+                t("参照音声は 1～120 秒にしてください。").to_string()
+            });
+        }
+        total_wav_dur += dur;
+        temp_files.push(tmp_wav.clone());
+        inputs.push(tmp_wav);
+    }
+
+    if !had_gguf_input {
+        let valid_total = if relax_upper || matches!(max_ref_seconds, Some(cap) if cap > 0.0) {
+            total_wav_dur >= 1.0
+        } else {
+            (1.0..=120.0).contains(&total_wav_dur)
+        };
+        if !valid_total {
+            cleanup_temps(&temp_files);
+            return Err(t("参照音声の合計長は 1～120 秒にしてください。").to_string());
+        }
+    }
+
+    if let Some(cb) = on_progress.as_deref_mut() {
+        cb(t("音声ファイル（.gguf）を生成中…"), 0.85);
+    }
+    let build_res = build_voice_file(root, model_gguf, &inputs, out_gguf, lufs, keep_loudness);
+    let has_preview = if build_res.is_ok() {
+        audio::build_preview_wav(&temp_files, preview_path, 15.0).is_ok()
+    } else {
+        false
+    };
+    cleanup_temps(&temp_files);
+    build_res?;
+    Ok((total_wav_dur, has_preview))
+}
+
 /// Register a voice with optional `max_ref_seconds` cap (`<= 0.0` removes the upper cap).
 /// When compiling a `.gguf` voice from audio/video sources, also saves `preview.wav` so
 /// the Voices tab can play back a preview clip.
@@ -1628,110 +1765,33 @@ pub fn register_voice_from_sources_with_cap(
                 spec.display_name()
             )
         })?;
-        let ffmpeg_limit = match max_ref_seconds {
-            Some(cap) if cap > 0.0 => Some(cap),
-            Some(_) => None, // <= 0 removes cap
-            None => Some(120.0),
-        };
-        let relax_upper = matches!(max_ref_seconds, Some(cap) if cap <= 0.0);
-        let dummy_cancel = AtomicBool::new(false);
-        let cancel_ref: &AtomicBool = cancel.unwrap_or(&dummy_cancel);
-        let mut temp_files: Vec<PathBuf> = Vec::new();
-        let mut inputs: Vec<PathBuf> = Vec::with_capacity(sources.len());
-        let mut remaining = match max_ref_seconds {
-            Some(cap) if cap.is_finite() && cap > 0.0 => Some(cap),
-            _ => None,
-        };
-        let total_s = sources.len().max(1) as f32;
-        for (idx, src) in sources.iter().enumerate() {
-            if is_gguf_file(src) {
-                inputs.push(src.clone());
-                continue;
-            }
-            if let Some(rem) = remaining {
-                if rem <= 0.01 {
-                    break;
-                }
-            }
-            let tmp_wav = root.join("temp").join(format!("reg_{}_{}.wav", &vid[..8], idx));
-            let res = if extract_voice {
-                let mut forward = |label: &str, f: f32| {
-                    if let Some(cb) = on_progress.as_deref_mut() {
-                        cb(label, ((idx as f32) + f * 0.8) / total_s);
-                    }
-                };
-                crate::vocal_extract::extract_clean_voice(root, src, &tmp_wav, &mut forward, cancel_ref)
-            } else {
-                audio::normalize_to_wav_with_limit(root, src, &tmp_wav, ffmpeg_limit)
-            };
-            if let Err(e) = res {
-                for tf in &temp_files {
-                    let _ = std::fs::remove_file(tf);
-                }
-                let _ = std::fs::remove_file(&tmp_wav);
+        let target = voice_dir.join(format!("{}.gguf", &store::uid()[..12]));
+        let preview_path = voice_dir.join("preview.wav");
+        let (_, has_preview) = match compile_audio_sources_to_gguf(
+            root,
+            &model_gguf,
+            &vid,
+            sources,
+            &target,
+            &preview_path,
+            extract_voice,
+            lufs,
+            keep_loudness,
+            max_ref_seconds,
+            &mut on_progress,
+            cancel,
+        ) {
+            Ok(v) => v,
+            Err(e) => {
                 let _ = std::fs::remove_dir_all(&voice_dir);
                 return Err(e);
             }
-            let mut dur = audio::wav_duration_seconds(&tmp_wav).unwrap_or(0.0);
-            if let Some(rem) = remaining.as_mut() {
-                let trim_tmp = root.join("temp").join(format!("reg_trim_{}_{}.wav", &vid[..8], idx));
-                match audio::trim_wav_to_seconds(&tmp_wav, &trim_tmp, *rem) {
-                    Ok((true, eff)) => {
-                        let _ = std::fs::rename(&trim_tmp, &tmp_wav);
-                        dur = eff;
-                        *rem = 0.0;
-                    }
-                    Ok((false, eff)) => {
-                        dur = eff;
-                        *rem = (*rem - eff).max(0.0);
-                    }
-                    Err(e) => {
-                        let _ = std::fs::remove_file(&trim_tmp);
-                        for tf in &temp_files {
-                            let _ = std::fs::remove_file(tf);
-                        }
-                        let _ = std::fs::remove_file(&tmp_wav);
-                        let _ = std::fs::remove_dir_all(&voice_dir);
-                        return Err(e);
-                    }
-                }
-            }
-            let valid_dur = if relax_upper {
-                dur >= 1.0
-            } else {
-                (1.0..=120.0).contains(&dur)
-            };
-            if !valid_dur {
-                for tf in &temp_files {
-                    let _ = std::fs::remove_file(tf);
-                }
-                let _ = std::fs::remove_file(&tmp_wav);
-                let _ = std::fs::remove_dir_all(&voice_dir);
-                return Err(t("参照音声は 1～120 秒にしてください。").to_string());
-            }
-            temp_files.push(tmp_wav.clone());
-            inputs.push(tmp_wav);
-        }
-        let target = voice_dir.join(format!("{}.gguf", &store::uid()[..12]));
-        if let Some(cb) = on_progress.as_deref_mut() {
-            cb(t("音声ファイル（.gguf）を生成中…"), 0.85);
-        }
-        let build_res = build_voice_file(root, &model_gguf, &inputs, &target, lufs, keep_loudness);
-        if build_res.is_ok() {
-            let preview_path = voice_dir.join("preview.wav");
-            if audio::build_preview_wav(&temp_files, &preview_path, 15.0).is_ok() {
-                preview_rel = preview_path
-                    .strip_prefix(root)
-                    .map(|p| p.to_string_lossy().replace('\\', "/"))
-                    .unwrap_or_else(|_| preview_path.to_string_lossy().into_owned());
-            }
-        }
-        for tf in &temp_files {
-            let _ = std::fs::remove_file(tf);
-        }
-        if let Err(e) = build_res {
-            let _ = std::fs::remove_dir_all(&voice_dir);
-            return Err(e);
+        };
+        if has_preview {
+            preview_rel = preview_path
+                .strip_prefix(root)
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|_| preview_path.to_string_lossy().into_owned());
         }
         target
     };
@@ -1756,6 +1816,121 @@ pub fn register_voice_from_sources_with_cap(
     voices.push(voice.clone());
     store::save_voices(root, voices)?;
     Ok(voice)
+}
+
+/// Replace a registered voice's reference audio from one or more audio/video/`.gguf` sources
+/// (or a single `.speaker.safetensors` embedding). Multi-file inputs are compiled on CPU via
+/// `speech.exe voice` with a `preview.wav` saved for Voices tab playback.
+#[allow(clippy::too_many_arguments)]
+pub fn replace_voice_audio_from_sources(
+    root: &Path,
+    voice_id: &str,
+    sources: &[PathBuf],
+    extract_voice: bool,
+    lufs: Option<f64>,
+    keep_loudness: bool,
+    max_ref_seconds: Option<f64>,
+    mut on_progress: Option<&mut dyn FnMut(&str, f32)>,
+    cancel: Option<&AtomicBool>,
+) -> Result<(Voice, f64), String> {
+    if sources.is_empty() {
+        return Err(t("参照音声ファイルが見つかりません。").to_string());
+    }
+    for src in sources {
+        if !src.is_file() {
+            return Err(t("参照音声ファイルが見つかりません。").to_string());
+        }
+    }
+    let single_embed = sources.len() == 1 && is_speaker_embed_file(&sources[0]);
+    let single_gguf = sources.len() == 1 && is_gguf_file(&sources[0]);
+    if !single_embed
+        && !single_gguf
+        && sources.len() == 1
+        && lufs.is_none()
+        && !keep_loudness
+        && max_ref_seconds.is_none()
+    {
+        return replace_voice_audio_with(
+            root,
+            voice_id,
+            &sources[0],
+            extract_voice,
+            on_progress,
+            cancel,
+            t("参照音声は 1～120 秒にしてください。"),
+        );
+    }
+
+    let mut voices = store::load_voices(root);
+    let idx = voices
+        .iter()
+        .position(|v| v.id == voice_id)
+        .ok_or_else(|| t("編集対象の話者が見つかりません。").to_string())?;
+    let spec = models::resolve_model(root, &voices[idx].model)
+        .ok_or_else(|| t("使用するモデルを選んでください。").to_string())?;
+    let voice_dir = root.join("voices").join(&voices[idx].id);
+    std::fs::create_dir_all(&voice_dir).map_err(|e| trf!("保存先を作成できません: {}", e))?;
+    let target = voice_dir.join(format!("{}.gguf", &store::uid()[..12]));
+    let mut preview_rel = String::new();
+    let total_dur: f64;
+
+    if single_gguf {
+        std::fs::copy(&sources[0], &target)
+            .map_err(|e| trf!("保存できません {}: {}", target.display(), e))?;
+        total_dur = 0.0;
+    } else if single_embed {
+        let model_gguf = models::resolve_model_file(root, &spec).ok_or_else(|| {
+            trf!(
+                "モデル「{}」が未ダウンロードです。モデルタブからダウンロードしてください。",
+                spec.display_name()
+            )
+        })?;
+        if let Some(cb) = on_progress.as_deref_mut() {
+            cb(t("音声ファイル（.gguf）を生成中…"), 0.5);
+        }
+        build_voice_file(root, &model_gguf, sources, &target, None, false)?;
+        total_dur = 0.0;
+    } else {
+        let model_gguf = models::resolve_model_file(root, &spec).ok_or_else(|| {
+            trf!(
+                "モデル「{}」が未ダウンロードです。モデルタブからダウンロードしてください。",
+                spec.display_name()
+            )
+        })?;
+        let preview_path = voice_dir.join("preview.wav");
+        let (dur, has_preview) = compile_audio_sources_to_gguf(
+            root,
+            &model_gguf,
+            &voices[idx].id,
+            sources,
+            &target,
+            &preview_path,
+            extract_voice,
+            lufs,
+            keep_loudness,
+            max_ref_seconds,
+            &mut on_progress,
+            cancel,
+        )?;
+        total_dur = dur;
+        if has_preview {
+            preview_rel = preview_path
+                .strip_prefix(root)
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|_| preview_path.to_string_lossy().into_owned());
+        }
+    }
+
+    let rel = target
+        .strip_prefix(root)
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| target.to_string_lossy().into_owned());
+    voices[idx].audio = rel;
+    voices[idx].preview_audio = preview_rel;
+    voices[idx].revision = voices[idx].revision.wrapping_add(1);
+    voices[idx].sound_revision = voices[idx].revision;
+    store::save_voices(root, &voices)?;
+    Ok((voices[idx].clone(), total_dur))
 }
 
 /// Replace a registered voice's reference audio (by voice id) and return the updated voice and duration.
