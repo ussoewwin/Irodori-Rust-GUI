@@ -3,7 +3,7 @@
 //! Dataset preparation runs 100% locally using existing components:
 //!   1. Optional Mel-Band-RoFormer BGM removal (`vocal_extract::extract_clean_voice`)
 //!   2. Silero VAD utterance slicing (`speech.exe vad --split`)
-//!   3. Optional RE-USE noise/reverb enhancement on valid 1..25 s clips (`runtime/speech/speech.exe enhance` on Vulkan GPU)
+//!   3. Optional RE-USE noise/reverb enhancement on valid 1..25 s clips (`models::speech_exe`, CUDA0 when available with Vulkan fallback)
 //!   4. ReazonSpeech v2 Japanese transcription (`runtime/speech-cuda/speech.exe asr --format json`)
 //!
 //! Training runs the standalone native Rust CUDA/CPU trainer binary (`irodori-trainer.exe`)
@@ -246,20 +246,23 @@ fn natural_sort_key(path: &Path) -> (String, u64, String) {
 }
 
 fn find_enhance_speech_exe(root: &Path) -> PathBuf {
+    models::speech_exe(root)
+}
+
+fn find_vulkan_speech_exe(root: &Path) -> Option<PathBuf> {
     let vulkan = root.join("runtime").join("speech").join("speech.exe");
-    if vulkan.is_file() {
-        vulkan
+    if vulkan.is_file() && vulkan != models::speech_exe(root) {
+        Some(vulkan)
     } else {
-        models::speech_exe(root)
+        None
     }
 }
 
-fn find_enhance_device(root: &Path) -> (PathBuf, String) {
-    let exe = find_enhance_speech_exe(root);
+fn detect_gpu_device(exe: &Path) -> String {
     if !exe.is_file() {
-        return (exe, "cpu".to_string());
+        return "cpu".to_string();
     }
-    let mut cmd = Command::new(&exe);
+    let mut cmd = Command::new(exe);
     cmd.arg("devices")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -276,18 +279,24 @@ fn find_enhance_device(root: &Path) -> (PathBuf, String) {
                     continue;
                 };
                 if kind.eq_ignore_ascii_case("gpu") {
-                    return (exe, name.to_string());
+                    return name.to_string();
                 }
                 if kind.eq_ignore_ascii_case("igpu") && igpu.is_none() {
                     igpu = Some(name.to_string());
                 }
             }
             if let Some(d) = igpu {
-                return (exe, d);
+                return d;
             }
         }
     }
-    (exe, "cpu".to_string())
+    "cpu".to_string()
+}
+
+fn find_enhance_device(root: &Path) -> (PathBuf, String) {
+    let exe = find_enhance_speech_exe(root);
+    let dev = detect_gpu_device(&exe);
+    (exe, dev)
 }
 
 fn find_asr_speech_exe(root: &Path) -> PathBuf {
@@ -324,8 +333,8 @@ fn run_speech_cmd_with_progress(
         return Err(trf!("speech.exe が見つかりません: {}", exe.display()));
     }
 
-    let exec_once = |run_args: &[String]| -> Result<(std::process::ExitStatus, String, String), String> {
-        let mut cmd = Command::new(&exe);
+    let exec_once = |run_exe: &Path, run_args: &[String]| -> Result<(std::process::ExitStatus, String, String), String> {
+        let mut cmd = Command::new(run_exe);
         cmd.args(run_args)
             .env("SPEECH_MODEL_DIR", root.join("models"))
             .stdin(Stdio::null())
@@ -394,21 +403,43 @@ fn run_speech_cmd_with_progress(
         })
     };
 
-    let (mut status, mut stdout, mut stderr) = exec_once(args)?;
+    let (mut status, mut stdout, mut stderr) = exec_once(&exe, args)?;
 
-    // Automatic CPU fallback when a GPU backend rejects an unsupported op (e.g. MAMBA1 on CUDA0).
+    // If a GPU backend rejects an unsupported op (e.g. an older speech-cuda build without MAMBA1),
+    // try the Vulkan runtime first for enhance, then fall back to CPU.
     if !status.success() {
         let low = stderr.to_ascii_lowercase();
-        let needs_cpu = low.contains("does not compute") || low.contains("load it on the cpu");
-        if needs_cpu {
-            if let Some(pos) = args.iter().position(|a| a == "--device") {
-                if pos + 1 < args.len() && !args[pos + 1].eq_ignore_ascii_case("cpu") {
-                    if cancel.load(Ordering::Relaxed) {
-                        return Err(t("中止しました。").to_string());
+        let needs_fallback = low.contains("does not compute") || low.contains("load it on the cpu");
+        if needs_fallback && args.first().map(|s| s.as_str()) == Some("enhance") {
+            if let Some(vk_exe) = find_vulkan_speech_exe(root) {
+                let vk_dev = detect_gpu_device(&vk_exe);
+                if !vk_dev.eq_ignore_ascii_case("cpu") {
+                    if let Some(pos) = args.iter().position(|a| a == "--device") {
+                        if pos + 1 < args.len() {
+                            if cancel.load(Ordering::Relaxed) {
+                                return Err(t("中止しました。").to_string());
+                            }
+                            let mut vk_args = args.to_vec();
+                            vk_args[pos + 1] = vk_dev;
+                            (status, stdout, stderr) = exec_once(&vk_exe, &vk_args)?;
+                        }
                     }
-                    let mut cpu_args = args.to_vec();
-                    cpu_args[pos + 1] = "cpu".to_string();
-                    (status, stdout, stderr) = exec_once(&cpu_args)?;
+                }
+            }
+        }
+        if !status.success() {
+            let low2 = stderr.to_ascii_lowercase();
+            let needs_cpu = low2.contains("does not compute") || low2.contains("load it on the cpu");
+            if needs_cpu {
+                if let Some(pos) = args.iter().position(|a| a == "--device") {
+                    if pos + 1 < args.len() && !args[pos + 1].eq_ignore_ascii_case("cpu") {
+                        if cancel.load(Ordering::Relaxed) {
+                            return Err(t("中止しました。").to_string());
+                        }
+                        let mut cpu_args = args.to_vec();
+                        cpu_args[pos + 1] = "cpu".to_string();
+                        (status, stdout, stderr) = exec_once(&exe, &cpu_args)?;
+                    }
                 }
             }
         }
@@ -615,7 +646,8 @@ fn build_dataset_inner(
     }
 
     // Optional RE-USE enhancement AFTER VAD slicing so only valid speech clips are processed,
-    // using the Vulkan build (`runtime/speech/speech.exe`) and single-pass chunks (`chunk=30s`).
+    // using the active runtime (`models::speech_exe`, CUDA0 with MAMBA1 support or Vulkan fallback)
+    // and single-pass chunks (`chunk=30s`).
     if cfg.enhance_audio {
         let (_enh_exe, enh_dev) = find_enhance_device(root);
         let enh_batch_size = 32usize;
@@ -1151,7 +1183,7 @@ mod tests {
     }
 
     #[test]
-    fn find_enhance_speech_exe_prefers_vulkan_over_cuda() {
+    fn find_enhance_speech_exe_uses_active_runtime() {
         let dir = std::env::temp_dir().join(format!("irodori_enh_exe_{}", store::uid()));
         let vk_dir = dir.join("runtime").join("speech");
         let cuda_dir = dir.join("runtime").join("speech-cuda");
@@ -1162,11 +1194,8 @@ mod tests {
         fs::write(&vk_exe, b"vk").unwrap();
         fs::write(&cuda_exe, b"cuda").unwrap();
 
-        assert_eq!(find_enhance_speech_exe(&dir), vk_exe);
-        assert_eq!(find_asr_speech_exe(&dir), cuda_exe);
-
-        let _ = fs::remove_file(&vk_exe);
         assert_eq!(find_enhance_speech_exe(&dir), models::speech_exe(&dir));
+        assert_eq!(find_asr_speech_exe(&dir), cuda_exe);
         let _ = fs::remove_dir_all(&dir);
     }
 }
