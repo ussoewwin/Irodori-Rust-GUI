@@ -13,10 +13,11 @@ use sha2::{Digest, Sha256};
 use crate::audio;
 use crate::i18n::t;
 use crate::trf;
-use crate::models::{self, ModelSpec};
+use crate::models::{self, ResolvedModel};
 use crate::speech::{Device, OptValue, SpeechLib};
 use crate::store::{
-    self, Card, CardResult, Generation, Settings, Voice, VoiceEffects, REGISTRATION_SAMPLE_TEXT,
+    self, Card, CardResult, Generation, Settings, StageTiming, Voice, VoiceEffects,
+    REGISTRATION_SAMPLE_TEXT,
 };
 
 #[derive(Debug, Clone)]
@@ -155,41 +156,52 @@ impl Engine {
     fn ensure_loaded(
         &mut self,
         root: &Path,
-        spec: &ModelSpec,
+        resolved: &ResolvedModel,
         requested_device: &str,
         tx: Option<&Sender<JobMsg>>,
         label: &str,
         offset: f32,
         span: f32,
         cancel: &Arc<AtomicBool>,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let target = resolve_device(requested_device, &self.devices);
         if let Some(m) = &self.model {
-            if m.id == spec.id && m.target_device == target {
-                return Ok(());
+            if m.id == resolved.id && m.target_device == target {
+                return Ok(false);
             }
         }
         if let Some(m) = self.model.take() {
             self.lib.free_model(m.handle);
         }
-        let dl_tx = tx.cloned();
-        let mut dl_cb = |d: u64, t: u64| {
-            if let Some(sender) = dl_tx.as_ref() {
-                let fraction = if t > 0 {
-                    Some((offset + (d as f32 / t as f32) * (span * 0.5)).min(1.0))
-                } else {
-                    None
-                };
-                let _ = sender.send(JobMsg::Progress {
-                    label: trf!("モデルをダウンロード中：{}", crate::i18n::t(spec.name)),
-                    fraction,
-                });
+        let path = if let Some(local) = &resolved.local_path {
+            if !local.is_file() {
+                return Err(trf!("モデルファイルが見つかりません: {}", local.display()));
             }
+            local.clone()
+        } else {
+            let spec = resolved.curated.ok_or_else(|| {
+                t("対応していないモデルです。Irodori v5 のモデルを選んでください。").to_string()
+            })?;
+            let dl_tx = tx.cloned();
+            let mut dl_cb = |d: u64, t: u64| {
+                if let Some(sender) = dl_tx.as_ref() {
+                    let fraction = if t > 0 {
+                        Some((offset + (d as f32 / t as f32) * (span * 0.5)).min(1.0))
+                    } else {
+                        None
+                    };
+                    let _ = sender.send(JobMsg::Progress {
+                        label: trf!("モデルをダウンロード中：{}", crate::i18n::t(spec.name)),
+                        fraction,
+                    });
+                }
+            };
+            models::ensure_model(root, spec, Some(&mut dl_cb), cancel)?
         };
-        let path = models::ensure_model(root, spec, Some(&mut dl_cb), cancel)?;
         if let Some(sender) = tx {
+            let display_name = resolved.display_name();
             let _ = sender.send(JobMsg::Progress {
-                label: trf!("{}モデルをメモリに読み込み中：{}", label, t(spec.name)),
+                label: trf!("{}モデルをメモリに読み込み中：{}", label, display_name),
                 fraction: Some((offset + span * 0.55).min(1.0)),
             });
         }
@@ -202,14 +214,14 @@ impl Engine {
             Err(_) => target.clone(),
         };
         self.model = Some(LoadedModel {
-            id: spec.id.to_string(),
+            id: resolved.id.clone(),
             model_path: path,
             target_device: target,
             handle,
             actual_device: actual,
             added_voices: HashSet::new(),
         });
-        Ok(())
+        Ok(true)
     }
 
     /// Run one synthesis. Model download / load / sampling progress is reported through
@@ -224,15 +236,52 @@ impl Engine {
         span: f32,
         cancel: Arc<AtomicBool>,
     ) -> Result<SynthAudio, String> {
-        let spec = models::find_model(&job.model_id)
-            .ok_or_else(|| t("対応していないモデルです。Irodori v5 のモデルを選んでください。").to_string())?;
-        self.ensure_loaded(root, spec, &job.device, tx, label, offset, span, &cancel)?;
+        let total_started = std::time::Instant::now();
+        let mut timings: Vec<StageTiming> = Vec::new();
+        let resolved = models::resolve_model(root, &job.model_id).ok_or_else(|| {
+            t("対応していないモデルです。Irodori v5 のモデルを選んでください。").to_string()
+        })?;
+        let load_started = std::time::Instant::now();
+        let did_load =
+            self.ensure_loaded(root, &resolved, &job.device, tx, label, offset, span, &cancel)?;
+        if did_load {
+            timings.push(StageTiming {
+                stage: "model_load".to_string(),
+                ms: load_started.elapsed().as_secs_f64() * 1000.0,
+            });
+        }
 
         let (handle, model_path) = self
             .model
             .as_ref()
             .map(|m| (m.handle, m.model_path.clone()))
             .ok_or_else(|| t("モデルが読み込まれていません。").to_string())?;
+
+        // For custom local GGUF checkpoints, probe voice_caption support directly.
+        if !job.voice_caption.trim().is_empty() {
+            let supports_vc = if resolved.is_custom {
+                self.lib
+                    .model_info(handle)
+                    .map(|info| info.takes_option("voice_caption"))
+                    .unwrap_or(false)
+            } else {
+                resolved.supports_voice_design
+            };
+            if !supports_vc {
+                return Err(
+                    t("このモデルは Voice Caption（言葉からの声作成）に対応していません。")
+                        .to_string(),
+                );
+            }
+        }
+
+        // Normalize reading text and optional continuation transcript matching official Irodori-TTS.
+        let normalized_text = store::normalize_text(&job.text, true);
+        let normalized_original = job
+            .original_text
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| store::normalize_text(s, true));
 
         // Collect speaker reference inputs.
         let mut all_refs: Vec<PathBuf> = Vec::new();
@@ -249,6 +298,9 @@ impl Engine {
             return Err(t("お手本音声と声の説明（Voice Caption）は同時に指定できません。").to_string());
         }
 
+        let max_ref_seconds = job.max_ref_seconds.or(job.generation.max_ref_seconds);
+        let ref_started = std::time::Instant::now();
+
         // Voice registration for the reference audio / voice file / speaker embedding.
         let mut voice_name = "none".to_string();
         if has_any_ref {
@@ -263,7 +315,7 @@ impl Engine {
                 if !embed.is_file() {
                     return Err(t("Speaker Inversion 埋め込みファイルが見つかりません。").to_string());
                 }
-                let sig = file_hash_sig(&[embed.clone()], Some(&model_path), None, false)?;
+                let sig = file_hash_sig(&[embed.clone()], Some(&model_path), None, false, None)?;
                 let name = format!("v_{}", &sig[..16]);
                 let cache_dir = root.join("temp");
                 std::fs::create_dir_all(&cache_dir)
@@ -292,7 +344,7 @@ impl Engine {
                 if !gguf_voice.is_file() {
                     return Err(t("お手本音声ファイルが見つかりません。話者を登録し直してください。").to_string());
                 }
-                let sig = file_hash_sig(&[gguf_voice.clone()], None, None, false)?;
+                let sig = file_hash_sig(&[gguf_voice.clone()], None, None, false, None)?;
                 let name = format!("v_{}", &sig[..16]);
                 let already = self
                     .model
@@ -319,6 +371,12 @@ impl Engine {
                     || job.ref_normalize_db.is_some()
                     || job.ref_keep_loudness;
 
+                let ffmpeg_limit = match max_ref_seconds {
+                    Some(cap) if cap > 0.0 => Some(cap),
+                    Some(_) => None, // <= 0 disables cap
+                    None => Some(120.0),
+                };
+
                 let mut prepared_inputs: Vec<PathBuf> = Vec::with_capacity(all_refs.len());
                 for ref_path in &all_refs {
                     if is_gguf_file(ref_path) {
@@ -333,7 +391,7 @@ impl Engine {
                         .map(|d| d.as_nanos())
                         .unwrap_or(0);
                     let mut h = Sha256::new();
-                    h.update(format!("{}|{}|{}", ref_path.display(), meta.len(), mtime).as_bytes());
+                    h.update(format!("{}|{}|{}|{:?}", ref_path.display(), meta.len(), mtime, ffmpeg_limit).as_bytes());
                     let ps = format!("{:x}", h.finalize());
                     let is_wav_ext = ref_path
                         .extension()
@@ -369,7 +427,7 @@ impl Engine {
                         let reuse = cached.is_file()
                             && audio::wav_duration_seconds(&cached).map(|d| d > 0.0).unwrap_or(false);
                         if !reuse {
-                            audio::normalize_to_wav(root, ref_path, &cached)
+                            audio::normalize_to_wav_with_limit(root, ref_path, &cached, ffmpeg_limit)
                                 .map_err(|e| trf!("お手本音声の読み込みに失敗しました ({}): {}", ref_path.display(), e))?;
                         }
                         cached
@@ -377,8 +435,45 @@ impl Engine {
                     prepared_inputs.push(prepared);
                 }
 
+                // Apply cumulative `max_ref_seconds` trimming across WAV references when > 0.
+                if let Some(cap) = max_ref_seconds {
+                    if cap.is_finite() && cap > 0.0 {
+                        let cache_dir = root.join("temp");
+                        std::fs::create_dir_all(&cache_dir)
+                            .map_err(|e| trf!("お手本音声を読めません: {}", e))?;
+                        let mut trimmed_inputs: Vec<PathBuf> = Vec::with_capacity(prepared_inputs.len());
+                        let mut remaining = cap;
+                        for p in prepared_inputs {
+                            if is_gguf_file(&p) {
+                                trimmed_inputs.push(p);
+                                continue;
+                            }
+                            if remaining <= 0.01 {
+                                break;
+                            }
+                            let trim_sig = file_hash_sig(&[p.clone()], None, None, false, Some(remaining))?;
+                            let trim_dst = cache_dir.join(format!("ref_trim_{}.wav", &trim_sig[..16]));
+                            let (was_trimmed, eff_dur) = audio::trim_wav_to_seconds(&p, &trim_dst, remaining)?;
+                            if was_trimmed {
+                                trimmed_inputs.push(trim_dst);
+                                break;
+                            } else {
+                                remaining -= eff_dur;
+                                trimmed_inputs.push(p);
+                            }
+                        }
+                        prepared_inputs = trimmed_inputs;
+                    }
+                }
+
                 let (sig, ffi_ref) = if needs_voice_builder {
-                    let sig = file_hash_sig(&prepared_inputs, Some(&model_path), job.ref_normalize_db, job.ref_keep_loudness)?;
+                    let sig = file_hash_sig(
+                        &prepared_inputs,
+                        Some(&model_path),
+                        job.ref_normalize_db,
+                        job.ref_keep_loudness,
+                        max_ref_seconds,
+                    )?;
                     let cache_dir = root.join("temp");
                     std::fs::create_dir_all(&cache_dir)
                         .map_err(|e| trf!("お手本音声を読めません: {}", e))?;
@@ -396,7 +491,7 @@ impl Engine {
                     (sig, cached_gguf)
                 } else {
                     let single = prepared_inputs.into_iter().next().unwrap();
-                    let sig = file_hash_sig(&[single.clone()], None, None, false)?;
+                    let sig = file_hash_sig(&[single.clone()], None, None, false, max_ref_seconds)?;
                     (sig, single)
                 };
 
@@ -416,25 +511,65 @@ impl Engine {
                 }
                 voice_name = name;
             }
+            timings.push(StageTiming {
+                stage: "reference_prepare".to_string(),
+                ms: ref_started.elapsed().as_secs_f64() * 1000.0,
+            });
         }
 
-        let full_text = match &job.original_text {
-            Some(original) if !original.trim().is_empty() => format!("{original}{}", job.text),
-            _ => job.text.clone(),
+        let full_text = match &normalized_original {
+            Some(original) if !original.trim().is_empty() => format!("{original}{normalized_text}"),
+            _ => normalized_text.clone(),
         };
         if let Ok(info) = self.lib.model_info(handle) {
-            let (count, limit) = info
+            let (count, model_limit) = info
                 .text_tokens(&full_text)
                 .map_err(|e| trf!("トークン数を数えられません: {}", e))?;
-            if limit > 0 && count > limit {
+            let effective_text_limit = match (model_limit, job.generation.max_text_len) {
+                (m, Some(u)) if m > 0 => m.min(u),
+                (_, Some(u)) => u,
+                (m, None) => m,
+            };
+            if effective_text_limit > 0 && count > effective_text_limit {
                 return Err(trf!(
                     "文章がモデルの処理上限（{}トークン）を超えています。カードを短く分割してください。",
-                    limit
+                    effective_text_limit
                 ));
+            }
+            if !job.voice_caption.trim().is_empty() {
+                let vc_limit = job.generation.max_voice_len.unwrap_or(256);
+                let vc_text = format!("Voice: {}", job.voice_caption.trim());
+                if let Ok((vc_count, _)) = info.text_tokens(&vc_text) {
+                    if vc_count > vc_limit {
+                        return Err(trf!(
+                            "Voice Caption がトークン上限（{}トークン）を超えています（現在 {}トークン）。",
+                            vc_limit,
+                            vc_count
+                        ));
+                    }
+                }
+            }
+            if !job.style_caption.trim().is_empty() {
+                let sc_limit = job.generation.max_style_len.unwrap_or(256);
+                let sc_text = format!("Style: {}", job.style_caption.trim());
+                if let Ok((sc_count, _)) = info.text_tokens(&sc_text) {
+                    if sc_count > sc_limit {
+                        return Err(trf!(
+                            "Style Caption がトークン上限（{}トークン）を超えています（現在 {}トークン）。",
+                            sc_limit,
+                            sc_count
+                        ));
+                    }
+                }
             }
         }
 
-        let options = build_options(job, spec, &voice_name);
+        let mut options = build_options(job, &resolved, &voice_name);
+        if let Some(orig) = &normalized_original {
+            if let Some((_, val)) = options.iter_mut().find(|(k, _)| k == "original_text") {
+                *val = OptValue::Str(orig.clone());
+            }
+        }
 
         let continuation: Option<(Vec<f32>, u32)> = match &job.continuation_wav {
             Some(path) if !path.as_os_str().is_empty() => {
@@ -469,19 +604,34 @@ impl Engine {
             None
         };
 
+        let synth_started = std::time::Instant::now();
         let cont_ref = continuation.as_ref().map(|(s, sr)| (s.as_slice(), *sr));
-        let output = self
+        let mut output = self
             .lib
-            .synthesize(handle, &job.text, &options, cont_ref, Some(cancel), on_progress)
+            .synthesize(handle, &normalized_text, &options, cont_ref, Some(cancel), on_progress)
             .map_err(|e| trf!("音声生成に失敗しました: {}", e))?;
+        timings.push(StageTiming {
+            stage: "synthesize".to_string(),
+            ms: synth_started.elapsed().as_secs_f64() * 1000.0,
+        });
         if output.audio.is_empty() {
             return Err(t("生成された音声が空でした。文章や設定を見直してください。").to_string());
         }
+        if let Some(cap) = job.generation.max_seconds {
+            if cap.is_finite() && cap > 0.0 {
+                audio::trim_samples_with_fade(&mut output.audio, output.sample_rate, cap);
+            }
+        }
+        timings.push(StageTiming {
+            stage: "total".to_string(),
+            ms: total_started.elapsed().as_secs_f64() * 1000.0,
+        });
         Ok(SynthAudio {
             audio: output.audio,
             sample_rate: output.sample_rate,
             seed: output.seed,
             device: output.device,
+            timings,
         })
     }
 }
@@ -507,6 +657,7 @@ fn file_hash_sig(
     model_path: Option<&Path>,
     lufs: Option<f64>,
     keep_loudness: bool,
+    max_ref_seconds: Option<f64>,
 ) -> Result<String, String> {
     let mut h = Sha256::new();
     for p in inputs {
@@ -522,7 +673,7 @@ fn file_hash_sig(
     if let Some(mp) = model_path {
         h.update(format!("model:{}\n", mp.display()).as_bytes());
     }
-    h.update(format!("lufs:{:?}|keep:{}\n", lufs, keep_loudness).as_bytes());
+    h.update(format!("lufs:{:?}|keep:{}|max_ref:{:?}\n", lufs, keep_loudness, max_ref_seconds).as_bytes());
     Ok(format!("{:x}", h.finalize()))
 }
 
@@ -608,6 +759,7 @@ pub struct SynthJob {
     pub ref_embed: Option<PathBuf>,
     pub ref_normalize_db: Option<f64>,
     pub ref_keep_loudness: bool,
+    pub max_ref_seconds: Option<f64>,
     pub extract_ref_voice: bool,
     pub continuation_wav: Option<PathBuf>,
     pub original_text: Option<String>,
@@ -623,9 +775,14 @@ pub struct SynthAudio {
     pub sample_rate: u32,
     pub seed: i64,
     pub device: String,
+    pub timings: Vec<StageTiming>,
 }
 
-pub(crate) fn build_options(job: &SynthJob, spec: &ModelSpec, voice_name: &str) -> Vec<(String, OptValue)> {
+pub(crate) fn build_options(
+    job: &SynthJob,
+    spec: &ResolvedModel,
+    voice_name: &str,
+) -> Vec<(String, OptValue)> {
     let g = &job.generation;
     let has_speaker = voice_name != "none";
     let has_voice_caption = !job.voice_caption.trim().is_empty();
@@ -698,7 +855,11 @@ pub(crate) fn build_options(job: &SynthJob, spec: &ModelSpec, voice_name: &str) 
         opts.push(("seed".into(), OptValue::Int(seed)));
     }
     if let Some(seconds) = g.seconds {
-        opts.push(("seconds".into(), OptValue::Float(seconds)));
+        let clamped = match g.max_seconds {
+            Some(cap) if cap.is_finite() && cap > 0.0 => seconds.min(cap),
+            _ => seconds,
+        };
+        opts.push(("seconds".into(), OptValue::Float(clamped)));
     }
 
     // Tail trimming controls (speech.cpp `keep_tail` is the inverse of official `trim_tail`).
@@ -898,6 +1059,7 @@ pub fn spawn_generate(
             let mut first_raw_path: Option<PathBuf> = None;
             let mut first_seed: i64 = -1;
             let mut total_chunks_generated = 1usize;
+            let mut first_timings: Vec<StageTiming> = Vec::new();
             let mut card_err: Option<String> = None;
 
             for cand in 0..num_candidates {
@@ -929,6 +1091,7 @@ pub fn spawn_generate(
                     ref_embed: None,
                     ref_normalize_db: None,
                     ref_keep_loudness: false,
+                    max_ref_seconds: req.generation.max_ref_seconds,
                     extract_ref_voice: false,
                     continuation_wav: cont_wav.clone(),
                     original_text: orig_text.clone(),
@@ -973,6 +1136,7 @@ pub fn spawn_generate(
                             card_err = Some(e);
                             break;
                         }
+                        let pp_started = std::time::Instant::now();
                         match post_process_card_audio(
                             &root,
                             &raw_path,
@@ -983,10 +1147,16 @@ pub fn spawn_generate(
                             req.silence,
                         ) {
                             Ok(final_path) => {
+                                let pp_ms = pp_started.elapsed().as_secs_f64() * 1000.0;
                                 if cand == 0 {
                                     first_raw_path = Some(raw_path);
                                     first_seed = out.seed;
                                     total_chunks_generated = chunks_generated;
+                                    first_timings = out.timings;
+                                    first_timings.push(StageTiming {
+                                        stage: "post_process".to_string(),
+                                        ms: pp_ms,
+                                    });
                                 }
                                 candidate_paths.push(final_path.to_string_lossy().into_owned());
                             }
@@ -1056,6 +1226,7 @@ pub fn spawn_generate(
                 export_error,
                 signature: req.signature.clone(),
                 candidates: candidate_paths,
+                timings: first_timings,
             };
             let _ = tx.send(JobMsg::CardDone {
                 card_id: req.card_id.clone(),
@@ -1100,7 +1271,7 @@ pub fn spawn_design(
 ) {
     std::thread::spawn(move || {
         let candidates = candidates.clamp(1, 8);
-        let spec = match models::find_model(&model_id) {
+        let spec = match models::resolve_model(&root, &model_id) {
             Some(s) => s,
             None => {
                 let _ = tx.send(JobMsg::JobDone {
@@ -1147,6 +1318,7 @@ pub fn spawn_design(
                 ref_embed: None,
                 ref_normalize_db: None,
                 ref_keep_loudness: false,
+                max_ref_seconds: None,
                 extract_ref_voice: false,
                 continuation_wav: None,
                 original_text: None,
@@ -1280,7 +1452,7 @@ pub fn register_voice_from_audio_with(
     if name.is_empty() || name.chars().count() > 80 {
         return Err(t("話者名を1～80文字で入力してください。").to_string());
     }
-    let spec = models::find_model(model_id).ok_or_else(|| t("使用するモデルを選んでください。").to_string())?;
+    let spec = models::resolve_model(root, model_id).ok_or_else(|| t("使用するモデルを選んでください。").to_string())?;
     if !audio_source.is_file() {
         return Err(t("参照音声ファイルが見つかりません。").to_string());
     }
@@ -1322,11 +1494,12 @@ pub fn register_voice_from_audio_with(
         id: vid,
         revision: 1,
         name: name.to_string(),
-        model: spec.id.to_string(),
+        model: spec.id,
         style_caption: style_caption.trim().chars().take(2000).collect(),
         caption: style_caption.trim().chars().take(2000).collect(),
         sound_revision: 1,
         audio: rel,
+        preview_audio: String::new(),
         avatar: String::new(),
         creation: None,
     };
@@ -1348,6 +1521,40 @@ pub fn register_voice_from_sources(
     extract_voice: bool,
     lufs: Option<f64>,
     keep_loudness: bool,
+    on_progress: Option<&mut dyn FnMut(&str, f32)>,
+    cancel: Option<&AtomicBool>,
+) -> Result<Voice, String> {
+    register_voice_from_sources_with_cap(
+        root,
+        voices,
+        name,
+        model_id,
+        style_caption,
+        sources,
+        extract_voice,
+        lufs,
+        keep_loudness,
+        None,
+        on_progress,
+        cancel,
+    )
+}
+
+/// Register a voice with optional `max_ref_seconds` cap (`<= 0.0` removes the upper cap).
+/// When compiling a `.gguf` voice from audio/video sources, also saves `preview.wav` so
+/// the Voices tab can play back a preview clip.
+#[allow(clippy::too_many_arguments)]
+pub fn register_voice_from_sources_with_cap(
+    root: &Path,
+    voices: &mut Vec<Voice>,
+    name: &str,
+    model_id: &str,
+    style_caption: &str,
+    sources: &[PathBuf],
+    extract_voice: bool,
+    lufs: Option<f64>,
+    keep_loudness: bool,
+    max_ref_seconds: Option<f64>,
     mut on_progress: Option<&mut dyn FnMut(&str, f32)>,
     cancel: Option<&AtomicBool>,
 ) -> Result<Voice, String> {
@@ -1355,7 +1562,7 @@ pub fn register_voice_from_sources(
     if name.is_empty() || name.chars().count() > 80 {
         return Err(t("話者名を1～80文字で入力してください。").to_string());
     }
-    let spec = models::find_model(model_id).ok_or_else(|| t("使用するモデルを選んでください。").to_string())?;
+    let spec = models::resolve_model(root, model_id).ok_or_else(|| t("使用するモデルを選んでください。").to_string())?;
     if sources.is_empty() {
         return Err(t("参照音声ファイルが見つかりません。").to_string());
     }
@@ -1366,7 +1573,13 @@ pub fn register_voice_from_sources(
     }
     let single_embed = sources.len() == 1 && is_speaker_embed_file(&sources[0]);
     let single_gguf = sources.len() == 1 && is_gguf_file(&sources[0]);
-    if !single_embed && !single_gguf && sources.len() == 1 && lufs.is_none() && !keep_loudness {
+    if !single_embed
+        && !single_gguf
+        && sources.len() == 1
+        && lufs.is_none()
+        && !keep_loudness
+        && max_ref_seconds.is_none()
+    {
         return register_voice_from_audio_with(
             root,
             voices,
@@ -1383,6 +1596,7 @@ pub fn register_voice_from_sources(
     let vid = store::uid();
     let voice_dir = root.join("voices").join(&vid);
     std::fs::create_dir_all(&voice_dir).map_err(|e| trf!("保存先を作成できません: {}", e))?;
+    let mut preview_rel = String::new();
 
     let saved_path = if single_gguf {
         let target = voice_dir.join(format!("{}.gguf", &store::uid()[..12]));
@@ -1392,8 +1606,12 @@ pub fn register_voice_from_sources(
         })?;
         target
     } else if single_embed {
-        let model_gguf = models::local_model_file(root, spec)
-            .ok_or_else(|| trf!("モデル「{}」が未ダウンロードです。モデルタブからダウンロードしてください。", t(spec.name)))?;
+        let model_gguf = models::resolve_model_file(root, &spec).ok_or_else(|| {
+            trf!(
+                "モデル「{}」が未ダウンロードです。モデルタブからダウンロードしてください。",
+                spec.display_name()
+            )
+        })?;
         let target = voice_dir.join(format!("{}.gguf", &store::uid()[..12]));
         if let Some(cb) = on_progress.as_deref_mut() {
             cb(t("音声ファイル（.gguf）を生成中…"), 0.5);
@@ -1404,17 +1622,36 @@ pub fn register_voice_from_sources(
         }
         target
     } else {
-        let model_gguf = models::local_model_file(root, spec)
-            .ok_or_else(|| trf!("モデル「{}」が未ダウンロードです。モデルタブからダウンロードしてください。", t(spec.name)))?;
+        let model_gguf = models::resolve_model_file(root, &spec).ok_or_else(|| {
+            trf!(
+                "モデル「{}」が未ダウンロードです。モデルタブからダウンロードしてください。",
+                spec.display_name()
+            )
+        })?;
+        let ffmpeg_limit = match max_ref_seconds {
+            Some(cap) if cap > 0.0 => Some(cap),
+            Some(_) => None, // <= 0 removes cap
+            None => Some(120.0),
+        };
+        let relax_upper = matches!(max_ref_seconds, Some(cap) if cap <= 0.0);
         let dummy_cancel = AtomicBool::new(false);
         let cancel_ref: &AtomicBool = cancel.unwrap_or(&dummy_cancel);
         let mut temp_files: Vec<PathBuf> = Vec::new();
         let mut inputs: Vec<PathBuf> = Vec::with_capacity(sources.len());
+        let mut remaining = match max_ref_seconds {
+            Some(cap) if cap.is_finite() && cap > 0.0 => Some(cap),
+            _ => None,
+        };
         let total_s = sources.len().max(1) as f32;
         for (idx, src) in sources.iter().enumerate() {
             if is_gguf_file(src) {
                 inputs.push(src.clone());
                 continue;
+            }
+            if let Some(rem) = remaining {
+                if rem <= 0.01 {
+                    break;
+                }
             }
             let tmp_wav = root.join("temp").join(format!("reg_{}_{}.wav", &vid[..8], idx));
             let res = if extract_voice {
@@ -1425,7 +1662,7 @@ pub fn register_voice_from_sources(
                 };
                 crate::vocal_extract::extract_clean_voice(root, src, &tmp_wav, &mut forward, cancel_ref)
             } else {
-                audio::normalize_to_wav(root, src, &tmp_wav)
+                audio::normalize_to_wav_with_limit(root, src, &tmp_wav, ffmpeg_limit)
             };
             if let Err(e) = res {
                 for tf in &temp_files {
@@ -1435,8 +1672,36 @@ pub fn register_voice_from_sources(
                 let _ = std::fs::remove_dir_all(&voice_dir);
                 return Err(e);
             }
-            let dur = audio::wav_duration_seconds(&tmp_wav).unwrap_or(0.0);
-            if !(1.0..=120.0).contains(&dur) {
+            let mut dur = audio::wav_duration_seconds(&tmp_wav).unwrap_or(0.0);
+            if let Some(rem) = remaining.as_mut() {
+                let trim_tmp = root.join("temp").join(format!("reg_trim_{}_{}.wav", &vid[..8], idx));
+                match audio::trim_wav_to_seconds(&tmp_wav, &trim_tmp, *rem) {
+                    Ok((true, eff)) => {
+                        let _ = std::fs::rename(&trim_tmp, &tmp_wav);
+                        dur = eff;
+                        *rem = 0.0;
+                    }
+                    Ok((false, eff)) => {
+                        dur = eff;
+                        *rem = (*rem - eff).max(0.0);
+                    }
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&trim_tmp);
+                        for tf in &temp_files {
+                            let _ = std::fs::remove_file(tf);
+                        }
+                        let _ = std::fs::remove_file(&tmp_wav);
+                        let _ = std::fs::remove_dir_all(&voice_dir);
+                        return Err(e);
+                    }
+                }
+            }
+            let valid_dur = if relax_upper {
+                dur >= 1.0
+            } else {
+                (1.0..=120.0).contains(&dur)
+            };
+            if !valid_dur {
                 for tf in &temp_files {
                     let _ = std::fs::remove_file(tf);
                 }
@@ -1452,6 +1717,15 @@ pub fn register_voice_from_sources(
             cb(t("音声ファイル（.gguf）を生成中…"), 0.85);
         }
         let build_res = build_voice_file(root, &model_gguf, &inputs, &target, lufs, keep_loudness);
+        if build_res.is_ok() {
+            let preview_path = voice_dir.join("preview.wav");
+            if audio::build_preview_wav(&temp_files, &preview_path, 15.0).is_ok() {
+                preview_rel = preview_path
+                    .strip_prefix(root)
+                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or_else(|_| preview_path.to_string_lossy().into_owned());
+            }
+        }
         for tf in &temp_files {
             let _ = std::fs::remove_file(tf);
         }
@@ -1470,11 +1744,12 @@ pub fn register_voice_from_sources(
         id: vid,
         revision: 1,
         name: name.to_string(),
-        model: spec.id.to_string(),
+        model: spec.id,
         style_caption: style_caption.trim().chars().take(2000).collect(),
         caption: style_caption.trim().chars().take(2000).collect(),
         sound_revision: 1,
         audio: rel,
+        preview_audio: preview_rel,
         avatar: String::new(),
         creation: None,
     };
@@ -1534,6 +1809,7 @@ pub fn replace_voice_audio_with(
         .map(|p| p.to_string_lossy().replace('\\', "/"))
         .unwrap_or_else(|_| target.to_string_lossy().into_owned());
     voices[idx].audio = rel;
+    voices[idx].preview_audio.clear();
     voices[idx].revision = voices[idx].revision.wrapping_add(1);
     voices[idx].sound_revision = voices[idx].revision;
     store::save_voices(root, &voices)?;
@@ -1556,6 +1832,7 @@ mod option_tests {
             ref_embed: None,
             ref_normalize_db: None,
             ref_keep_loudness: false,
+            max_ref_seconds: None,
             extract_ref_voice: false,
             continuation_wav: None,
             original_text: None,
@@ -1577,12 +1854,12 @@ mod option_tests {
 
     #[test]
     fn build_options_linear_schedule_and_conditional_cfg() {
-        let spec = models::find_model("irodori-tts-v5:f16").unwrap();
+        let spec = models::ResolvedModel::from_spec(models::find_model("irodori-tts-v5:f16").unwrap());
         let gen = Generation::default();
 
         // No speaker, no voice caption, no style caption: must omit condition-specific CFG.
         let job_bare = sample_job("", "", gen.clone());
-        let opts = build_options(&job_bare, spec, "none");
+        let opts = build_options(&job_bare, &spec, "none");
         match find_opt(&opts, "sway_coeff") {
             Some(OptValue::Float(v)) => assert_eq!(*v, 0.0, "linear schedule must pass sway_coeff=0"),
             other => panic!("unexpected sway_coeff: {other:?}"),
@@ -1611,7 +1888,7 @@ mod option_tests {
         gen2.speaker_kv_max_layers = Some(8);
         gen2.trim_tail = false;
         let job_full = sample_job("", "明るく元気に", gen2);
-        let opts2 = build_options(&job_full, spec, "v_abc");
+        let opts2 = build_options(&job_full, &spec, "v_abc");
         match find_opt(&opts2, "sway_coeff") {
             Some(OptValue::Float(v)) => assert!((*v - (-0.8)).abs() < 1e-6),
             other => panic!("unexpected sway_coeff: {other:?}"),
@@ -1629,7 +1906,7 @@ mod option_tests {
 
         // With voice caption only: emits voice caption CFG, omits speaker CFG.
         let job_vc = sample_job("落ち着いた男性", "", Generation::default());
-        let opts3 = build_options(&job_vc, spec, "none");
+        let opts3 = build_options(&job_vc, &spec, "none");
         assert!(has_opt(&opts3, "cfg_scale_voice_caption"));
         assert!(has_opt(&opts3, "cfg_min_t_voice_caption"));
         assert!(!has_opt(&opts3, "cfg_scale_speaker"));

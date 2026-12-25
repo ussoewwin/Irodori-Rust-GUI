@@ -176,8 +176,59 @@ pub const MODELS: &[ModelSpec] = &[
 
 pub const DEFAULT_MODEL_ID: &str = "irodori-tts-v5:q5_k";
 
+/// Resolved model entry — either a curated catalog model or an arbitrary local `.gguf` checkpoint.
+#[derive(Debug, Clone)]
+pub struct ResolvedModel {
+    pub id: String,
+    pub name: String,
+    pub local_path: Option<PathBuf>,
+    pub is_custom: bool,
+    pub steps: i64,
+    pub max_seconds: f64,
+    pub supports_voice_design: bool,
+    pub supports_cfg: bool,
+    pub supports_fast_decoder: bool,
+    pub curated: Option<&'static ModelSpec>,
+}
+
+impl ResolvedModel {
+    pub fn from_spec(spec: &'static ModelSpec) -> Self {
+        Self {
+            id: spec.id.to_string(),
+            name: spec.name.to_string(),
+            local_path: None,
+            is_custom: false,
+            steps: spec.steps,
+            max_seconds: spec.max_seconds,
+            supports_voice_design: spec.supports_voice_design,
+            supports_cfg: spec.supports_cfg,
+            supports_fast_decoder: spec.supports_fast_decoder,
+            curated: Some(spec),
+        }
+    }
+
+    pub fn display_name(&self) -> String {
+        self.curated
+            .map(|s| t(s.name).to_string())
+            .unwrap_or_else(|| self.name.clone())
+    }
+}
+
+pub fn is_gguf_path_str(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    Path::new(trimmed)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("gguf"))
+        .unwrap_or(false)
+}
+
 pub fn normalize_model_id(id: &str) -> String {
-    match id.trim().to_ascii_lowercase().as_str() {
+    let trimmed = id.trim();
+    if is_gguf_path_str(trimmed) {
+        return trimmed.to_string();
+    }
+    match trimmed.to_ascii_lowercase().as_str() {
         "f16" | "fp16" | "full" | "fullsize" => "irodori-tts-v5:f16".to_string(),
         "irodori-tts-v5:q4_k" => "irodori-tts-v5:q5_k".to_string(),
         "irodori-tts-v5-mf:q4_k" | "irodori-tts-v5-mf:q5_k" => {
@@ -188,9 +239,13 @@ pub fn normalize_model_id(id: &str) -> String {
 }
 
 /// Map a model id or friendly alias to a canonical catalog model id (case-insensitive).
-/// Shared by the HTTP API and the MCP server.
+/// Leaves local `.gguf` file paths untouched. Shared by the CLI, HTTP API, GUI, and MCP server.
 pub fn map_model_alias(raw: &str) -> String {
-    match raw.trim().to_ascii_lowercase().as_str() {
+    let trimmed = raw.trim();
+    if is_gguf_path_str(trimmed) {
+        return trimmed.to_string();
+    }
+    match trimmed.to_ascii_lowercase().as_str() {
         "irodori-tts-v5-small" | "irodori-tts-v5" | "irodori" | "v5" | "default" | "q5" | "q5_k" => {
             DEFAULT_MODEL_ID.to_string()
         }
@@ -207,15 +262,64 @@ pub fn map_model_alias(raw: &str) -> String {
 }
 
 pub fn find_model(id: &str) -> Option<&'static ModelSpec> {
+    if is_gguf_path_str(id) {
+        return None;
+    }
     let id = normalize_model_id(id);
     MODELS.iter().find(|m| m.id == id)
+}
+
+/// Resolve either a curated model id/alias or an existing local `.gguf` checkpoint path.
+pub fn resolve_model(root: &Path, id_or_path: &str) -> Option<ResolvedModel> {
+    let trimmed = id_or_path.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mapped = map_model_alias(trimmed);
+    if let Some(spec) = find_model(&mapped) {
+        return Some(ResolvedModel::from_spec(spec));
+    }
+    if is_gguf_path_str(trimmed) {
+        let p = PathBuf::from(trimmed);
+        let candidate = if p.is_absolute() { p } else { root.join(p) };
+        if candidate.is_file() {
+            let name = candidate
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("custom")
+                .to_string();
+            let id = candidate.to_string_lossy().into_owned();
+            return Some(ResolvedModel {
+                id,
+                name,
+                local_path: Some(candidate),
+                is_custom: true,
+                steps: 40,
+                max_seconds: 60.0,
+                supports_voice_design: true,
+                supports_cfg: true,
+                supports_fast_decoder: true,
+                curated: None,
+            });
+        }
+    }
+    None
+}
+
+/// Return the local `.gguf` path for a resolved model when available on disk.
+pub fn resolve_model_file(root: &Path, resolved: &ResolvedModel) -> Option<PathBuf> {
+    if let Some(p) = &resolved.local_path {
+        return p.is_file().then(|| p.clone());
+    }
+    resolved.curated.and_then(|spec| local_model_file(root, spec))
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn map_model_alias_handles_case_and_short_names() {
-        use super::map_model_alias;
+        use super::{map_model_alias, resolve_model};
         assert_eq!(map_model_alias("IRODORI-TTS-V5:Q5_K"), "irodori-tts-v5:q5_k");
         assert_eq!(map_model_alias("Q8"), "irodori-tts-v5:q8_0");
         assert_eq!(map_model_alias("PDD-4Step"), "irodori-tts-v5-pdd4:q8_0");
@@ -224,6 +328,18 @@ mod tests {
         assert_eq!(map_model_alias("IRODORI-TTS-V5:F16"), "irodori-tts-v5:f16");
         assert_eq!(map_model_alias("fp16"), "irodori-tts-v5:f16");
         assert_eq!(map_model_alias("IRODORI-TTS-V5-MF:F16"), "irodori-tts-v5-mf:f16");
+
+        // Local .gguf paths preserve casing and resolve cleanly when present on disk.
+        let dir = std::env::temp_dir().join(format!("irodori_custom_gguf_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("MyCustomModel.GGUF");
+        std::fs::write(&file, b"gguf").unwrap();
+        assert_eq!(map_model_alias(file.to_str().unwrap()), file.to_str().unwrap());
+        let resolved = resolve_model(&dir, file.to_str().unwrap()).expect("custom gguf resolved");
+        assert!(resolved.is_custom);
+        assert_eq!(resolved.name, "MyCustomModel");
+        assert_eq!(resolved.local_path.as_deref(), Some(file.as_path()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

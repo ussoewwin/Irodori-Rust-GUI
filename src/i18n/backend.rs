@@ -1239,5 +1239,61 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "正在產生語音檔案（.gguf）…",
         "Génération du fichier de voix (.gguf)…",
         "Generando archivo de voz (.gguf)…"
+    ),
+    e!(
+        "モデルファイルが見つかりません: {}",
+        "Model file not found: {}",
+        "找不到模型文件：{}",
+        "找不到模型檔案：{}",
+        "Fichier modèle introuvable : {}",
+        "No se encontró el archivo del modelo: {}"
+    ),
+    e!(
+        "このモデルは Voice Caption（言葉からの声作成）に対応していません。",
+        "This model does not support Voice Caption (voice design).",
+        "此模型不支持 Voice Caption（根据文字创建声音）。",
+        "此模型不支援 Voice Caption（依文字建立聲音）。",
+        "Ce modèle ne prend pas en charge Voice Caption (création vocale).",
+        "Este modelo no admite Voice Caption (diseño de voz)."
+    ),
+    e!(
+        "Voice Caption がトークン上限（{}トークン）を超えています（現在 {}トークン）。",
+        "Voice Caption exceeds the token limit ({} tokens; got {}).",
+        "Voice Caption 超出 token 上限（{} tokens；当前 {}）。",
+        "Voice Caption 超出 token 上限（{} tokens；目前 {}）。",
+        "Voice Caption dépasse la limite de tokens ({} tokens ; obtenu {}).",
+        "Voice Caption supera el límite de tokens ({} tokens; actual {})."
+    ),
+    e!(
+        "Style Caption がトークン上限（{}トークン）を超えています（現在 {}トークン）。",
+        "Style Caption exceeds the token limit ({} tokens; got {}).",
+        "Style Caption 超出 token 上限（{} tokens；当前 {}）。",
+        "Style Caption 超出 token 上限（{} tokens；目前 {}）。",
+        "Style Caption dépasse la limite de tokens ({} tokens ; obtenu {}).",
+        "Style Caption supera el límite de tokens ({} tokens; actual {})."
+    ),
+    e!(
+        "max_ref_seconds は有限の数値を指定してください。",
+        "max_ref_seconds must be a finite number.",
+        "max_ref_seconds 必须是有限数值。",
+        "max_ref_seconds 必須是有限數值。",
+        "max_ref_seconds doit être un nombre fini.",
+        "max_ref_seconds debe ser un número finito."
+    ),
+    e!(
+        "試聴用音声を作成できませんでした。",
+        "Failed to create preview audio.",
+        "无法创建试听音频。",
+        "無法建立試聽音訊。",
+        "Impossible de créer l'audio d'aperçu.",
+        "No se pudo crear el audio de vista previa."
+    ),
+    e!(
+        "音声が空です: {}",
+        "Audio is empty: {}",
+        "音频为空：{}",
+        "音訊為空：{}",
+        "L'audio est vide : {}",
+        "El audio está vacío: {}"
     )
 ];

@@ -165,8 +165,20 @@ pub const REFERENCE_VIDEO_EXTS: &[&str] = &[
 ];
 
 /// Decode a WAV file as mono f32, or extract the first audio track from an audio/video
-/// file via FFmpeg into mono 48 kHz 24-bit WAV.
+/// file via FFmpeg into mono 48 kHz 24-bit WAV (capped at 120 s by default).
 pub fn normalize_to_wav(root: &Path, source: &Path, dest: &Path) -> Result<(), String> {
+    normalize_to_wav_with_limit(root, source, dest, Some(120.0))
+}
+
+/// Decode a WAV or audio/video file into mono 48 kHz 24-bit WAV.
+/// When `max_seconds` is `Some(cap)` with `cap > 0.0`, FFmpeg reads up to `cap + 1.0` s.
+/// When `None`, no duration cap is passed to FFmpeg.
+pub fn normalize_to_wav_with_limit(
+    root: &Path,
+    source: &Path,
+    dest: &Path,
+    max_seconds: Option<f64>,
+) -> Result<(), String> {
     if !source.is_file() {
         return Err(trf!("音声ファイルが見つかりません: {}", source.display()));
     }
@@ -192,7 +204,13 @@ pub fn normalize_to_wav(root: &Path, source: &Path, dest: &Path) -> Result<(), S
     let mut cmd = Command::new(ffmpeg);
     cmd.args(["-v", "error", "-nostdin", "-y", "-i"])
         .arg(source)
-        .args(["-map", "0:a:0", "-t", "121", "-vn", "-sn", "-dn", "-ac", "1", "-ar", "48000", "-c:a", "pcm_s24le"])
+        .args(["-map", "0:a:0"]);
+    if let Some(cap) = max_seconds {
+        if cap.is_finite() && cap > 0.0 {
+            cmd.args(["-t", &format!("{:.3}", cap + 1.0)]);
+        }
+    }
+    cmd.args(["-vn", "-sn", "-dn", "-ac", "1", "-ar", "48000", "-c:a", "pcm_s24le"])
         .arg(&tmp_wav);
     hidden(&mut cmd);
     let output = cmd.output().map_err(|e| {
@@ -223,6 +241,96 @@ pub fn normalize_to_wav(root: &Path, source: &Path, dest: &Path) -> Result<(), S
             Err(trf!("音声を変換できません: {}", e))
         }
     }
+}
+
+/// Trim a mono WAV to at most `max_seconds`. Returns `(was_trimmed, effective_duration_seconds)`.
+/// When `max_seconds <= 0.0` (or non-finite), no trimming is performed.
+pub fn trim_wav_to_seconds(src: &Path, dst: &Path, max_seconds: f64) -> Result<(bool, f64), String> {
+    let (samples, sr) = read_wav_mono(src)?;
+    if sr == 0 || samples.is_empty() {
+        return Err(trf!("音声が空です: {}", src.display()));
+    }
+    let dur = samples.len() as f64 / sr as f64;
+    if !max_seconds.is_finite() || max_seconds <= 0.0 {
+        return Ok((false, dur));
+    }
+    let max_samples = ((max_seconds * sr as f64).round() as usize).max(1);
+    if samples.len() > max_samples {
+        write_wav_pcm24(dst, &samples[..max_samples], sr)?;
+        Ok((true, max_samples as f64 / sr as f64))
+    } else {
+        Ok((false, dur))
+    }
+}
+
+/// Hard-cap an in-memory PCM waveform to `max_seconds` with a short 10 ms cosine fade-out.
+pub fn trim_samples_with_fade(samples: &mut Vec<f32>, sample_rate: u32, max_seconds: f64) {
+    if sample_rate == 0 || !max_seconds.is_finite() || max_seconds <= 0.0 {
+        return;
+    }
+    let max_samples = ((max_seconds * sample_rate as f64).round() as usize).max(1);
+    if samples.len() <= max_samples {
+        return;
+    }
+    samples.truncate(max_samples);
+    let fade_len = ((sample_rate as f64 * 0.010).round() as usize).min(samples.len() / 8);
+    if fade_len > 1 {
+        let denom = (fade_len - 1) as f64;
+        for k in 0..fade_len {
+            let w = (0.5 * (1.0 - (std::f64::consts::PI * k as f64 / denom).cos())) as f32;
+            let idx = samples.len() - 1 - k;
+            samples[idx] *= w;
+        }
+    }
+}
+
+/// Build a mono WAV preview clip by concatenating prepared WAV inputs up to `max_preview_seconds`.
+pub fn build_preview_wav(inputs: &[PathBuf], dst: &Path, max_preview_seconds: f64) -> Result<(), String> {
+    let mut combined: Vec<f32> = Vec::new();
+    let mut target_sr: u32 = 0;
+    let mut max_samples: usize = 0;
+    for p in inputs {
+        if !p.is_file() {
+            continue;
+        }
+        let is_wav = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("wav"))
+            .unwrap_or(false);
+        if !is_wav {
+            continue;
+        }
+        let Ok((samples, sr)) = read_wav_mono(p) else {
+            continue;
+        };
+        if sr == 0 || samples.is_empty() {
+            continue;
+        }
+        if target_sr == 0 {
+            target_sr = sr;
+            max_samples = if max_preview_seconds.is_finite() && max_preview_seconds > 0.0 {
+                ((max_preview_seconds * sr as f64).round() as usize).max(1)
+            } else {
+                usize::MAX
+            };
+        } else if sr != target_sr {
+            break;
+        }
+        let remaining = max_samples.saturating_sub(combined.len());
+        if remaining == 0 {
+            break;
+        }
+        let take = samples.len().min(remaining);
+        combined.extend_from_slice(&samples[..take]);
+        if combined.len() >= max_samples {
+            break;
+        }
+    }
+    if target_sr == 0 || combined.is_empty() {
+        return Err(t("試聴用音声を作成できませんでした。").to_string());
+    }
+    write_wav_pcm24(dst, &combined, target_sr)
 }
 
 /// Pitch-preserving tempo change through FFmpeg `atempo`.
@@ -1171,4 +1279,40 @@ pub fn play_audio(path: &Path) -> Result<(), String> {
 /// Stop the current preview playback.
 pub fn stop_playback() {
     playback::stop();
+}
+
+#[cfg(test)]
+mod trim_and_preview_tests {
+    use super::*;
+
+    #[test]
+    fn trim_wav_fade_and_preview_work() {
+        let dir = std::env::temp_dir().join(format!("irodori_audio_trim_{}", crate::store::uid()));
+        fs::create_dir_all(&dir).unwrap();
+        let sr = 48_000u32;
+        let a = dir.join("a.wav");
+        let b = dir.join("b.wav");
+        let trimmed = dir.join("trimmed.wav");
+        let preview = dir.join("preview.wav");
+        write_wav_pcm24(&a, &vec![0.25f32; sr as usize * 4], sr).unwrap();
+        write_wav_pcm24(&b, &vec![-0.25f32; sr as usize * 3], sr).unwrap();
+
+        let (did_trim, dur) = trim_wav_to_seconds(&a, &trimmed, 2.5).unwrap();
+        assert!(did_trim);
+        assert!((dur - 2.5).abs() < 1e-3);
+        let (no_trim, dur2) = trim_wav_to_seconds(&a, &trimmed, 0.0).unwrap();
+        assert!(!no_trim);
+        assert!((dur2 - 4.0).abs() < 1e-3);
+
+        let mut samples = vec![0.5f32; sr as usize * 3];
+        trim_samples_with_fade(&mut samples, sr, 1.5);
+        assert_eq!(samples.len(), (sr as f64 * 1.5) as usize);
+        assert!(samples.last().copied().unwrap().abs() < 1e-4);
+
+        build_preview_wav(&[a, b], &preview, 5.0).unwrap();
+        let pdur = wav_duration_seconds(&preview).unwrap();
+        assert!((pdur - 5.0).abs() < 1e-2);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -89,6 +89,7 @@ pub struct App {
     new_voice_audios: Vec<String>,
     new_voice_loudness_mode: String, // "default" | "keep" | "custom"
     new_voice_lufs: f64,
+    new_voice_max_ref_seconds: Option<f64>,
     new_voice_embed_path: String,
     voice_extract_clean: bool,
     voice_replace_extract_clean: bool,
@@ -173,6 +174,7 @@ impl App {
             new_voice_audios: Vec::new(),
             new_voice_loudness_mode: "default".to_string(),
             new_voice_lufs: -16.0,
+            new_voice_max_ref_seconds: None,
             new_voice_embed_path: String::new(),
             voice_extract_clean: true,
             voice_replace_extract_clean: true,
@@ -647,6 +649,22 @@ impl App {
                                 };
                                 if let Some(r) = &mut card.result {
                                     ui.small(format!("seed={}", r.seed));
+                                    if !r.timings.is_empty() {
+                                        let total_ms = r
+                                            .timings
+                                            .iter()
+                                            .find(|t| t.stage == "total")
+                                            .map(|t| t.ms)
+                                            .unwrap_or_else(|| r.timings.iter().map(|t| t.ms).sum());
+                                        let tooltip = r
+                                            .timings
+                                            .iter()
+                                            .map(|t| format!("{}: {:.1} ms", t.stage, t.ms))
+                                            .collect::<Vec<_>>()
+                                            .join("\n");
+                                        ui.small(format!("{:.2}s", total_ms / 1000.0))
+                                            .on_hover_text(tooltip);
+                                    }
                                     if r.candidates.len() > 1 {
                                         for (ci, cpath) in r.candidates.clone().iter().enumerate() {
                                             let cp = PathBuf::from(cpath);
@@ -918,7 +936,7 @@ impl App {
                                 if let Some(ex) = chosen_vc {
                                     card.voice_caption = ex.to_string();
                                 }
-                                let supports_vd = models::find_model(&card.model_id)
+                                let supports_vd = models::resolve_model(&self.root, &card.model_id)
                                     .map(|s| s.supports_voice_design)
                                     .unwrap_or(false);
                                 if !supports_vd {
@@ -1201,6 +1219,14 @@ impl App {
         optional_i64(ui, t("計算回数 steps"), &mut g.steps, 1, 120, 40);
         optional_i64(ui, t("シード seed"), &mut g.seed, 0, store::MAX_SEED, 0);
         optional_f64(ui, t("長さ秒 seconds"), &mut g.seconds, 0.5, 60.0, 10.0);
+        optional_f64(ui, t("上限秒数 max_seconds"), &mut g.max_seconds, 0.5, 60.0, 60.0);
+        ui.checkbox(&mut g.split_long_text, t("長文を自動分割する（split_long_text）"));
+        optional_f64(ui, t("参照音声の上限秒数 max_ref_seconds（0以下で無制限）"), &mut g.max_ref_seconds, -1.0, 3600.0, 30.0);
+        ui.collapsing(t("トークン上限（上級者向け）"), |ui| {
+            optional_usize(ui, "max_text_len", &mut g.max_text_len, 1, 4096, 1024);
+            optional_usize(ui, "max_voice_len", &mut g.max_voice_len, 1, 4096, 256);
+            optional_usize(ui, "max_style_len", &mut g.max_style_len, 1, 4096, 256);
+        });
         ui.collapsing(t("CFG（標準 v5 のみ有効・MF/PDD では無視）"), |ui| {
             egui::Grid::new("cfg_grid").num_columns(2).show(ui, |ui| {
                 ui.label("cfg_scale_text"); ui.add(egui::DragValue::new(&mut g.cfg_scale_text).range(0.0..=10.0).speed(0.05)); ui.end_row();
@@ -1336,7 +1362,7 @@ impl App {
                         } else {
                             models::map_model_alias(&card.model_id)
                         };
-                        let spec = match models::find_model(&mid) {
+                        let spec = match models::resolve_model(&self.root, &mid) {
                             Some(s) => s,
                             None => {
                                 self.set_error(trf!("{}番のカードの話者モデルが未対応です。話者を選び直してください。", ordinal));
@@ -1372,7 +1398,7 @@ impl App {
                                 return;
                             }
                         };
-                        let spec = match models::find_model(&voice.model) {
+                        let spec = match models::resolve_model(&self.root, &voice.model) {
                             Some(s) => s,
                             None => {
                                 self.set_error(trf!("{}番のカードの話者モデルが未対応です。話者を選び直してください。", ordinal));
@@ -1399,16 +1425,19 @@ impl App {
                         )
                     }
                 };
-            let fetched = self
-                .models
-                .iter()
-                .find(|m| m.spec.id == spec.id)
-                .map(|m| m.fetched)
-                .unwrap_or(false);
+            let fetched = if spec.is_custom {
+                spec.local_path.as_ref().map(|p| p.is_file()).unwrap_or(false)
+            } else {
+                self.models
+                    .iter()
+                    .find(|m| m.spec.id == spec.id)
+                    .map(|m| m.fetched)
+                    .unwrap_or(false)
+            };
             if !fetched {
                 self.set_error(trf!(
                     "モデル「{}」が未ダウンロードです。モデルタブからダウンロードしてください。",
-                    t(spec.name)
+                    spec.display_name()
                 ));
                 return;
             }
@@ -1453,6 +1482,7 @@ impl App {
                 style_caption.push_str(&fx_instruction);
             }
             let split_long = !card.continuation
+                && generation.split_long_text
                 && (force_split
                     || self.settings.long_split_enabled
                     || card_text_is_long(&card.text, &dict, generation.duration_scale));
@@ -1475,7 +1505,7 @@ impl App {
                 effects: card.effects.clone(),
                 generation: generation.clone(),
                 codec_decoder: self.settings.codec_decoder.clone(),
-                max_seconds: spec.max_seconds,
+                max_seconds: generation.max_seconds.unwrap_or(spec.max_seconds),
                 split_long,
                 signature: crate::features::card_signature(
                     &self.project,
@@ -1531,11 +1561,17 @@ impl App {
                     }
                     ui.small(shorten(v.style(), 26)).on_hover_text(v.style());
                     if ui.button(t("▶ 試聴")).clicked() {
+                        let preview_p = if !v.preview_audio.is_empty() {
+                            Some(self.root.join(&v.preview_audio))
+                        } else {
+                            None
+                        };
                         let p = self.root.join(&v.audio);
-                        if engine::is_gguf_file(&p) {
+                        let play_target = preview_p.filter(|pp| pp.is_file()).unwrap_or(p);
+                        if engine::is_gguf_file(&play_target) {
                             self.set_status(t("事前エンコード済み音声（.gguf）は試聴再生できません。"));
                         } else {
-                            match audio::play_audio(&p) {
+                            match audio::play_audio(&play_target) {
                                 Ok(()) => self.set_status(trf!("試聴再生中: {}", v.name)),
                                 Err(e) => self.set_error(e),
                             }
@@ -1698,6 +1734,7 @@ impl App {
                         ui.add(egui::DragValue::new(&mut self.new_voice_lufs).range(-40.0..=0.0).speed(0.5).suffix(" LUFS"));
                     }
                 });
+                optional_f64(ui, t("参照上限秒数（0以下で無制限）"), &mut self.new_voice_max_ref_seconds, -1.0, 3600.0, 30.0);
                 ui.checkbox(&mut self.voice_extract_clean, t("人声のみ抽出（BGM・音楽を除去）"));
                 if self.voice_extract_clean {
                     ui.small(t("人声のみ抽出（BGM・音楽を除去）して登録します。初回は人声分離モデル（約316MB）とランタイムを自動取得し、処理に数十秒かかります。"));
@@ -1721,7 +1758,12 @@ impl App {
                         None
                     };
                     let keep_loudness = self.new_voice_loudness_mode == "keep";
-                    if self.voice_extract_clean || sources.len() > 1 || lufs.is_some() || keep_loudness {
+                    if self.voice_extract_clean
+                        || sources.len() > 1
+                        || lufs.is_some()
+                        || keep_loudness
+                        || self.new_voice_max_ref_seconds.is_some()
+                    {
                         self.start_clone_register_sources_job(sources, self.voice_extract_clean, lufs, keep_loudness);
                     } else {
                         match self.register_new_voice_from_path() {
@@ -1848,7 +1890,7 @@ impl App {
         if name.is_empty() || name.chars().count() > 80 {
             return Err(t("話者名を1～80文字で入力してください。").to_string());
         }
-        if models::find_model(&self.edit_voice_model).is_none() {
+        if models::resolve_model(&self.root, &self.edit_voice_model).is_none() {
             return Err(t("モデルを選んでください。").to_string());
         }
         let style: String = self.edit_voice_style.trim().chars().take(2000).collect();
@@ -1885,6 +1927,7 @@ impl App {
             .unwrap_or_else(|_| target.to_string_lossy().into_owned());
         if let Some(v) = self.voices.iter_mut().find(|v| v.id == id) {
             v.audio = rel;
+            v.preview_audio.clear();
             v.revision = v.revision.wrapping_add(1);
             v.sound_revision = v.revision;
         }
@@ -1928,6 +1971,7 @@ impl App {
             extract_voice,
             lufs,
             keep_loudness,
+            self.new_voice_max_ref_seconds,
             self.tx.clone(),
             self.cancel.clone(),
         );
@@ -1990,16 +2034,20 @@ impl App {
             self.set_error(e);
             return;
         }
-        let spec = match models::find_model(&self.new_voice_model) {
+        let spec = match models::resolve_model(&self.root, &self.new_voice_model) {
             Some(s) => s,
             None => {
                 self.set_error(t("使用するモデルを選んでください。"));
                 return;
             }
         };
-        let fetched = self.models.iter().find(|m| m.spec.id == spec.id).map(|m| m.fetched).unwrap_or(false);
+        let fetched = if spec.is_custom {
+            spec.local_path.as_ref().map(|p| p.is_file()).unwrap_or(false)
+        } else {
+            self.models.iter().find(|m| m.spec.id == spec.id).map(|m| m.fetched).unwrap_or(false)
+        };
         if !fetched {
-            self.set_error(trf!("モデル「{}」が未ダウンロードです。モデルタブからダウンロードしてください。", t(spec.name)));
+            self.set_error(trf!("モデル「{}」が未ダウンロードです。モデルタブからダウンロードしてください。", spec.display_name()));
             return;
         }
         if self.design_caption.trim().is_empty() {
@@ -3045,31 +3093,57 @@ fn shorten(text: &str, max_chars: usize) -> String {
     }
 }
 
-fn model_short(id: &str) -> &'static str {
+fn model_short(id: &str) -> String {
     match models::normalize_model_id(id).as_str() {
-        "irodori-tts-v5:q5_k" => "v5 Q5_K",
-        "irodori-tts-v5:q8_0" => "v5 Q8_0",
-        "irodori-tts-v5:f16" => "v5 F16",
-        "irodori-tts-v5-mf:f16" => "v5-MF F16",
-        "irodori-tts-v5-pdd4:f16" => "PDD-4 F16",
-        "irodori-tts-v5-pdd2:f16" => "PDD-2 F16",
-        "irodori-tts-v5-mf:q8_0" => "v5-MF Q8_0",
-        "irodori-tts-v5-pdd4:q8_0" => "PDD-4 Q8_0",
-        "irodori-tts-v5-pdd2:q8_0" => "PDD-2 Q8_0",
-        _ => "?",
+        "irodori-tts-v5:q5_k" => "v5 Q5_K".to_string(),
+        "irodori-tts-v5:q8_0" => "v5 Q8_0".to_string(),
+        "irodori-tts-v5:f16" => "v5 F16".to_string(),
+        "irodori-tts-v5-mf:f16" => "v5-MF F16".to_string(),
+        "irodori-tts-v5-pdd4:f16" => "PDD-4 F16".to_string(),
+        "irodori-tts-v5-pdd2:f16" => "PDD-2 F16".to_string(),
+        "irodori-tts-v5-mf:q8_0" => "v5-MF Q8_0".to_string(),
+        "irodori-tts-v5-pdd4:q8_0" => "PDD-4 Q8_0".to_string(),
+        "irodori-tts-v5-pdd2:q8_0" => "PDD-2 Q8_0".to_string(),
+        other if models::is_gguf_path_str(other) => Path::new(other)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("custom.gguf")
+            .to_string(),
+        _ => "?".to_string(),
     }
 }
 
 fn model_combo(ui: &mut egui::Ui, id: &str, value: &mut String) {
-    let current = models::find_model(value).map(|s| t(s.name).to_string()).unwrap_or_else(|| value.clone());
-    egui::ComboBox::from_id_salt(id.to_string())
-        .selected_text(current)
-        .width(360.0)
-        .show_ui(ui, |ui| {
-            for spec in models::MODELS {
-                ui.selectable_value(value, spec.id.to_string(), trf!("{}（{}・{}steps）", t(spec.name), t(spec.size_label), spec.steps));
+    let current = models::find_model(value)
+        .map(|s| t(s.name).to_string())
+        .or_else(|| {
+            models::is_gguf_path_str(value).then(|| {
+                Path::new(value)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(value.as_str())
+                    .to_string()
+            })
+        })
+        .unwrap_or_else(|| value.clone());
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt(id.to_string())
+            .selected_text(current)
+            .width(290.0)
+            .show_ui(ui, |ui| {
+                for spec in models::MODELS {
+                    ui.selectable_value(value, spec.id.to_string(), trf!("{}（{}・{}steps）", t(spec.name), t(spec.size_label), spec.steps));
+                }
+            });
+        if ui.button(t("ローカル .gguf…")).clicked() {
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter("GGUF Model", &["gguf"])
+                .pick_file()
+            {
+                *value = path.to_string_lossy().into_owned();
             }
-        });
+        }
+    });
 }
 
 /// True when one card's text is long enough to require the per-line split/generate/join path.
@@ -3160,6 +3234,18 @@ fn effect_slider_vertical(
 }
 
 fn optional_i64(ui: &mut egui::Ui, label: &str, value: &mut Option<i64>, lo: i64, hi: i64, default: i64) {
+    ui.horizontal(|ui| {
+        let mut enabled = value.is_some();
+        if ui.checkbox(&mut enabled, label).changed() {
+            *value = if enabled { Some(default) } else { None };
+        }
+        if let Some(v) = value.as_mut() {
+            ui.add(egui::DragValue::new(v).range(lo..=hi).speed(1));
+        }
+    });
+}
+
+fn optional_usize(ui: &mut egui::Ui, label: &str, value: &mut Option<usize>, lo: usize, hi: usize, default: usize) {
     ui.horizontal(|ui| {
         let mut enabled = value.is_some();
         if ui.checkbox(&mut enabled, label).changed() {
@@ -3446,6 +3532,7 @@ fn spawn_voice_register_sources_job(
     extract_voice: bool,
     lufs: Option<f64>,
     keep_loudness: bool,
+    max_ref_seconds: Option<f64>,
     tx: Sender<JobMsg>,
     cancel: Arc<AtomicBool>,
 ) {
@@ -3457,7 +3544,7 @@ fn spawn_voice_register_sources_job(
             });
         };
         let mut voices = store::load_voices(&root);
-        let res = engine::register_voice_from_sources(
+        let res = engine::register_voice_from_sources_with_cap(
             &root,
             &mut voices,
             &name,
@@ -3467,6 +3554,7 @@ fn spawn_voice_register_sources_job(
             extract_voice,
             lufs,
             keep_loudness,
+            max_ref_seconds,
             Some(&mut progress_cb),
             Some(&cancel),
         );

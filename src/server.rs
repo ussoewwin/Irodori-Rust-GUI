@@ -28,9 +28,9 @@ use crate::audio;
 use crate::i18n::t;
 use crate::trf;
 use crate::engine::{Engine, SynthJob};
-use crate::models::{self, ModelSpec};
+use crate::models::{self, ResolvedModel};
 use crate::longtext;
-use crate::store::{self, Generation, Settings};
+use crate::store::{self, Generation, Settings, StageTiming};
 
 struct ServerState {
     root: PathBuf,
@@ -246,7 +246,7 @@ fn read_body_json(req: &mut Request) -> Result<Value, (u16, String)> {
 
 struct ParsedRequest {
     text: String,
-    model: &'static ModelSpec,
+    model: ResolvedModel,
     device: String,
     voice_caption: String,
     style_caption: String,
@@ -384,6 +384,33 @@ fn parse_generation(body: &Value, extra: Option<&Value>) -> Result<Generation, S
     if let Some(v) = as_f64(field(body, extra, "seconds"), "seconds")? {
         g.seconds = Some(v);
     }
+    if let Some(v) = as_f64(field(body, extra, "max_seconds"), "max_seconds")? {
+        g.max_seconds = Some(v);
+    }
+    if let Some(v) = field(body, extra, "split_long_text") {
+        g.split_long_text = as_flag(Some(v), "split_long_text")?;
+    }
+    if let Some(v) = as_f64(field(body, extra, "max_ref_seconds"), "max_ref_seconds")? {
+        g.max_ref_seconds = Some(v);
+    }
+    if let Some(v) = as_i64(field(body, extra, "max_text_len"), "max_text_len")? {
+        if v <= 0 {
+            return Err("max_text_len must be a positive integer.".to_string());
+        }
+        g.max_text_len = Some(v as usize);
+    }
+    if let Some(v) = as_i64(field(body, extra, "max_voice_len"), "max_voice_len")? {
+        if v <= 0 {
+            return Err("max_voice_len must be a positive integer.".to_string());
+        }
+        g.max_voice_len = Some(v as usize);
+    }
+    if let Some(v) = as_i64(field(body, extra, "max_style_len"), "max_style_len")? {
+        if v <= 0 {
+            return Err("max_style_len must be a positive integer.".to_string());
+        }
+        g.max_style_len = Some(v as usize);
+    }
     if let Some(v) = as_f64(field(body, extra, "speaker_kv_scale"), "speaker_kv_scale")? {
         g.speaker_kv_scale = Some(v);
     }
@@ -435,11 +462,12 @@ fn parse_request(root: &Path, body: &Value) -> Result<ParsedRequest, String> {
         .or(as_string(field(body, extra, "input"), "input")?)
         .unwrap_or_default();
     let text = raw_text.trim().to_string();
-    if text.is_empty() || text.chars().count() > 4096 {
-        return Err("Field 'text' (or 'input') must be 1-4096 characters.".to_string());
+    if text.is_empty() || text.chars().count() > 200_000 {
+        return Err("Field 'text' (or 'input') must be 1-200000 characters.".to_string());
     }
 
-    let model_raw = as_string(field(body, extra, "model"), "model")?;
+    let checkpoint_raw = as_string(field(body, extra, "checkpoint"), "checkpoint")?;
+    let model_raw = checkpoint_raw.clone().or(as_string(field(body, extra, "model"), "model")?);
     let mut model_id = match model_raw.as_deref() {
         Some(m) if !m.trim().is_empty() => map_model_alias(m),
         _ => models::DEFAULT_MODEL_ID.to_string(),
@@ -502,7 +530,7 @@ fn parse_request(root: &Path, body: &Value) -> Result<ParsedRequest, String> {
         }
     }
 
-    let spec = models::find_model(&model_id)
+    let spec = models::resolve_model(root, &model_id)
         .ok_or_else(|| format!("Invalid model: {model_id}"))?;
     let has_any_ref = reference_audio.is_some() || !reference_wavs.is_empty() || ref_embed.is_some();
     if has_any_ref && !voice_caption.trim().is_empty() {
@@ -743,13 +771,14 @@ fn make_job(parsed: &ParsedRequest, text: &str) -> SynthJob {
         ref_embed: parsed.ref_embed.clone(),
         ref_normalize_db: parsed.ref_normalize_db,
         ref_keep_loudness: parsed.ref_keep_loudness,
+        max_ref_seconds: parsed.generation.max_ref_seconds,
         extract_ref_voice: parsed.extract_ref_voice,
         continuation_wav: parsed.continuation_wav.clone(),
         original_text: parsed.original_text.clone(),
         generation: parsed.generation.clone(),
         codec_decoder: parsed.codec_decoder.clone(),
         seed: None,
-        max_seconds: parsed.model.max_seconds,
+        max_seconds: parsed.generation.max_seconds.unwrap_or(parsed.model.max_seconds),
         chunk_pause_seconds: parsed.chunk_pause_seconds,
     }
 }
@@ -758,7 +787,7 @@ fn synthesize_text(
     state: &ServerState,
     parsed: &ParsedRequest,
     text: &str,
-) -> Result<(Vec<f32>, u32, i64), String> {
+) -> Result<(Vec<f32>, u32, i64, Vec<StageTiming>), String> {
     let job = make_job(parsed, text);
     let cancel = Arc::new(AtomicBool::new(false));
     let mut engine = state
@@ -766,11 +795,11 @@ fn synthesize_text(
         .lock()
         .map_err(|e| trf!("エンジンのロックに失敗しました: {}", e))?;
     let (out, _chunks) = longtext::synthesize_auto_joined(&mut engine, &state.root, &job.text, &job, None, "", 0.0, 1.0, cancel)?;
-    Ok((out.audio, out.sample_rate, out.seed))
+    Ok((out.audio, out.sample_rate, out.seed, out.timings))
 }
 
 fn handle_oneshot(req: Request, state: &ServerState, parsed: ParsedRequest) {
-    let (samples, sample_rate, seed) = match synthesize_text(state, &parsed, &parsed.text) {
+    let (samples, sample_rate, seed, timings) = match synthesize_text(state, &parsed, &parsed.text) {
         Ok(v) => v,
         Err(e) => {
             respond_error(req, 500, e);
@@ -795,11 +824,17 @@ fn handle_oneshot(req: Request, state: &ServerState, parsed: ParsedRequest) {
         },
         _ => (audio::pcm24_bytes(&samples), "audio/pcm", sample_rate),
     };
+    let timings_hdr = timings
+        .iter()
+        .map(|t| format!("{}={:.1}", t.stage, t.ms))
+        .collect::<Vec<_>>()
+        .join(",");
     let response = Response::from_data(bytes)
         .with_status_code(200)
         .with_header(hdr("Content-Type", mime))
         .with_header(hdr("X-Sample-Rate", out_sr))
         .with_header(hdr("X-TTS-Seed", seed))
+        .with_header(hdr("X-Irodori-Timings", timings_hdr))
         .with_header(hdr("Cache-Control", "no-store"))
         .with_header(hdr("X-Content-Type-Options", "nosniff"));
     let _ = req.respond(response);
@@ -863,7 +898,7 @@ fn handle_stream(req: Request, state: &ServerState, parsed: ParsedRequest) {
         return;
     }
     // Synthesize the first phrase before sending headers so early failures return JSON.
-    let (first_samples, sample_rate, seed) = match synthesize_text(state, &parsed, &phrases[0]) {
+    let (first_samples, sample_rate, seed, _timings) = match synthesize_text(state, &parsed, &phrases[0]) {
         Ok(v) => v,
         Err(e) => {
             respond_error(req, 500, e);
@@ -904,7 +939,7 @@ fn handle_stream(req: Request, state: &ServerState, parsed: ParsedRequest) {
     }
     for (index, phrase) in phrases.iter().enumerate().skip(1) {
         match synthesize_text(state, &parsed, phrase) {
-            Ok((samples, sr, _)) => {
+            Ok((samples, sr, _, _)) => {
                 let packet = encode_packet(&samples, sr, index, total, wav, parsed.framed);
                 if !write_chunk(&mut writer, &packet) {
                     return;

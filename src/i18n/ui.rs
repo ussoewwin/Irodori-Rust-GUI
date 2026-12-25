@@ -2854,5 +2854,53 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "0.30 s (官方)",
         "0,30 s (officiel)",
         "0,30 s (oficial)"
+    ),
+    e!(
+        "ローカル .gguf…",
+        "Local .gguf…",
+        "本地 .gguf…",
+        "本機 .gguf…",
+        ".gguf local…",
+        ".gguf local…"
+    ),
+    e!(
+        "上限秒数 max_seconds",
+        "Max duration max_seconds",
+        "最大秒数 max_seconds",
+        "最大秒數 max_seconds",
+        "Durée max max_seconds",
+        "Duración máx max_seconds"
+    ),
+    e!(
+        "長文を自動分割する（split_long_text）",
+        "Split long text automatically (split_long_text)",
+        "自动分割长文本（split_long_text）",
+        "自動分割長文本（split_long_text）",
+        "Découper automatiquement les textes longs (split_long_text)",
+        "Dividir texto largo automáticamente (split_long_text)"
+    ),
+    e!(
+        "参照音声の上限秒数 max_ref_seconds（0以下で無制限）",
+        "Max reference seconds max_ref_seconds (<= 0 unlimited)",
+        "参考音频最大秒数 max_ref_seconds（<= 0 不限制）",
+        "參考音訊最大秒數 max_ref_seconds（<= 0 不限制）",
+        "Durée max de référence max_ref_seconds (<= 0 illimité)",
+        "Segundos máx de referencia max_ref_seconds (<= 0 sin límite)"
+    ),
+    e!(
+        "トークン上限（上級者向け）",
+        "Token limits (advanced)",
+        "Token 上限（高级）",
+        "Token 上限（進階）",
+        "Limites de tokens (avancé)",
+        "Límites de tokens (avanzado)"
+    ),
+    e!(
+        "参照上限秒数（0以下で無制限）",
+        "Max reference seconds (<= 0 unlimited)",
+        "参考上限秒数（<= 0 不限制）",
+        "參考上限秒數（<= 0 不限制）",
+        "Durée max de référence (<= 0 illimité)",
+        "Segundos máx de referencia (<= 0 sin límite)"
     )
 ];

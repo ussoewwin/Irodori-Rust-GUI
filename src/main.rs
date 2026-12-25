@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 mod app;
 mod audio;
 mod engine;
@@ -29,14 +31,19 @@ fn usage() {
            irodori-rust devices                利用可能な実行機器を表示\n\
            irodori-rust models                 モデル一覧と取得状況を表示\n\
            irodori-rust pull <model_id>        モデルをダウンロード\n\
-           irodori-rust synth --model <id> --text <text> [--out out.wav]\n\
-               [--voice-id <id>] [--ref-wav <path>] [--ref-wavs <path>...] [--ref-embed <path>] [--ref-normalize-db <F|none>] [--voice-caption <text>]\n\
+           irodori-rust synth --model <id|path.gguf> [--checkpoint <path.gguf>] --text <text> [--out out.wav]\n\
+               [--voice-id <id>] [--ref-wav <path>] [--ref-wavs <path>...] [--ref-embed <path>] [--ref-normalize-db <F|none>] [--max-ref-seconds F] [--voice-caption <text>]\n\
                [--extract-voice / --no-extract-voice]  参照音声の人声抽出（BGM除去）を強制/無効化（省略時は動画なら有効）\n\
                [--style-caption <text>] [--continuation-wav <path>] [--original-text <text>]\n\
-               [--steps N] [--seed N] [--num-candidates N] [--seconds F] [--duration-scale F] [--chunk-pause F]\n\
+               [--steps N] [--seed N] [--num-candidates N] [--seconds F] [--max-seconds F] [--duration-scale F] [--chunk-pause F]\n\
+               [--split-long-text / --no-split-long-text] [--max-text-len N] [--max-voice-len N] [--max-style-len N]\n\
+               [--cfg-guidance-mode independent|alternating] [--cfg-scale-text F] [--cfg-scale-speaker F] [--cfg-scale-voice F] [--cfg-scale-style F] [--cfg-scale-tag F]\n\
+               [--cfg-min-t F] [--cfg-max-t F] [--cfg-min-t-voice F] [--cfg-min-t-style F] [--cfg-min-t-tag F]\n\
+               [--truncation-factor F] [--rescale-k F] [--rescale-sigma F]\n\
                [--t-schedule-mode linear|sway] [--sway-coeff F] [--speaker-uncond-mode mask|noise]\n\
                [--speaker-kv-scale F] [--speaker-kv-min-t F] [--speaker-kv-max-layers N]\n\
                [--trim-tail / --no-trim-tail] [--tail-window-size N] [--tail-std-threshold F] [--tail-mean-threshold F]\n\
+               [--codec-decoder original|w768-48k|w384-48k] [--show-timings / --no-show-timings]\n\
                [--device auto|gpu|cpu|<name>] [--volume F] [--pitch F] [--intonation F] [--short-pause MS] [--long-pause MS] [--joy F] [--anger F] [--sadness F]\n\
                [--format wav|mp3] [--mp3-mode vbr|cbr|abr] [--mp3-bitrate KBPS] [--mp3-vbr-quality 0-9]\n\
                [--mp3-sample-rate Hz(0=元のまま)] [--mp3-channels 1|2] [--mp3-bit-reservoir 0|1] [--mp3-joint-stereo 0|1]\n\
@@ -217,8 +224,56 @@ fn run_synth_cli(root: &std::path::Path, speech_dir: &std::path::Path, args: &[S
     if let Some(v) = arg_value(args, "--seconds") {
         generation.seconds = Some(v.parse().unwrap_or_else(|_| fail("--seconds が不正です")));
     }
+    if let Some(v) = arg_value(args, "--max-seconds") {
+        generation.max_seconds = Some(v.parse().unwrap_or_else(|_| fail("--max-seconds が不正です")));
+    }
+    if args.iter().any(|a| a == "--no-split-long-text") {
+        generation.split_long_text = false;
+    } else if args.iter().any(|a| a == "--split-long-text") {
+        generation.split_long_text = true;
+    }
+    if let Some(v) = arg_value(args, "--max-ref-seconds") {
+        generation.max_ref_seconds = Some(v.parse().unwrap_or_else(|_| fail("--max-ref-seconds が不正です")));
+    }
+    if let Some(v) = arg_value(args, "--max-text-len") {
+        generation.max_text_len = Some(v.parse().unwrap_or_else(|_| fail("--max-text-len が不正です")));
+    }
+    if let Some(v) = arg_value(args, "--max-voice-len") {
+        generation.max_voice_len = Some(v.parse().unwrap_or_else(|_| fail("--max-voice-len が不正です")));
+    }
+    if let Some(v) = arg_value(args, "--max-style-len") {
+        generation.max_style_len = Some(v.parse().unwrap_or_else(|_| fail("--max-style-len が不正です")));
+    }
     if let Some(v) = arg_value(args, "--duration-scale") {
         generation.duration_scale = v.parse().unwrap_or_else(|_| fail("--duration-scale が不正です"));
+    }
+    if let Some(v) = arg_value(args, "--cfg-guidance-mode") {
+        generation.cfg_guidance_mode = v;
+    }
+    for (flag, target) in [
+        ("--cfg-scale-text", &mut generation.cfg_scale_text),
+        ("--cfg-scale-speaker", &mut generation.cfg_scale_speaker),
+        ("--cfg-scale-voice", &mut generation.cfg_scale_voice),
+        ("--cfg-scale-style", &mut generation.cfg_scale_style),
+        ("--cfg-scale-tag", &mut generation.cfg_scale_tag),
+        ("--cfg-min-t", &mut generation.cfg_min_t),
+        ("--cfg-max-t", &mut generation.cfg_max_t),
+        ("--cfg-min-t-voice", &mut generation.cfg_min_t_voice),
+        ("--cfg-min-t-style", &mut generation.cfg_min_t_style),
+        ("--cfg-min-t-tag", &mut generation.cfg_min_t_tag),
+    ] {
+        if let Some(v) = arg_value(args, flag) {
+            *target = v.parse().unwrap_or_else(|_| fail(format!("{flag} が不正です")));
+        }
+    }
+    if let Some(v) = arg_value(args, "--truncation-factor") {
+        generation.truncation_factor = Some(v.parse().unwrap_or_else(|_| fail("--truncation-factor が不正です")));
+    }
+    if let Some(v) = arg_value(args, "--rescale-k") {
+        generation.rescale_k = Some(v.parse().unwrap_or_else(|_| fail("--rescale-k が不正です")));
+    }
+    if let Some(v) = arg_value(args, "--rescale-sigma") {
+        generation.rescale_sigma = Some(v.parse().unwrap_or_else(|_| fail("--rescale-sigma が不正です")));
     }
     if let Some(v) = arg_value(args, "--t-schedule-mode") {
         generation.t_schedule_mode = v;
@@ -294,7 +349,11 @@ fn run_synth_cli(root: &std::path::Path, speech_dir: &std::path::Path, args: &[S
 
     let voices = store::load_voices(root);
     let voice_id = arg_value(args, "--voice-id");
-    let mut model_id = arg_value(args, "--model").unwrap_or_else(|| models::DEFAULT_MODEL_ID.to_string());
+    let checkpoint = arg_value(args, "--checkpoint");
+    let mut model_id = checkpoint
+        .clone()
+        .or_else(|| arg_value(args, "--model"))
+        .unwrap_or_else(|| models::DEFAULT_MODEL_ID.to_string());
     let mut ref_wav = arg_value(args, "--ref-wav").map(PathBuf::from);
     let ref_wavs: Vec<PathBuf> = arg_values(args, "--ref-wavs").into_iter().map(PathBuf::from).collect();
     let ref_embed = arg_value(args, "--ref-embed").map(PathBuf::from);
@@ -304,14 +363,21 @@ fn run_synth_cli(root: &std::path::Path, speech_dir: &std::path::Path, args: &[S
             .iter()
             .find(|v| v.id == *id)
             .unwrap_or_else(|| fail(format!("話者 id が見つかりません: {id}")));
-        model_id = voice.model.clone();
+        if checkpoint.is_none() && arg_value(args, "--model").is_none() {
+            model_id = voice.model.clone();
+        }
         ref_wav = Some(root.join(&voice.audio));
         if style_caption.trim().is_empty() {
             style_caption = voice.style().to_string();
         }
     }
     model_id = models::map_model_alias(&model_id);
-    let spec = models::find_model(&model_id).unwrap_or_else(|| fail(format!("未知のモデル: {model_id}")));
+    let spec = models::resolve_model(root, &model_id).unwrap_or_else(|| fail(format!("未知のモデル: {model_id}")));
+    let codec_decoder = arg_value(args, "--codec-decoder").unwrap_or_else(|| settings.codec_decoder.clone());
+    if !matches!(codec_decoder.as_str(), "original" | "w768-48k" | "w384-48k") {
+        fail(format!("--codec-decoder が不正です: {codec_decoder}"));
+    }
+    let show_timings = !args.iter().any(|a| a == "--no-show-timings");
     let device = arg_value(args, "--device").unwrap_or_else(|| "auto".to_string());
     let voice_caption = arg_value(args, "--voice-caption").unwrap_or_default();
     let has_any_ref = ref_wav.is_some() || !ref_wavs.is_empty() || ref_embed.is_some();
@@ -377,12 +443,13 @@ fn run_synth_cli(root: &std::path::Path, speech_dir: &std::path::Path, args: &[S
             ref_embed: ref_embed.clone(),
             ref_normalize_db,
             ref_keep_loudness,
+            max_ref_seconds: generation.max_ref_seconds,
             continuation_wav: continuation_wav.clone(),
             original_text: original_text.clone(),
             generation: generation.clone(),
-            codec_decoder: settings.codec_decoder.clone(),
+            codec_decoder: codec_decoder.clone(),
             seed,
-            max_seconds: spec.max_seconds,
+            max_seconds: generation.max_seconds.unwrap_or(spec.max_seconds),
             chunk_pause_seconds,
         };
         let cancel = Arc::new(AtomicBool::new(false));
@@ -396,6 +463,8 @@ fn run_synth_cli(root: &std::path::Path, speech_dir: &std::path::Path, args: &[S
         if chunk_count > 1 && cand == 0 {
             println!("長文をモデル上限に合わせて {} チャンクに分割し、順番に生成して結合しました。", chunk_count);
         }
+        let mut timings = result.timings;
+        let pp_started = Instant::now();
         let mut samples = result.audio;
         let sr = result.sample_rate;
         if effects.pause_adjust_active() {
@@ -496,6 +565,17 @@ fn run_synth_cli(root: &std::path::Path, speech_dir: &std::path::Path, args: &[S
                 result.device,
                 sr
             );
+        }
+        if show_timings {
+            timings.push(store::StageTiming {
+                stage: "post_process".to_string(),
+                ms: pp_started.elapsed().as_secs_f64() * 1000.0,
+            });
+            let formatted: Vec<String> = timings
+                .iter()
+                .map(|t| format!("{}={:.1}ms", t.stage, t.ms))
+                .collect();
+            println!("[timings] {}", formatted.join(", "));
         }
     }
 }

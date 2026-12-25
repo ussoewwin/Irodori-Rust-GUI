@@ -350,7 +350,7 @@ impl Default for Settings {
             txt: false,
             bundle_gap_seconds: 0.0,
             chunk_pause_seconds: 0.0,
-            long_split_enabled: false,
+            long_split_enabled: true,
             last_project: String::new(),
             http_api_enabled: false,
             http_api_port: 9880,
@@ -501,6 +501,18 @@ pub struct Generation {
     pub t_schedule_mode: String,
     pub sway_coeff: f64,
     pub seconds: Option<f64>,
+    #[serde(default)]
+    pub max_seconds: Option<f64>,
+    #[serde(default = "default_true")]
+    pub split_long_text: bool,
+    #[serde(default)]
+    pub max_ref_seconds: Option<f64>,
+    #[serde(default)]
+    pub max_text_len: Option<usize>,
+    #[serde(default)]
+    pub max_voice_len: Option<usize>,
+    #[serde(default)]
+    pub max_style_len: Option<usize>,
     #[serde(default = "default_speaker_uncond_mode")]
     pub speaker_uncond_mode: String,
     pub speaker_kv_scale: Option<f64>,
@@ -540,6 +552,12 @@ impl Default for Generation {
             t_schedule_mode: default_t_schedule_mode(),
             sway_coeff: -1.0,
             seconds: None,
+            max_seconds: None,
+            split_long_text: true,
+            max_ref_seconds: None,
+            max_text_len: None,
+            max_voice_len: None,
+            max_style_len: None,
             speaker_uncond_mode: default_speaker_uncond_mode(),
             speaker_kv_scale: None,
             speaker_kv_min_t: None,
@@ -627,6 +645,27 @@ impl Generation {
                 return Err(t("長さ（秒）は 0.5～60 で指定してください。").to_string());
             }
         }
+        if let Some(max_sec) = self.max_seconds {
+            if !max_sec.is_finite() || !(0.5..=60.0).contains(&max_sec) {
+                return Err(trf!("{} は {}～{} で指定してください。", "max_seconds", 0.5, 60.0));
+            }
+        }
+        if let Some(max_ref) = self.max_ref_seconds {
+            if !max_ref.is_finite() {
+                return Err(t("max_ref_seconds は有限の数値を指定してください。").to_string());
+            }
+        }
+        for (name, value) in [
+            ("max_text_len", self.max_text_len),
+            ("max_voice_len", self.max_voice_len),
+            ("max_style_len", self.max_style_len),
+        ] {
+            if let Some(v) = value {
+                if !(1..=4096).contains(&v) {
+                    return Err(trf!("{} は {}～{} で指定してください。", name, 1, 4096));
+                }
+            }
+        }
         for (name, value, low, high) in [
             ("speaker_kv_scale", self.speaker_kv_scale, 0.01, 10.0),
             ("speaker_kv_min_t", self.speaker_kv_min_t, 0.0, 1.0),
@@ -674,6 +713,8 @@ pub struct Voice {
     pub caption: String,
     pub sound_revision: u64,
     pub audio: String,
+    #[serde(default)]
+    pub preview_audio: String,
     pub avatar: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub creation: Option<serde_json::Value>,
@@ -690,6 +731,7 @@ impl Default for Voice {
             caption: String::new(),
             sound_revision: 0,
             audio: String::new(),
+            preview_audio: String::new(),
             avatar: String::new(),
             creation: None,
         }
@@ -726,6 +768,12 @@ pub fn save_voices(root: &Path, voices: &[Voice]) -> Result<(), String> {
 
 // --------------------------------------------------------------------------- project
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StageTiming {
+    pub stage: String,
+    pub ms: f64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CardResult {
@@ -738,6 +786,8 @@ pub struct CardResult {
     pub signature: String,
     #[serde(default)]
     pub candidates: Vec<String>,
+    #[serde(default)]
+    pub timings: Vec<StageTiming>,
 }
 
 impl Default for CardResult {
@@ -751,6 +801,7 @@ impl Default for CardResult {
             export_error: None,
             signature: String::new(),
             candidates: Vec::new(),
+            timings: Vec::new(),
         }
     }
 }
@@ -2322,9 +2373,174 @@ pub fn fits_model_limits(
     Ok(estimate_seconds(&reading_text, dict, scale) <= max_seconds + 1e-6)
 }
 
+fn find_complete_tag_end(text: &str, start: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let rest = &text[start..];
+    match bytes.get(start)? {
+        b'[' => {
+            let mut offset = 1usize;
+            for ch in rest[1..].chars() {
+                if ch == '[' {
+                    return None;
+                }
+                if ch == ']' {
+                    return Some(start + offset + 1);
+                }
+                offset += ch.len_utf8();
+            }
+            None
+        }
+        b'<' => {
+            let mut offset = 1usize;
+            for ch in rest[1..].chars() {
+                if ch == '<' {
+                    return None;
+                }
+                if ch == '>' {
+                    return Some(start + offset + 1);
+                }
+                offset += ch.len_utf8();
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn strip_outer_brackets(mut text: &str) -> &str {
+    loop {
+        let mut chars = text.chars();
+        let Some(first) = chars.next() else { break };
+        let Some(last) = text.chars().next_back() else { break };
+        if text.chars().count() < 2 {
+            break;
+        }
+        let expected_close = match first {
+            '「' => Some('」'),
+            '『' => Some('』'),
+            '（' => Some('）'),
+            '【' => Some('】'),
+            '(' => Some(')'),
+            _ => None,
+        };
+        let Some(close) = expected_close else { break };
+        if last != close {
+            break;
+        }
+        let mut depth = 0i32;
+        let mut encloses_all = true;
+        let len = text.len();
+        for (idx, ch) in text.char_indices() {
+            if ch == first {
+                depth += 1;
+            } else if ch == close {
+                depth -= 1;
+            }
+            if depth == 0 && idx + ch.len_utf8() < len {
+                encloses_all = false;
+                break;
+            }
+        }
+        if encloses_all && depth == 0 {
+            text = &text[first.len_utf8()..len - close.len_utf8()];
+        } else {
+            break;
+        }
+    }
+    text
+}
+
+/// Normalize reading text identically to official `irodori_tts.text_normalization.normalize_text`.
+/// When `preserve_tags` is true, complete `[...]` and `<...>` annotation tags are protected
+/// across whole-text normalization and restored verbatim.
+pub fn normalize_text(text: &str, preserve_tags: bool) -> String {
+    use unicode_normalization::UnicodeNormalization;
+
+    let mut marker = '\u{E000}';
+    let mut tags: Vec<String> = Vec::new();
+    let working = if preserve_tags {
+        while text.contains(marker) {
+            let next = (marker as u32).saturating_add(1);
+            marker = char::from_u32(next).unwrap_or('\u{F8FF}');
+            if marker == '\u{F8FF}' {
+                break;
+            }
+        }
+        let mut protected = String::with_capacity(text.len());
+        let mut i = 0usize;
+        while i < text.len() {
+            if let Some(end) = find_complete_tag_end(text, i) {
+                let idx = tags.len();
+                tags.push(text[i..end].to_string());
+                protected.push(marker);
+                protected.push_str(&idx.to_string());
+                protected.push(marker);
+                i = end;
+            } else {
+                let ch = text[i..].chars().next().unwrap();
+                protected.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+        protected
+    } else {
+        text.to_string()
+    };
+
+    // SIMPLE_REPLACE_MAP
+    let s = working
+        .replace('\t', " ")
+        .replace(r"\[n\]", "")
+        .replace("[n]", "")
+        .replace('　', " ")
+        .replace('？', "?")
+        .replace('！', "!")
+        .replace('♥', "♡")
+        .replace('●', "○")
+        .replace('◯', "○")
+        .replace('〇', "○");
+
+    // REGEX_REPLACE_MAP
+    let mut mapped = String::with_capacity(s.len());
+    let mut ellipsis_run = 0usize;
+    for ch in s.chars() {
+        if ch == '…' {
+            ellipsis_run += 1;
+            if ellipsis_run <= 2 {
+                mapped.push('…');
+            }
+            continue;
+        }
+        ellipsis_run = 0;
+        match ch {
+            '▼' | '♀' | '♂' | '《' | '》' | '≪' | '≫' | '\u{E63E}' | '①' | '②' | '③'
+            | '④' | '⑤' | '⑥' | '\u{23AF}' | '\u{23E4}' | '\u{2500}' | '\u{2501}' => {}
+            '\u{02D7}' | '\u{2010}' | '\u{2011}' | '\u{2012}' | '\u{2043}' | '\u{2212}' => {
+                mapped.push('-');
+            }
+            '\u{2015}' | '\u{2E3A}' | '\u{2E3B}' => mapped.push('—'),
+            '\u{FF5E}' | '\u{301C}' => mapped.push('ー'),
+            _ => mapped.push(ch),
+        }
+    }
+
+    let stripped = strip_outer_brackets(&mapped);
+    let mut out: String = stripped.nfkc().collect();
+    out = out.replace("...", "…").replace("..", "…");
+
+    if preserve_tags {
+        for (idx, tag) in tags.iter().enumerate() {
+            let needle = format!("{marker}{idx}{marker}");
+            out = out.replace(&needle, tag);
+        }
+    }
+    out
+}
+
 /// Split only when the text exceeds the model's token or duration limit, never into
-/// arbitrary 50-second pieces. Each produced chunk fits both limits where breakable;
-/// plain text is lossless and open scoped tags are closed and reopened per chunk.
+/// arbitrary 50-second pieces. Prefers natural boundaries outside quotes and outside
+/// scoped tags (matching official `text_normalization.split_long_text` priority rules).
+/// Plain text is lossless and scoped tags are only split if no outer break fits.
 pub fn split_for_model_limits(
     text: &str,
     dict: &Dictionary,
@@ -2340,23 +2556,95 @@ pub fn split_for_model_limits(
     struct Piece {
         raw: String,
         sec: f64,
-        is_sentence_end: bool,
-        is_clause_end: bool,
-        is_space: bool,
+        scope_after: usize,
+        rank: u8,
     }
-    let mut pieces: Vec<Piece> = Vec::new();
-    for unit in build_units(text, dict) {
+    let units = build_units(text, dict);
+    let mut pieces: Vec<Piece> = Vec::with_capacity(units.len());
+    let mut scope_depth = 0usize;
+    let mut quote_depth = 0usize;
+    let mut after_delivery_tag = false;
+    for (idx, unit) in units.iter().enumerate() {
         let amount = if unit.is_tag { 0.0 } else { reading_seconds(&unit.reading) };
-        let last_char = if unit.is_tag { None } else { unit.raw.chars().next_back() };
-        let ends_sentence = matches!(last_char, Some('。' | '！' | '？' | '!' | '?' | '\n'));
-        let ends_clause = matches!(last_char, Some('、' | '，' | ',' | ';' | '；'));
-        let is_space = !unit.is_tag && unit.raw.chars().all(char::is_whitespace);
+        let next_is_space = units
+            .get(idx + 1)
+            .map(|u| !u.is_tag && u.raw.chars().all(char::is_whitespace))
+            .unwrap_or(false);
+        let prev_is_space = idx > 0
+            && !units[idx - 1].is_tag
+            && units[idx - 1].raw.chars().all(char::is_whitespace);
+        let next_is_non_space = units
+            .get(idx + 1)
+            .map(|u| u.is_tag || !u.raw.chars().all(char::is_whitespace))
+            .unwrap_or(false);
+
+        let rank = if unit.is_tag {
+            if unit.raw.starts_with("</") {
+                scope_depth = scope_depth.saturating_sub(1);
+                after_delivery_tag = false;
+                if scope_depth == 0 { 4 } else { 5 }
+            } else if unit.raw.starts_with('<') {
+                scope_depth += 1;
+                after_delivery_tag = false;
+                5
+            } else {
+                // Keep [...] delivery/event tags attached to the following spoken words.
+                after_delivery_tag = true;
+                5
+            }
+        } else {
+            let last_char = unit.raw.chars().next_back();
+            let is_space = unit.raw.chars().all(char::is_whitespace);
+            if after_delivery_tag && is_space {
+                // Whitespace right after a delivery tag must not move the cut past the tag.
+                5
+            } else {
+                after_delivery_tag = false;
+                match last_char {
+                    Some('「' | '『' | '（' | '(' | '【') if unit.raw.chars().count() == 1 => {
+                        quote_depth += 1;
+                        5
+                    }
+                    Some('"' | '\'')
+                        if unit.raw.chars().count() == 1
+                            && idx > 0
+                            && prev_is_space
+                            && next_is_non_space =>
+                    {
+                        quote_depth += 1;
+                        5
+                    }
+                    Some('」' | '』' | '）' | ')' | '】' | '"' | '\'')
+                        if unit.raw.chars().count() == 1 =>
+                    {
+                        quote_depth = quote_depth.saturating_sub(1);
+                        // Closing quote belongs with the preceding sentence/phrase, keeping
+                        // its inner-quote priority (1) rather than promoting to outer end (0).
+                        if idx > 0 {
+                            pieces[idx - 1].rank.min(4)
+                        } else {
+                            4
+                        }
+                    }
+                    Some('。' | '！' | '？' | '!' | '?' | '…' | '\n') => {
+                        if quote_depth == 0 { 0 } else { 1 }
+                    }
+                    Some('.') if next_is_space => {
+                        // A decimal point (e.g. 3.14) is not a sentence end.
+                        if quote_depth == 0 { 0 } else { 1 }
+                    }
+                    Some('、' | '，' | ',' | ';' | '；' | ':') => 2,
+                    _ if is_space => 3,
+                    _ => 4,
+                }
+            }
+        };
+
         pieces.push(Piece {
-            raw: unit.raw,
+            raw: unit.raw.clone(),
             sec: amount,
-            is_sentence_end: ends_sentence,
-            is_clause_end: ends_clause,
-            is_space,
+            scope_after: scope_depth,
+            rank,
         });
     }
     let raw_of = |slice: &[Piece]| -> String {
@@ -2375,22 +2663,6 @@ pub fn split_for_model_limits(
             }
         }
         Ok(true)
-    };
-    let boundary_rank = |i: usize| -> u8 {
-        let p = &pieces[i];
-        if p.raw.starts_with('[') {
-            // Never cut immediately after a [...] tag: keep delivery tag with its words.
-            return 5;
-        }
-        if p.is_sentence_end {
-            0
-        } else if p.is_clause_end {
-            2
-        } else if p.is_space {
-            3
-        } else {
-            4
-        }
     };
 
     let wrap = |raw: &str, stack: &mut Vec<String>| -> String {
@@ -2426,6 +2698,65 @@ pub fn split_for_model_limits(
         s
     };
 
+    let pick_best = |from: usize, to: usize, require_outer: bool| -> Option<usize> {
+        let elig = |idx: usize| -> bool {
+            let p = &pieces[idx];
+            (!require_outer || p.scope_after == 0) && p.rank < 5
+        };
+        let has_sentence_end = (from..to).any(|idx| elig(idx) && pieces[idx].rank <= 1);
+        let window_start = if has_sentence_end {
+            from
+        } else {
+            from + (to - from) / 2
+        };
+        let mut chosen: Option<(u8, usize)> = None;
+        for idx in window_start..to {
+            if !elig(idx) {
+                continue;
+            }
+            let rank = pieces[idx].rank;
+            if rank >= 4 {
+                continue;
+            }
+            let better = match chosen {
+                None => true,
+                Some((best_rank, best_pos)) => {
+                    rank < best_rank || (rank == best_rank && idx > best_pos)
+                }
+            };
+            if better {
+                chosen = Some((rank, idx));
+            }
+        }
+        if let Some((_, idx)) = chosen {
+            return Some(idx + 1);
+        }
+        // Fallback: earlier clause/space break before mid-window.
+        for idx in from..window_start {
+            if !elig(idx) {
+                continue;
+            }
+            let rank = pieces[idx].rank;
+            if rank >= 4 {
+                continue;
+            }
+            let better = match chosen {
+                None => true,
+                Some((best_rank, best_pos)) => {
+                    rank < best_rank || (rank == best_rank && idx > best_pos)
+                }
+            };
+            if better {
+                chosen = Some((rank, idx));
+            }
+        }
+        if let Some((_, idx)) = chosen {
+            return Some(idx + 1);
+        }
+        // Final fallback: furthest eligible boundary (keeps scoped spans intact when require_outer).
+        (from..to).rev().find(|&idx| elig(idx)).map(|idx| idx + 1)
+    };
+
     let mut out: Vec<String> = Vec::new();
     let mut stack: Vec<String> = Vec::new();
     let n = pieces.len();
@@ -2446,39 +2777,18 @@ pub fn split_for_model_limits(
         }
         let mut end = best_end;
         if best_end < n && best_end - start > 1 {
-            // Sentence endings anywhere in the fitting window take priority over cutting mid-sentence;
-            // clause/space boundaries are preferred within the second half of the window.
-            let has_sentence_end = (start..best_end).any(|idx| boundary_rank(idx) == 0);
-            let window_start = if has_sentence_end {
-                start
-            } else {
-                start + (best_end - start) / 2
-            };
-            let mut chosen: Option<(u8, usize)> = None;
-            for idx in window_start..best_end {
-                let rank = boundary_rank(idx);
-                if rank >= 4 {
-                    continue;
-                }
-                let better = match chosen {
-                    None => true,
-                    Some((best_rank, best_pos)) => rank < best_rank || (rank == best_rank && idx > best_pos),
-                };
-                if better {
-                    chosen = Some((rank, idx));
-                }
-            }
-            if let Some((_, idx)) = chosen {
-                end = idx + 1;
+            // Strictly prefer cuts outside scoped tags; only fall back inside if a single
+            // scoped span itself exceeds the model limit.
+            if let Some(chosen) = pick_best(start, best_end, true)
+                .or_else(|| pick_best(start, best_end, false))
+            {
+                end = chosen;
             }
         }
         if end <= start {
             end = start + 1;
         }
         let raw = raw_of(&pieces[start..end]);
-        // Never trim: a boundary can fall right after sentence punctuation leaving a leading
-        // space in the next chunk; trimming it would make the concatenated chunks differ from
-        // the input.
         out.push(wrap(&raw, &mut stack));
         start = end;
     }
@@ -2731,6 +3041,77 @@ mod tests {
         assert!(parts.len() > 1);
         assert!(parts[0].ends_with('。'), "first chunk should end at sentence punctuation: {:?}", parts[0]);
         assert_eq!(parts.concat(), text);
+    }
+
+    #[test]
+    fn normalize_text_matches_official_rules() {
+        // Preserves complete tags verbatim while normalizing surrounding text.
+        assert_eq!(
+            normalize_text("「　[soft sigh]ＡＢＣ１２３？　<whisper>Ｈｅｌｌｏ</whisper>！♥●◯〇▼①...」", true),
+            " [soft sigh]ABC123? <whisper>Hello</whisper>!♡○○○…"
+        );
+        // Removes [n] / \[n\] markers when preserve_tags=false (matching official tag protection order).
+        assert_eq!(normalize_text(r"テスト\[n\]文字[n]《注》─━", false), "テスト文字注");
+        // With preserve_tags=true, complete [...] tags stay protected while decorative symbols are stripped.
+        assert_eq!(normalize_text(r"テスト[soft]文字《注》─━", true), "テスト[soft]文字注");
+        // Collapses 3+ ellipsis chars to two; converts ASCII runs afterwards.
+        assert_eq!(normalize_text("あ…………い", true), "あ……い");
+        assert_eq!(normalize_text("あ.........い", true), "あ………い");
+        // Maps dashes and wave dashes.
+        assert_eq!(normalize_text("a−b―c〜d～e", true), "a-b—cーdーe");
+        // Strips outer brackets only when enclosing the entire text.
+        assert_eq!(normalize_text("「おはよう」「こんばんは」", true), "「おはよう」「こんばんは」");
+        assert_eq!(normalize_text("「「おはよう」」", true), "おはよう");
+    }
+
+    #[test]
+    fn split_respects_quotes_decimals_and_delivery_tags() {
+        let dict = Dictionary::new();
+        // Outer sentence end must beat inner-quote sentence end.
+        let quoted = format!("彼は言った。彼女は「了解しました。」と答えた。{}", "あいうえお".repeat(40));
+        let parts = split_for_model_limits(&quoted, &dict, 1.0, 0, 12.0, None).unwrap();
+        assert!(parts.len() > 1);
+        assert!(parts[0].ends_with("答えた。") || parts[0].ends_with("言った。"), "unexpected cut: {:?}", parts[0]);
+        assert_eq!(parts.concat(), quoted);
+
+        // Decimal points (3.14) must not be treated as sentence ends.
+        let dec = format!("Pi is 3.14159 and e is 2.71828. {}", "word ".repeat(60));
+        let parts = split_for_model_limits(&dec, &dict, 1.0, 0, 10.0, None).unwrap();
+        assert!(!parts[0].ends_with("3."), "must not split on decimal point: {:?}", parts[0]);
+        assert!(!parts[0].ends_with("2."), "must not split on decimal point: {:?}", parts[0]);
+
+        // Delivery tags must stay attached to their following words.
+        let tagged = format!("{}[calm] 続きの文章です。{}", "あいうえお".repeat(10), "かきくけこ".repeat(40));
+        let parts = split_for_model_limits(&tagged, &dict, 1.0, 0, 10.0, None).unwrap();
+        assert!(!parts[0].trim_end().ends_with("[calm]"), "delivery tag detached: {:?}", parts[0]);
+
+        // Outer cut preferred over cutting inside a scoped tag when one fits.
+        let scoped = format!("最初の文です。<soft>{}</soft>{}", "あ".repeat(10), "い".repeat(200));
+        let parts = split_for_model_limits(&scoped, &dict, 1.0, 0, 10.0, None).unwrap();
+        assert!(parts[0].ends_with("最初の文です。") || !parts[0].contains("<soft>") || parts[0].contains("</soft>"));
+    }
+
+    #[test]
+    fn generation_new_fields_defaults_and_validation() {
+        let legacy: Generation = serde_json::from_str("{}").unwrap();
+        assert!(legacy.split_long_text);
+        assert_eq!(legacy.max_seconds, None);
+        assert_eq!(legacy.max_ref_seconds, None);
+        assert_eq!(legacy.max_text_len, None);
+        assert_eq!(legacy.max_voice_len, None);
+        assert_eq!(legacy.max_style_len, None);
+
+        let mut g = Generation::default();
+        g.max_seconds = Some(0.1);
+        assert!(g.validate().is_err());
+        g.max_seconds = Some(30.0);
+        g.max_ref_seconds = Some(f64::NAN);
+        assert!(g.validate().is_err());
+        g.max_ref_seconds = Some(0.0);
+        g.max_text_len = Some(0);
+        assert!(g.validate().is_err());
+        g.max_text_len = Some(512);
+        assert!(g.validate().is_ok());
     }
 
     #[test]

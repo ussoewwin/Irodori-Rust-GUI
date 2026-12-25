@@ -16,7 +16,7 @@ use crate::audio;
 use crate::engine::{Engine, JobMsg, SynthAudio, SynthJob};
 use crate::models;
 use crate::speech::FileModelInfo;
-use crate::store::{self, Dictionary, Generation};
+use crate::store::{self, Dictionary, Generation, StageTiming};
 use crate::trf;
 
 /// Upper bound on chunks for a single request (safety guard against runaway splitting).
@@ -28,10 +28,10 @@ pub struct ModelLimits {
     pub max_seconds: f64,
 }
 
-fn limits_fallback(model_id: &str) -> ModelLimits {
+fn limits_fallback(root: &Path, model_id: &str) -> ModelLimits {
     ModelLimits {
         max_tokens: 0,
-        max_seconds: models::find_model(model_id)
+        max_seconds: models::resolve_model(root, model_id)
             .map(|s| s.max_seconds)
             .unwrap_or(store::MODEL_MAX_SECONDS),
     }
@@ -39,17 +39,20 @@ fn limits_fallback(model_id: &str) -> ModelLimits {
 
 // Only max_text_tokens / text_tokens are read from the lightweight handle; we never call
 // speech_model_info_option_range, which corrupts subsequent model loading in this speech.dll build.
-fn limits_from_info(info: &FileModelInfo<'_>, model_id: &str) -> ModelLimits {
-    let mut out = limits_fallback(model_id);
+fn limits_from_info(root: &Path, info: &FileModelInfo<'_>, model_id: &str) -> ModelLimits {
+    let mut out = limits_fallback(root, model_id);
     out.max_tokens = info.max_text_tokens();
     out
 }
 
-/// Whether model-limit auto-splitting is allowed for this request. Manual `seconds` or
-/// continuation disables splitting so each chunk never receives a stretched fixed duration
-/// or breaks continuation context (matching official `RequestPlan.can_split`).
+/// Whether model-limit auto-splitting is allowed for this request. Disabled when
+/// `split_long_text == false`, manual `seconds` is set, explicit `max_seconds` cap is set,
+/// or continuation mode is active (matching official `RequestPlan.can_split`).
 pub fn should_auto_split(generation: &Generation, has_continuation: bool) -> bool {
-    generation.seconds.is_none() && !has_continuation
+    generation.split_long_text
+        && generation.seconds.is_none()
+        && generation.max_seconds.is_none()
+        && !has_continuation
 }
 
 /// Plan chunks on already-prepared condition text (`condition_text` = exact string that will
@@ -64,80 +67,97 @@ pub fn plan_condition_chunks(
     generation: &Generation,
     has_continuation: bool,
 ) -> Result<(Vec<String>, ModelLimits, bool), String> {
-    let fallback = limits_fallback(model_id);
-    // Manual `seconds` or continuation keeps the request in a single pass.
+    let fallback = limits_fallback(root, model_id);
+    let normalized_text = store::normalize_text(condition_text, true);
+    let normalized_orig = original_text
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| store::normalize_text(s, true))
+        .unwrap_or_default();
+    let local_gguf = models::resolve_model(root, model_id)
+        .and_then(|resolved| models::resolve_model_file(root, &resolved));
+
+    // Manual `seconds`, explicit `max_seconds`, `split_long_text=false`, or continuation keeps one pass.
     if !should_auto_split(generation, has_continuation) {
-        if let Some(spec) = models::find_model(model_id) {
-            if let Some(gguf) = models::local_model_file(root, spec) {
-                if let Ok(limits) =
-                    engine.with_file_model_info(&gguf, |info| Ok(limits_from_info(info, model_id)))
-                {
-                    return Ok((vec![condition_text.to_string()], limits, true));
-                }
+        if let Some(gguf) = local_gguf {
+            if let Ok(limits) =
+                engine.with_file_model_info(&gguf, |info| Ok(limits_from_info(root, info, model_id)))
+            {
+                return Ok((vec![normalized_text], limits, true));
             }
         }
-        return Ok((vec![condition_text.to_string()], fallback, false));
+        return Ok((vec![normalized_text], fallback, false));
     }
     let empty_dict = Dictionary::new();
-    let orig = original_text.unwrap_or("").to_string();
-    if let Some(spec) = models::find_model(model_id) {
-        if let Some(gguf) = models::local_model_file(root, spec) {
-            let result: Result<(Vec<String>, ModelLimits), String> =
-                engine.with_file_model_info(&gguf, |info| {
-                    let limits = limits_from_info(info, model_id);
-                    let max_tok = limits.max_tokens;
-                    let max_sec = limits.max_seconds;
-                    let counter = |chunk: &str| -> Result<usize, String> {
-                        let full = if orig.trim().is_empty() {
-                            chunk.to_string()
-                        } else {
-                            format!("{orig}{chunk}")
-                        };
-                        info.text_tokens(&full)
-                            .map(|(n, _)| n)
-                            .map_err(|e| e.to_string())
-                            .and_then(|n| {
-                                info.text_tokens(chunk)
-                                    .map(|(m, _)| m.max(n))
-                                    .map_err(|e| e.to_string())
-                            })
+    let orig = normalized_orig;
+    if let Some(gguf) = local_gguf {
+        let result: Result<(Vec<String>, ModelLimits), String> =
+            engine.with_file_model_info(&gguf, |info| {
+                let limits = limits_from_info(root, info, model_id);
+                let max_tok = match (limits.max_tokens, generation.max_text_len) {
+                    (m, Some(u)) if m > 0 => m.min(u),
+                    (_, Some(u)) => u,
+                    (m, None) => m,
+                };
+                let max_sec = limits.max_seconds;
+                let counter = |chunk: &str| -> Result<usize, String> {
+                    let full = if orig.trim().is_empty() {
+                        chunk.to_string()
+                    } else {
+                        format!("{orig}{chunk}")
                     };
-                    let counter_ref: store::TokenCounter<'_> = &counter;
-                    let parts = store::split_for_model_limits(
-                        condition_text,
-                        &empty_dict,
-                        generation.duration_scale,
-                        max_tok,
-                        max_sec,
-                        Some(counter_ref),
-                    )?;
-                    let parts = refine_parts(
-                        parts,
-                        &empty_dict,
-                        max_sec,
-                        max_tok,
-                        &counter,
-                        0,
-                        generation.duration_scale,
-                    )?;
-                    Ok((parts, limits))
-                });
-            return match result {
-                Ok((parts, limits)) => Ok((parts, limits, true)),
-                Err(e) => Err(trf!("モデルのトークン上限を計測できませんでした: {}", e)),
-            };
-        }
+                    info.text_tokens(&full)
+                        .map(|(n, _)| n)
+                        .map_err(|e| e.to_string())
+                        .and_then(|n| {
+                            info.text_tokens(chunk)
+                                .map(|(m, _)| m.max(n))
+                                .map_err(|e| e.to_string())
+                        })
+                };
+                let counter_ref: store::TokenCounter<'_> = &counter;
+                let parts = store::split_for_model_limits(
+                    &normalized_text,
+                    &empty_dict,
+                    generation.duration_scale,
+                    max_tok,
+                    max_sec,
+                    Some(counter_ref),
+                )?;
+                let parts = refine_parts(
+                    parts,
+                    &empty_dict,
+                    max_sec,
+                    max_tok,
+                    &counter,
+                    0,
+                    generation.duration_scale,
+                )?;
+                Ok((parts, limits))
+            });
+        return match result {
+            Ok((parts, limits)) => Ok((parts, limits, true)),
+            Err(e) => Err(trf!("モデルのトークン上限を計測できませんでした: {}", e)),
+        };
     }
+    let max_tok = generation.max_text_len.unwrap_or(0);
     let parts = store::split_for_model_limits(
-        condition_text,
+        &normalized_text,
         &empty_dict,
         generation.duration_scale,
-        0,
+        max_tok,
         fallback.max_seconds,
         None,
     )?;
     let counter = |_: &str| Ok(0usize);
-    let parts = refine_parts(parts, &empty_dict, fallback.max_seconds, 0, &counter, 0, generation.duration_scale)?;
+    let parts = refine_parts(
+        parts,
+        &empty_dict,
+        fallback.max_seconds,
+        max_tok,
+        &counter,
+        0,
+        generation.duration_scale,
+    )?;
     Ok((parts, fallback, false))
 }
 
@@ -413,6 +433,9 @@ pub fn synthesize_auto_joined(
         return Ok((out, 1));
     }
 
+    let total_started = std::time::Instant::now();
+    let mut timings: Vec<StageTiming> = Vec::new();
+
     let total = chunks.len();
     let work_dir = root.join("outputs/internal").join(format!("longtext_{}", store::uid()));
     std::fs::create_dir_all(&work_dir).map_err(|e| trf!("保存先を作成できません: {}", e))?;
@@ -474,6 +497,7 @@ pub fn synthesize_auto_joined(
             ref_embed,
             ref_normalize_db,
             ref_keep_loudness,
+            max_ref_seconds: base_job.max_ref_seconds,
             extract_ref_voice: base_job.extract_ref_voice,
             continuation_wav: None,
             original_text: None,
@@ -490,6 +514,7 @@ pub fn synthesize_auto_joined(
 
         let chunk_offset = offset + span * (i as f32 / total as f32) * 0.8;
         let chunk_span = (span / total as f32) * 0.8;
+        let chunk_started = std::time::Instant::now();
         let out = eng.synthesize(
             root,
             &synth,
@@ -499,6 +524,10 @@ pub fn synthesize_auto_joined(
             chunk_span,
             cancel.clone(),
         )?;
+        timings.push(StageTiming {
+            stage: format!("chunk_{:02}", i + 1),
+            ms: chunk_started.elapsed().as_secs_f64() * 1000.0,
+        });
 
         if out.audio.is_empty() {
             return Err(trf!("分割チャンク {} の生成結果が空でした。", i + 1));
@@ -524,10 +553,14 @@ pub fn synthesize_auto_joined(
                 let model_gguf = eng
                     .loaded_model_path()
                     .map(|p| p.to_path_buf())
-                    .or_else(|| models::find_model(&base_job.model_id).and_then(|s| models::local_model_file(root, s)));
+                    .or_else(|| {
+                        models::resolve_model(root, &base_job.model_id)
+                            .and_then(|r| models::resolve_model_file(root, &r))
+                    });
                 if let Some(model_path) = model_gguf {
                     let anchor_wav = work_dir.join("anchor_clean.wav");
                     let anchor_gguf = work_dir.join("anchor_voice.gguf");
+                    let anchor_started = std::time::Instant::now();
                     if audio::write_wav_pcm24(&anchor_wav, &clean_excerpt, out.sample_rate).is_ok() {
                         if let Ok(()) = crate::engine::build_voice_file(
                             root,
@@ -537,6 +570,10 @@ pub fn synthesize_auto_joined(
                             None,
                             true, // --keep-loudness: avoid boosting quiet/whisper noise floor
                         ) {
+                            timings.push(StageTiming {
+                                stage: "anchor_voice".to_string(),
+                                ms: anchor_started.elapsed().as_secs_f64() * 1000.0,
+                            });
                             anchor_voice = Some(anchor_gguf);
                         }
                     }
@@ -547,8 +584,17 @@ pub fn synthesize_auto_joined(
         chunk_waveforms.push(out.audio);
     }
 
+    let join_started = std::time::Instant::now();
     let slices: Vec<&[f32]> = chunk_waveforms.iter().map(|v| v.as_slice()).collect();
     let combined = join_chunk_waveforms(&slices, rate, base_job.chunk_pause_seconds);
+    timings.push(StageTiming {
+        stage: "join_chunks".to_string(),
+        ms: join_started.elapsed().as_secs_f64() * 1000.0,
+    });
+    timings.push(StageTiming {
+        stage: "total".to_string(),
+        ms: total_started.elapsed().as_secs_f64() * 1000.0,
+    });
 
     Ok((
         SynthAudio {
@@ -556,6 +602,7 @@ pub fn synthesize_auto_joined(
             sample_rate: rate,
             seed: first_seed,
             device: last_device,
+            timings,
         },
         total,
     ))
@@ -610,12 +657,18 @@ mod tests {
     }
 
     #[test]
-    fn manual_seconds_and_continuation_disable_auto_split() {
+    fn manual_seconds_max_seconds_disabled_and_continuation_disable_auto_split() {
         let mut g = Generation::default();
         assert!(should_auto_split(&g, false));
         assert!(!should_auto_split(&g, true), "continuation must disable auto-split");
         g.seconds = Some(45.0);
         assert!(!should_auto_split(&g, false), "manual seconds must disable auto-split");
+        g.seconds = None;
+        g.max_seconds = Some(30.0);
+        assert!(!should_auto_split(&g, false), "explicit max_seconds must disable auto-split");
+        g.max_seconds = None;
+        g.split_long_text = false;
+        assert!(!should_auto_split(&g, false), "split_long_text=false must disable auto-split");
     }
 
     #[test]

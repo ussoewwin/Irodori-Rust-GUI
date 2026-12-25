@@ -338,6 +338,12 @@ fn generation_schema() -> Value {
             "t_schedule_mode": {"type": "string", "enum": ["linear", "sway"], "description": "Sampling time schedule: linear (default, uniform steps) or sway (uses sway_coeff)."},
             "sway_coeff": {"type": "number", "minimum": -1.0, "maximum": 1.5, "description": "Sway Sampling coefficient (used only when t_schedule_mode='sway')."},
             "seconds": {"type": "number", "minimum": 0.5, "maximum": 60.0},
+            "max_seconds": {"type": "number", "minimum": 0.5, "maximum": 60.0, "description": "Bound output to one pass of at most this many seconds (disables auto-splitting)."},
+            "split_long_text": {"type": "boolean", "description": "Automatically split text that exceeds one pass (default true)."},
+            "max_ref_seconds": {"type": "number", "description": "Maximum reference audio duration in seconds (<= 0 disables cap)."},
+            "max_text_len": {"type": "integer", "minimum": 1, "maximum": 4096, "description": "Maximum text tokens (clamped to model limit)."},
+            "max_voice_len": {"type": "integer", "minimum": 1, "maximum": 4096, "description": "Maximum Voice Caption tokens (default 256)."},
+            "max_style_len": {"type": "integer", "minimum": 1, "maximum": 4096, "description": "Maximum Style Caption tokens (default 256)."},
             "speaker_uncond_mode": {"type": "string", "enum": ["mask", "noise"], "description": "Speaker unconditional branch mode (mask or noise)."},
             "speaker_kv_scale": {"type": "number", "minimum": 0.01, "maximum": 10.0},
             "speaker_kv_min_t": {"type": "number", "minimum": 0.0, "maximum": 1.0, "description": "Disable speaker K/V scaling below this flow time (default 0.9)."},
@@ -490,9 +496,11 @@ fn tool_definitions() -> Vec<Value> {
                     "audio_path": {"type": "string", "description": "Reference audio or video file path (relative to the workspace root or absolute). Provide audio_path, audio_paths, or ref_embed."},
                     "audio_paths": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "Multiple reference audio/video/.gguf paths concatenated in order via speech.exe voice (CPU)."},
                     "ref_embed": {"type": "string", "description": "Speaker Inversion embedding (.speaker.safetensors) path converted to a reusable .gguf voice file on CPU."},
-                    "ref_normalize_db": {"type": "number", "description": "Target loudness in LUFS when compiling a .gguf voice file (default: model -16 LUFS)."},
+                    "ref_normalize_db": {"type": ["number", "string"], "description": "Target loudness in LUFS when compiling a .gguf voice file (default: model -16 LUFS), or 'none' to keep original loudness."},
                     "ref_keep_loudness": {"type": "boolean", "description": "Keep original reference loudness instead of normalizing to -16 LUFS."},
-                    "model": {"type": "string", "description": "Model id or alias (default irodori-tts-v5:q5_k)."},
+                    "max_ref_seconds": {"type": "number", "description": "Maximum reference audio duration in seconds (<= 0 removes the 120 s upper cap)."},
+                    "model": {"type": "string", "description": "Model id, alias, or local .gguf path (default irodori-tts-v5:q5_k)."},
+                    "checkpoint": {"type": "string", "description": "Optional local .gguf checkpoint path (overrides model)."},
                     "style_caption": {"type": "string", "description": "Optional Style Caption (Style layer: how the voice speaks; up to 2000 characters)."},
                     "extract_voice": {"type": "boolean", "description": "Run vocal separation to remove music/BGM before saving the reference WAV. Default: true for video files, false for audio files."}
                 }),
@@ -508,7 +516,7 @@ fn tool_definitions() -> Vec<Value> {
                 json!({
                     "voice": {"type": "string", "description": "Voice id or exact voice name."},
                     "name": {"type": "string", "description": "New name (1-80 characters)."},
-                    "model": {"type": "string", "description": "New model id or alias."},
+                    "model": {"type": "string", "description": "New model id, alias, or local .gguf path."},
                     "style_caption": {"type": "string", "description": "New Style Caption (Style layer; empty clears it; up to 2000 characters)."}
                 }),
                 &["voice"],
@@ -547,7 +555,8 @@ fn tool_definitions() -> Vec<Value> {
                 json!({
                     "voice_caption": {"type": "string", "description": "Voice caption (Voice layer: who speaks — age, gender, pitch, resonance, texture), e.g. a calm low male voice."},
                     "style_caption": {"type": "string", "description": "Optional Style Caption for the sample (Style layer)."},
-                    "model": {"type": "string", "description": "Voice-design-capable model id or alias (default irodori-tts-v5:q5_k; pdd-4/pdd-2 also work)."},
+                    "model": {"type": "string", "description": "Voice-design-capable model id, alias, or local .gguf path (default irodori-tts-v5:q5_k; pdd-4/pdd-2 also work)."},
+                    "checkpoint": {"type": "string", "description": "Optional local .gguf checkpoint path (overrides model)."},
                     "candidates": {"type": "integer", "minimum": 1, "maximum": 8, "description": "Number of candidates (default 1)."},
                     "generation": generation_schema()
                 }),
@@ -562,13 +571,15 @@ fn tool_definitions() -> Vec<Value> {
             schema(
                 json!({
                     "text": {"type": "string", "minLength": 1, "maxLength": 100000, "description": format!("Text to speak. Inline tags are written in English, lower case, and are not read aloud: free-form [...] delivery tags (how the following words are spoken, e.g. [calm, measured narration], [shy, breathy]) or event tags (a sound at that point, e.g. [soft inhalation], [pause], [sharp gasp]); scoped tags ({}) enclose the text they affect and nest; an unclosed opening tag applies to the rest of the text. Scoped-tag problems are listed in tag_issues (warnings only).", scoped_tag_list())},
-                    "model": {"type": "string", "description": "Model id or alias. Default: the voice's model when voice is given, otherwise irodori-tts-v5:q5_k."},
+                    "model": {"type": "string", "description": "Model id, alias, or local .gguf path. Default: the voice's model when voice is given, otherwise irodori-tts-v5:q5_k."},
+                    "checkpoint": {"type": "string", "description": "Optional local .gguf checkpoint path (overrides model)."},
                     "voice": {"type": "string", "description": "Registered voice id or exact name. Uses its reference audio, model (unless model is given) and Style Caption (unless style_caption is given)."},
                     "reference_audio": {"type": "string", "description": "Reference audio or video file path (non-WAV is converted to WAV automatically; relative to workspace root or absolute). Cannot be combined with voice_caption. With extract_voice=true (default for video reference_audio) vocals are separated from music/BGM before cloning."},
                     "reference_audios": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "Multiple reference audio/video/.gguf paths concatenated in order via speech.exe voice on CPU."},
                     "ref_embed": {"type": "string", "description": "Speaker Inversion embedding (.speaker.safetensors) path."},
-                    "ref_normalize_db": {"type": "number", "description": "Target loudness in LUFS for reference voice compilation."},
+                    "ref_normalize_db": {"type": ["number", "string"], "description": "Target loudness in LUFS for reference voice compilation, or 'none' to keep original loudness."},
                     "ref_keep_loudness": {"type": "boolean", "description": "Keep original reference loudness instead of normalizing to -16 LUFS."},
+                    "max_ref_seconds": {"type": "number", "description": "Maximum reference audio duration in seconds (<= 0 disables cap)."},
                     "extract_voice": {"type": "boolean", "description": "When reference_audio is used (and voice is not given), run the dedicated vocal-separation circuit to remove music/BGM before cloning. Default: true if reference_audio is a video file, otherwise false."},
                     "voice_caption": {"type": "string", "description": "Voice caption (Voice layer: who speaks — age, gender, pitch, resonance, texture; no reference audio; unsupported by v5-MF)."},
                     "style_caption": {"type": "string", "description": format!("Style Caption (Style layer: how the text is spoken — emotion, attitude, pace, volume, intonation, articulation). Works with any voice source. Official examples: {}", style_example_list())},
@@ -582,6 +593,11 @@ fn tool_definitions() -> Vec<Value> {
                     "num_candidates": {"type": "integer", "minimum": 1, "maximum": 32, "description": "Number of candidates to generate (seed + 100000 * i)."},
                     "chunk_pause_seconds": {"type": "number", "minimum": 0.0, "maximum": 2.0, "description": "Silence inserted between chunks when long text is split (0.0 direct join, 0.3 official)."},
                     "seconds": {"type": "number", "minimum": 0.5, "maximum": 60.0, "description": "Override generation.seconds."},
+                    "max_seconds": {"type": "number", "minimum": 0.5, "maximum": 60.0, "description": "Override generation.max_seconds (disables auto-splitting)."},
+                    "split_long_text": {"type": "boolean", "description": "Override generation.split_long_text (default true)."},
+                    "max_text_len": {"type": "integer", "minimum": 1, "maximum": 4096, "description": "Override generation.max_text_len."},
+                    "max_voice_len": {"type": "integer", "minimum": 1, "maximum": 4096, "description": "Override generation.max_voice_len."},
+                    "max_style_len": {"type": "integer", "minimum": 1, "maximum": 4096, "description": "Override generation.max_style_len."},
                     "duration_scale": {"type": "number", "minimum": 0.5, "maximum": 2.0, "description": "Override generation.duration_scale."},
                     "speed": {"type": "number", "minimum": 0.75, "maximum": 1.5, "description": "Speech speed (FFmpeg atempo). Default 1.0."},
                     "silence": {"type": "number", "minimum": 0.0, "maximum": 10.0, "description": "Trailing silence in seconds. Default 0.0."},
@@ -1027,6 +1043,59 @@ fn resolve_model(raw: &str) -> Result<&'static models::ModelSpec, String> {
     })
 }
 
+fn resolve_model_any(root: &Path, raw: &str) -> Result<models::ResolvedModel, String> {
+    models::resolve_model(root, raw).ok_or_else(|| {
+        let ids: Vec<&str> = models::MODELS.iter().map(|m| m.id).collect();
+        format!(
+            "Unknown model or missing .gguf checkpoint '{}'. Available catalog models: {}",
+            raw.trim(),
+            ids.join(", ")
+        )
+    })
+}
+
+fn parse_ref_normalize_db(args: &Value) -> Result<(Option<f64>, bool), String> {
+    let mut keep = args
+        .get("ref_keep_loudness")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let mut db: Option<f64> = None;
+    match args.get("ref_normalize_db") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(s)) => {
+            let low = s.trim().to_ascii_lowercase();
+            if matches!(low.as_str(), "none" | "null" | "off" | "disable" | "disabled") {
+                keep = true;
+                db = None;
+            } else {
+                let parsed = low
+                    .parse::<f64>()
+                    .map_err(|_| format!("Invalid ref_normalize_db value: {s}"))?;
+                if !parsed.is_finite() {
+                    return Err("ref_normalize_db must be finite.".to_string());
+                }
+                db = Some(parsed);
+            }
+        }
+        Some(Value::Number(n)) => {
+            let v = n
+                .as_f64()
+                .ok_or_else(|| "ref_normalize_db must be a finite number.".to_string())?;
+            if !v.is_finite() {
+                return Err("ref_normalize_db must be finite.".to_string());
+            }
+            db = Some(v);
+        }
+        Some(_) => {
+            return Err("ref_normalize_db must be a number or 'none'.".to_string());
+        }
+    }
+    if keep {
+        db = None;
+    }
+    Ok((db, keep))
+}
+
 fn device_json(d: &Device) -> Value {
     json!({
         "name": d.name,
@@ -1087,6 +1156,12 @@ fn voice_json(root: &Path, v: &Voice) -> Value {
     if let Some(obj) = val.as_object_mut() {
         obj.insert("audio_exists".to_string(), json!(root.join(&v.audio).is_file()));
         obj.insert("style".to_string(), json!(v.style()));
+        if !v.preview_audio.is_empty() {
+            obj.insert(
+                "preview_audio_exists".to_string(),
+                json!(root.join(&v.preview_audio).is_file()),
+            );
+        }
     }
     val
 }
@@ -1500,8 +1575,10 @@ impl McpServer {
                 return Err(format!("Audio/embedding file not found: {}", p.display()));
             }
         }
-        let model_raw = opt_str(args, "model").unwrap_or(models::DEFAULT_MODEL_ID);
-        let spec = resolve_model(model_raw)?;
+        let model_raw = opt_str(args, "checkpoint")
+            .or_else(|| opt_str(args, "model"))
+            .unwrap_or(models::DEFAULT_MODEL_ID);
+        let spec = resolve_model_any(&root, model_raw)?;
         let style = args
             .get("style_caption")
             .and_then(|v| v.as_str())
@@ -1510,8 +1587,13 @@ impl McpServer {
         if style.chars().count() > 2000 {
             return Err("style_caption must be at most 2000 characters.".to_string());
         }
-        let lufs = args.get("ref_normalize_db").and_then(|v| v.as_f64());
-        let keep_loudness = args.get("ref_keep_loudness").and_then(|v| v.as_bool()).unwrap_or(false);
+        let (lufs, keep_loudness) = parse_ref_normalize_db(args)?;
+        let max_ref_seconds = args.get("max_ref_seconds").and_then(|v| v.as_f64());
+        if let Some(cap) = max_ref_seconds {
+            if !cap.is_finite() {
+                return Err("max_ref_seconds must be finite.".to_string());
+            }
+        }
         let extract_voice = args
             .get("extract_voice")
             .and_then(|v| v.as_bool())
@@ -1520,16 +1602,17 @@ impl McpServer {
                     && crate::vocal_extract::default_extract_for_source(&sources[0])
             });
         let mut voices = store::load_voices(&root);
-        let voice = engine::register_voice_from_sources(
+        let voice = engine::register_voice_from_sources_with_cap(
             &root,
             &mut voices,
             &name,
-            spec.id,
+            &spec.id,
             style,
             &sources,
             extract_voice,
             lufs,
             keep_loudness,
+            max_ref_seconds,
             None,
             None,
         )?;
@@ -1552,11 +1635,11 @@ impl McpServer {
             touched = true;
         }
         if let Some(model) = args.get("model").and_then(|v| v.as_str()) {
-            let spec = resolve_model(model)?;
+            let spec = resolve_model_any(&root, model)?;
             if voices[idx].model != spec.id {
                 changed_model_or_style = true;
             }
-            voices[idx].model = spec.id.to_string();
+            voices[idx].model = spec.id;
             touched = true;
         }
         if let Some(style) = args.get("style_caption").and_then(|v| v.as_str()) {
@@ -1634,7 +1717,12 @@ impl McpServer {
     fn tool_design_voice(&mut self, args: &Value) -> Result<Value, String> {
         let root = self.root.clone();
         let settings = Settings::load(&root);
-        let spec = resolve_model(opt_str(args, "model").unwrap_or(models::DEFAULT_MODEL_ID))?;
+        let spec = resolve_model_any(
+            &root,
+            opt_str(args, "checkpoint")
+                .or_else(|| opt_str(args, "model"))
+                .unwrap_or(models::DEFAULT_MODEL_ID),
+        )?;
         if !spec.supports_voice_design {
             return Err(format!(
                 "Model '{}' does not support voice design (voice_caption). Use a standard v5 or PDD model.",
@@ -1676,6 +1764,7 @@ impl McpServer {
                 ref_embed: None,
                 ref_normalize_db: None,
                 ref_keep_loudness: false,
+                max_ref_seconds: generation.max_ref_seconds,
                 extract_ref_voice: false,
                 continuation_wav: None,
                 original_text: None,
@@ -1755,8 +1844,7 @@ impl McpServer {
             }
         }
         let ref_embed: Option<PathBuf> = opt_str(args, "ref_embed").map(|raw| resolve_path(&root, raw));
-        let ref_normalize_db = args.get("ref_normalize_db").and_then(|v| v.as_f64());
-        let ref_keep_loudness = args.get("ref_keep_loudness").and_then(|v| v.as_bool()).unwrap_or(false);
+        let (ref_normalize_db, ref_keep_loudness) = parse_ref_normalize_db(args)?;
         let mut reference_audio: Option<PathBuf> = explicit_ref_audio.clone();
         let voice_arg_used = args.get("voice").and_then(|v| v.as_str()).map(|s| !s.trim().is_empty()).unwrap_or(false);
         let mut voice_model: Option<String> = None;
@@ -1768,11 +1856,12 @@ impl McpServer {
                 style_caption = voice.style().to_string();
             }
         }
-        let model_raw = opt_str(args, "model")
+        let model_raw = opt_str(args, "checkpoint")
+            .or_else(|| opt_str(args, "model"))
             .map(|s| s.to_string())
             .or(voice_model)
             .unwrap_or_else(|| models::DEFAULT_MODEL_ID.to_string());
-        let spec = resolve_model(&model_raw)?;
+        let spec = resolve_model_any(&root, &model_raw)?;
 
         let voice_caption = args
             .get("voice_caption")
@@ -1841,6 +1930,33 @@ impl McpServer {
         }
         if let Some(v) = args.get("seconds").and_then(|v| v.as_f64()) {
             generation.seconds = Some(v);
+        }
+        if let Some(v) = args.get("max_seconds").and_then(|v| v.as_f64()) {
+            generation.max_seconds = Some(v);
+        }
+        if let Some(v) = args.get("split_long_text").and_then(|v| v.as_bool()) {
+            generation.split_long_text = v;
+        }
+        if let Some(v) = args.get("max_ref_seconds").and_then(|v| v.as_f64()) {
+            generation.max_ref_seconds = Some(v);
+        }
+        if let Some(v) = arg_i64(args, "max_text_len") {
+            if v <= 0 {
+                return Err("max_text_len must be a positive integer.".to_string());
+            }
+            generation.max_text_len = Some(v as usize);
+        }
+        if let Some(v) = arg_i64(args, "max_voice_len") {
+            if v <= 0 {
+                return Err("max_voice_len must be a positive integer.".to_string());
+            }
+            generation.max_voice_len = Some(v as usize);
+        }
+        if let Some(v) = arg_i64(args, "max_style_len") {
+            if v <= 0 {
+                return Err("max_style_len must be a positive integer.".to_string());
+            }
+            generation.max_style_len = Some(v as usize);
         }
         if let Some(v) = args.get("duration_scale").and_then(|v| v.as_f64()) {
             generation.duration_scale = v;
@@ -1959,7 +2075,7 @@ impl McpServer {
 
         let mut first_seed = -1i64;
         let mut candidates_out: Vec<Value> = Vec::with_capacity(num_candidates);
-        let mut first_meta: Option<(PathBuf, PathBuf, u64, f64, u32, String, usize)> = None;
+        let mut first_meta: Option<(PathBuf, PathBuf, u64, f64, u32, String, usize, Vec<store::StageTiming>)> = None;
 
         for cand in 0..num_candidates {
             let seed = if cand == 0 {
@@ -1970,7 +2086,7 @@ impl McpServer {
             };
             let job = SynthJob {
                 text: text.clone(),
-                model_id: spec.id.to_string(),
+                model_id: spec.id.clone(),
                 device: device.clone(),
                 voice_caption: voice_caption.clone(),
                 style_caption: style_caption.clone(),
@@ -1979,13 +2095,14 @@ impl McpServer {
                 ref_embed: ref_embed.clone(),
                 ref_normalize_db,
                 ref_keep_loudness,
+                max_ref_seconds: generation.max_ref_seconds,
                 extract_ref_voice,
                 continuation_wav: continuation_wav.clone(),
                 original_text: original_text.clone(),
                 generation: generation.clone(),
                 codec_decoder: codec_decoder.clone(),
                 seed,
-                max_seconds: spec.max_seconds,
+                max_seconds: generation.max_seconds.unwrap_or(spec.max_seconds),
                 chunk_pause_seconds,
             };
             let cancel = Arc::new(AtomicBool::new(false));
@@ -1996,6 +2113,7 @@ impl McpServer {
             if cand == 0 {
                 first_seed = result.seed;
             }
+            let pp_started = Instant::now();
             let raw_name = if num_candidates == 1 { "01.wav".to_string() } else { format!("{:02}.wav", cand + 1) };
             let raw_path = folder.join(raw_name);
             audio::write_wav_pcm24(&raw_path, &result.audio, result.sample_rate)?;
@@ -2026,6 +2144,11 @@ impl McpServer {
                 let duration = audio::wav_duration_seconds(&out_path).unwrap_or(0.0);
                 (size, duration, result.sample_rate)
             };
+            let mut timings = result.timings;
+            timings.push(store::StageTiming {
+                stage: "post_process".to_string(),
+                ms: pp_started.elapsed().as_secs_f64() * 1000.0,
+            });
             let mut cval = json!({
                 "index": cand + 1,
                 "path": out_path.to_string_lossy(),
@@ -2037,10 +2160,14 @@ impl McpServer {
             path_fields(&mut cval, &root, &out_path);
             candidates_out.push(cval);
             if cand == 0 {
-                first_meta = Some((out_path, raw_path, size, duration, out_sr, result.device, chunk_count));
+                first_meta = Some((out_path, raw_path, size, duration, out_sr, result.device, chunk_count, timings));
             }
         }
-        let (out_path, raw_path, size, duration, out_sr, used_device, chunk_count) = first_meta.unwrap();
+        let (out_path, raw_path, size, duration, out_sr, used_device, chunk_count, timings) = first_meta.unwrap();
+        let timings_map: serde_json::Map<String, Value> = timings
+            .iter()
+            .map(|t| (t.stage.clone(), json!((t.ms * 10.0).round() / 10.0)))
+            .collect();
         let mut res = json!({
             "ok": true,
             "path": out_path.to_string_lossy(),
@@ -2053,6 +2180,7 @@ impl McpServer {
             "device": used_device,
             "model": spec.id,
             "chunks_synthesized": chunk_count,
+            "timings_ms": Value::Object(timings_map),
             "text": text,
             "dictionary_applied": apply_dictionary,
             "effects": effects,
@@ -2292,7 +2420,7 @@ impl McpServer {
                         card.voice_id
                     )
                 })?;
-                if models::find_model(&voice.model).is_none() {
+                if models::resolve_model(&root, &voice.model).is_none() {
                     return Err(format!(
                         "Card {ordinal}: voice model '{}' is not supported.",
                         voice.model
@@ -2312,7 +2440,7 @@ impl McpServer {
                 } else {
                     map_model_alias(&card.model_id)
                 };
-                let spec = models::find_model(&mid).ok_or_else(|| {
+                let spec = models::resolve_model(&root, &mid).ok_or_else(|| {
                     format!("Card {ordinal}: unsupported model '{}'.", card.model_id)
                 })?;
                 if card.speaker_mode == "voice_caption" {
@@ -2388,7 +2516,7 @@ impl McpServer {
                         continue;
                     }
                 };
-                let spec = match models::find_model(&voice.model) {
+                let spec = match models::resolve_model(&root, &voice.model) {
                     Some(s) => s,
                     None => {
                         let err = format!("Card {ordinal}: unsupported voice model '{}'.", voice.model);
@@ -2415,7 +2543,7 @@ impl McpServer {
                 } else {
                     map_model_alias(&card.model_id)
                 };
-                let spec = models::find_model(&mid).expect("validated model");
+                let spec = models::resolve_model(&root, &mid).expect("validated model");
                 let is_vd = card.speaker_mode == "voice_caption";
                 (
                     if is_vd { "voice_design" } else { "auto" }.to_string(),
@@ -2498,13 +2626,14 @@ impl McpServer {
                 ref_embed: None,
                 ref_normalize_db: None,
                 ref_keep_loudness: false,
+                max_ref_seconds: run_generation.max_ref_seconds,
                 extract_ref_voice: false,
                 continuation_wav: prev_raw,
                 original_text: prev_text,
                 generation: run_generation.clone(),
                 codec_decoder: codec_decoder.clone(),
                 seed: run_generation.seed,
-                max_seconds: spec.max_seconds,
+                max_seconds: run_generation.max_seconds.unwrap_or(spec.max_seconds),
                 chunk_pause_seconds: settings.chunk_pause_seconds,
             };
 
@@ -2601,6 +2730,7 @@ impl McpServer {
                 export_error: export_error.clone(),
                 signature,
                 candidates: vec![final_path.to_string_lossy().into_owned()],
+                timings: out.timings,
             };
             let mut updated_card = card.clone();
             updated_card.result = Some(card_result);
