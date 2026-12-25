@@ -23,7 +23,7 @@ A native **Rust** Windows desktop app for **Irodori-TTS v5**. The inference engi
   - DeNA PDD-2 (2 steps, F16 / Q8_0) — same as PDD-4, fastest (F16 ~2.85 GB)
 - Features
   - **UI**: 6 languages (Japanese / English / Simplified Chinese / Traditional Chinese / French / Spanish) switchable in Settings with immediate effect and saved to `config/settings.json`; UI scale 100 / 110 / 125 / 150% (applied immediately); bundled Zen Maru Gothic font plus Windows CJK fonts for Chinese
-  - **Audio creation**: three-pane studio editor (left navigation, center script cards with inline text editing, right tools panel for the selected line), speaker selection, style captions with official examples (Style Caption dropdown: all 24 official examples; Voice design dropdown: all 20 official examples — labels are translated into the current UI language, and the applied caption text is Japanese), the official tag helper in the right panel (7 scoped tag buttons in official order + `[...]`; with the cursor inside a scoped tag, pressing the same tag removes it and another tag replaces it, plus a **Remove tag** button for the tag at the cursor or all tags in the selection; autocomplete from the official `docs/tags.csv` with frequency tiers, tag checks and an untagged hint, the official tagged text examples dropdown with 137 examples, plus an official tag/caption guide), continuation from the previous line, speed (FFmpeg atempo), trailing silence, generation settings (CFG, steps, seed, seconds, duration_scale, etc.) in the right panel shared by all cards, automatic long-text splitting on model limits only with a **Split, generate & join** toggle next to **Generate all** and a per-line split button (text exceeding the model's token limit or 60 s one-pass duration is split minimally, synthesized chunk by chunk in order and joined into one audio file; text within limits is never split unless split is requested), auto-save, auto-export
+  - **Audio creation**: three-pane studio editor (left navigation, center script cards with inline text editing, right tools panel for the selected line), speaker selection, style captions with official examples (Style Caption dropdown: all 24 official examples; Voice design dropdown: all 20 official examples — labels are translated into the current UI language, and the applied caption text is Japanese), the official tag helper in the right panel (7 scoped tag buttons in official order + `[...]`; with the cursor inside a scoped tag, pressing the same tag removes it and another tag replaces it, plus a **Remove tag** button for the tag at the cursor or all tags in the selection; autocomplete from the official `docs/tags.csv` with frequency tiers, tag checks and an untagged hint, the official tagged text examples dropdown with 137 examples, plus an official tag/caption guide), continuation from the previous line, speed (FFmpeg atempo), trailing silence, generation settings (CFG, steps, seed, seconds, duration_scale, etc.) in the right panel shared by all cards, automatic long-text splitting on model limits only with a **Split, generate & join** toggle next to **Generate all** (`long_split_enabled`, default `false`) and a per-line split button (text exceeding the model's token limit or 60 s one-pass duration is split minimally, synthesized chunk by chunk in order and joined into one audio file; text within limits is never split unless split is requested), auto-save, auto-export
   - **Voice registration & management**: clone from local audio **or video** (1–120 s), with an optional (default-on in GUI) **dedicated vocal-extraction circuit** that removes music/BGM in a separate process before handing clean vocals to the TTS engine, voice design from captions (generate candidates → pick one to register), edit name/model/style/**avatar image**, replace reference audio, delete
   - **Models**: list/status/download/delete for the 9 models (including full-size F16; Range resume, progress, SHA-256 verification); the bottom of the left menu shows `Models: X / 9` (downloaded count / 9; `モデル: X / 9 種` in Japanese UI) and updates in real time with local file checks
   - **Reading dictionary**: keyboard-driven entry — Enter in Word moves to Reading (or registers when both are filled), Enter in Reading registers and returns to Word, Enter during IME conversion is ignored, clicking an entry loads it for editing; add/update/delete entries in `config/reading_dictionary.json` (tag markup `[...]` / `<soft>` is preserved; spoken text inside a scoped tag `<soft>…</soft>` is still replaced)
@@ -64,7 +64,7 @@ cargo build --release
 copy target\release\irodori-rust.exe .\irodori-rust.exe
 ```
 
-A prebuilt `irodori-rust.exe` is included at the repository root. Requirements to build: Rust 1.99+ (`x86_64-pc-windows-msvc`). `runtime/speech` and `runtime/speech-cuda` (speech.cpp v0.19.0, Vulkan/CPU and CUDA builds) and `assets/fonts` (Zen Maru Gothic) are included in the repository. On an NVIDIA GPU with the CUDA 13 runtime DLLs present (`cudart64_13.dll`, `cublas64_13.dll`, `cublasLt64_13.dll`, found via `CUDA_PATH` or `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64`), the app automatically selects `runtime/speech-cuda/` (`CUDA0`, with `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16` set unless already set). AMD/Intel GPUs and machines without those CUDA DLLs keep using the existing Vulkan/CPU runtime in `runtime/speech/`. FFmpeg is required for speed changes, pitch shifting (`rubberband`), non-WAV audio/video input (video audio-track extraction) and vocal-extraction preprocessing, and MP3 export (`libmp3lame`); the app looks for `ffmpeg.exe` on `PATH` or at `runtime/ffmpeg/bin/ffmpeg.exe`. For Chinese UI text the app loads Windows system fonts (Microsoft YaHei / Microsoft JhengHei) and Segoe UI Symbol for icons at runtime; they are not bundled.
+A prebuilt `irodori-rust.exe` is included at the repository root. Requirements to build: Rust 1.99+ (`x86_64-pc-windows-msvc`). `runtime/speech` and `runtime/speech-cuda` (speech.cpp v0.19.0, Vulkan/CPU and CUDA builds) and `assets/fonts` (Zen Maru Gothic) are included in the repository. On an NVIDIA GPU with the CUDA 13 runtime DLLs present (`cudart64_13.dll`, `cublas64_13.dll`, `cublasLt64_13.dll`, found via `CUDA_PATH` or `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64`), the app automatically selects `runtime/speech-cuda/` (`CUDA0`, with `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16` set unless already set). This bundled CUDA runtime enables CUDA FlashAttention (`ggml_flash_attn_ext`): measured **6–29% faster** end to end and **~698 MiB (~17%) less peak VRAM** on a 60 s input than the two-matrix-product CUDA path (and ~1.38 GiB less than Vulkan on 60 s; see [Vulkan vs CUDA report](md/vulkan-vs-cuda.md) §11 for speed and VRAM figures and VRAM-saving notes). AMD/Intel GPUs and machines without those CUDA DLLs keep using the existing Vulkan/CPU runtime in `runtime/speech/`. FFmpeg is required for speed changes, pitch shifting (`rubberband`), non-WAV audio/video input (video audio-track extraction) and vocal-extraction preprocessing, and MP3 export (`libmp3lame`); the app looks for `ffmpeg.exe` on `PATH` or at `runtime/ffmpeg/bin/ffmpeg.exe`. For Chinese UI text the app loads Windows system fonts (Microsoft YaHei / Microsoft JhengHei) and Segoe UI Symbol for icons at runtime; they are not bundled.
 
 ## Usage
 
@@ -546,7 +546,7 @@ Exact thresholds and processing order:
 
 `get_settings` and `update_settings` return the **`Settings` object directly** in `content[0].text`. They do **not** wrap it in `{ "ok": true, ... }` and there is **no `ok` key** — parse `text` and read the fields directly.
 
-The exact 28 fields:
+The exact 29 fields:
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -563,6 +563,7 @@ The exact 28 fields:
 | `pattern` | string | Filename pattern (default `$連番$_$話者名$_$日付$`; tokens `$連番$` · `$話者名$` · `$テキスト$` · `$日付$`) |
 | `txt` | boolean | Write sidecar `.txt` on export (also used in bundle ZIPs) |
 | `bundle_gap_seconds` | number | Default gap (seconds) between lines in bundle WAVs (0.0–5.0, default `0.0`) |
+| `long_split_enabled` | boolean | Per-line long-text split/generate/join toggle (default `false`; set to `true` and saved automatically when a long line is generated; read via `get_settings` / `get_status`, **not** editable via `update_settings`) |
 | `last_project` | string | Script ID the GUI restores at startup |
 | `http_api_enabled` | boolean | Whether the **GUI** auto-starts its local HTTP API on launch (does **not** start an HTTP server in MCP) |
 | `http_api_port` | integer | HTTP API port (1024–65535, default `9880`) |
@@ -600,7 +601,7 @@ Every tool validates `arguments` strictly against `inputSchema` from `tools/list
 
 - **`get_status`** (read-only)
   - **Arguments**: none (`{}`).
-  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "1.0.3"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 28-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `9` (`models::MODELS.len()`); `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
+  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "1.0.3"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 29-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `9` (`models::MODELS.len()`); `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
     - `engine` is `{speech_cpp_version, loaded_model, devices: [{name, kind, description, total_bytes, free_bytes}]}` on success, or **`{error: "<message>"}`** if engine initialization (`speech.dll` load) fails. Even in that failure case `get_status` returns `isError: false` with `ok: true`.
   - **Notes**: First call loads `speech.dll` (does not load a model yet, so no model VRAM is allocated). Model status queries spawn `speech.exe models --json` briefly.
 
@@ -851,11 +852,11 @@ Stored in `config/reading_dictionary.json` (`{"word": "reading", ...}`), shared 
 
 #### 6.9 Settings (2 tools)
 
-Stored in `config/settings.json`. Return values are the **`Settings` object itself** (28 fields, no `ok` wrapper — see 5.6).
+Stored in `config/settings.json`. Return values are the **`Settings` object itself** (29 fields, no `ok` wrapper — see 5.6).
 
 - **`get_settings`** (read-only)
   - **Arguments**: none.
-  - **Returns**: `Settings` object (28 fields) loaded from `config/settings.json` after validation/normalization.
+  - **Returns**: `Settings` object (29 fields) loaded from `config/settings.json` after validation/normalization.
 
 - **`update_settings`**
   - **Arguments**: **at least one** of the following 22 fields (none → `Provide at least one setting to update.` with `isError: true`).
@@ -885,7 +886,7 @@ Stored in `config/settings.json`. Return values are the **`Settings` object itse
 | `mp3_bit_reservoir` | boolean | — | `true` |
 | `mp3_joint_stereo` | boolean | — | `true` |
 
-  - **Returns**: updated `Settings` object (28 fields).
+  - **Returns**: updated `Settings` object (29 fields).
   - **Notes and warnings**:
     - Unspecified fields keep their current values in `config/settings.json`.
     - Changing `language` does **not** change the running MCP process (it stays English) or an already-running GUI (the GUI picks it up on next launch — and may overwrite it earlier; see **7.3**).

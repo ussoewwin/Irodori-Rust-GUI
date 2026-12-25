@@ -12,7 +12,7 @@ Irodori-Rust-GUI is a native Windows desktop app for running **Irodori-TTS v5** 
 
 - **UI**: Rust + egui (6 UI languages: Japanese / English / Simplified Chinese / Traditional Chinese / French / Spanish; Zen Maru Gothic font bundled, Windows CJK fonts used for Chinese)
 - **Inference engine**: speech.cpp v0.19.0 (GGML / Vulkan / CUDA / CPU, MIT License). On NVIDIA GPUs with the CUDA 13 runtime DLLs, `runtime/speech-cuda/` (`CUDA0`, `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16`, FlashAttention enabled on CUDA) is selected automatically; otherwise `runtime/speech/` (Vulkan/CPU) is used.
-- **Bundled**: `runtime/speech/` (Vulkan/CPU) and `runtime/speech-cuda/` (CUDA) — each with `speech.dll`, `speech.exe`, `ggml*.dll` — fonts, `assets/tags.csv` (official tag list for autocomplete), license notices. On an NVIDIA GPU the app selects `runtime/speech-cuda/` (`CUDA0`, `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16`) when CUDA 13 runtime DLLs are found via `CUDA_PATH` or `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64`; AMD/Intel and machines without those DLLs keep using `runtime/speech/` (Vulkan/CPU).
+- **Bundled**: `runtime/speech/` (Vulkan/CPU) and `runtime/speech-cuda/` (CUDA) — each with `speech.dll`, `speech.exe`, `ggml*.dll` — fonts, `assets/tags.csv` (official tag list for autocomplete), license notices. On an NVIDIA GPU the app selects `runtime/speech-cuda/` (`CUDA0`, `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16`, CUDA FlashAttention enabled) when CUDA 13 runtime DLLs are found via `CUDA_PATH` or `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64` (measured 6–29% faster and ~698 MiB (~17%) less peak VRAM on a 60 s input than the previous matrix-product CUDA path — see [vulkan-vs-cuda.md](vulkan-vs-cuda.md) §11); AMD/Intel and machines without those DLLs keep using `runtime/speech/` (Vulkan/CPU).
 - **Models**: standard v5 (**F16** / Q8_0 / Q5_K, 40 steps), official fast v5-MF (F16 / Q8_0, 4 steps), DeNA distilled PDD-4 / PDD-2 (F16 / Q8_0, 4 / 2 steps) — every family offers full-size non-quantized **F16** as its maximum-quality selection (not capped at Q8_0)
 - **Requirements**: Windows 10 / 11 (64-bit x64), Vulkan-capable GPU (NVIDIA / AMD / Intel) or CPU. Discrete GPUs are preferred automatically
 - **Network**: needed for the initial TTS model download, and on first use of vocal extraction to fetch the vocal-separation model and ONNX Runtime; otherwise works offline
@@ -224,7 +224,7 @@ The Audio tab is a three-pane layout: the **center pane** holds the script toolb
 **Center pane toolbar (fixed above the card list):**
 - **Row 1 (script toolbar)**: `Script name: [ 3-speaker demo ]`, **New script**, **Save**, separator, **↶ Undo**, **↷ Redo** (grayed out when the undo/redo stack is empty).
 - **Row 2 (I/O and bundle buttons)**: **Save input data…**, **Load input data…**, separator, **Save combined WAV…**, **Save combined MP3…**, **Save combined ZIP…**, separator, **■ Stop playback** (stops preview audio playback; model cancellation during generation is done via **Stop** in the top bar). The **Load input data…** dialog opens in the workspace-relative `outputs/text` folder by default.
-- **Row 3 (card operations)**: **+ Add**, **↑ Up**, **↓ Down**, **Duplicate**, **Delete**, separator, **Generate all**, and the **Split, generate & join** checkbox (`long_split_enabled`: enables the per-line split path for generation; long lines enable it automatically — see 6.3). **↑ Up** is disabled on the first card and **Delete** is disabled when only one card exists.
+- **Row 3 (card operations)**: **+ Add**, **↑ Up**, **↓ Down**, **Duplicate**, **Delete**, separator, **Generate all**, and the **Split, generate & join** checkbox (`long_split_enabled`, default `false`: uses the model-limit split path for generation; set to `true` and saved to `config/settings.json` automatically when a line has an estimated duration > 60 s or more than 360 tag-stripped characters — see 6.3). **↑ Up** is disabled on the first card and **Delete** is disabled when only one card exists.
 - **Generation settings (all lines)**: collapsed header at the top of the scroll area (6.4).
 - **Script cards**: every card is listed in order and edited inline. A card shows its `Line N` badge (blue when selected), `Voice: <name> (<model short label>)`, `Status: ...` (colored for Done / Failed), seed and output path when generated, **▶ Play** for the rendered result, the multi-line text box with tag editing / autocomplete / checking, the estimate line (`Est. length: X s / chars excl. tags: N (model limit 60 s)`), and the **Generate this line** / **Split, generate & join** buttons. Click anywhere on a card to select it (the outline and badge turn blue; the right panel and the card-operation buttons follow the selection).
 - Each card corresponds to one synthesis (one line).
@@ -278,8 +278,8 @@ The selected line's inputs live in the **right tools panel** (`Selected: line N`
 
 Long text is split **only when it exceeds the model's limits**:
 - the per-card **Split, generate & join** button forces the split/join path for that card;
-- the **Split, generate & join** checkbox next to **Generate all** (`settings.json` `long_split_enabled`, default `false`) enables the split path for generation (text within the limits is still not split);
-- when any non-empty line exceeds the model limits, generation turns the toggle on automatically.
+- the **Split, generate & join** checkbox next to **Generate all** (`settings.json` `long_split_enabled`, default `false`) enables the split path for generation (text within the model limits is still not split).
+- **Auto-ON rule**: when generation starts, if any non-empty card has an estimated spoken duration above 60 s (`estimate_seconds` with `duration_scale`) **or** more than 360 tag-stripped characters (`plain_length`, via `card_text_is_long`), the app sets `long_split_enabled` to `true` and saves it to `config/settings.json`. This auto-ON check uses the 60 s estimate / 360-character threshold, not the tokenizer's token limit. Once switched on, the checkbox stays checked until you uncheck it manually. Even when the split path is selected (toggle on or auto-ON), lines within both model limits produce a single-pass synthesis (not split).
 
 With the split path active and the text exceeding a limit, the card stays a **single card** (never replaced by multiple cards):
 - **Token limit**: the model's real tokenizer counts tokens (including tags and continuation transcript) by opening the local GGUF via `speech_model_info_open` without loading weights; if the GGUF is not present locally only the duration estimate is used. A split triggers when the count exceeds `max_text_tokens` (1024 measured on Irodori-TTS-v5 F16).
@@ -293,7 +293,7 @@ With the split path active and the text exceeding a limit, the card stays a **si
 
 ### 6.4 Generation settings (shared by all cards)
 
-Expand **`Generation settings (all lines)`** (`▸ Generation settings (all lines)`) in the Editor. Values are stored in the script JSON under `generation` (not in `config/settings.json`).
+Expand **`Generation settings (all lines)`** (`▸ Generation settings (all lines)`) in the Editor — it appears at the top of the center card list and as the bottom collapsible section of the right tools panel. Values are stored in the script JSON under `generation` (not in `config/settings.json`).
 
 | Setting | Default | Range | Description |
 |---|---:|---|---|
@@ -1091,7 +1091,7 @@ Exact thresholds and processing order:
 
 `get_settings` and `update_settings` return the **`Settings` object directly** in `content[0].text`. They do **not** wrap it in `{ "ok": true, ... }` and there is **no `ok` key** — parse `text` and read the fields directly.
 
-The exact 28 fields:
+The exact 29 fields:
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -1108,6 +1108,7 @@ The exact 28 fields:
 | `pattern` | string | Filename pattern (default `$連番$_$話者名$_$日付$`; tokens `$連番$` · `$話者名$` · `$テキスト$` · `$日付$`) |
 | `txt` | boolean | Write sidecar `.txt` on export (also used in bundle ZIPs) |
 | `bundle_gap_seconds` | number | Default gap (seconds) between lines in bundle WAVs (0.0–5.0, default `0.0`) |
+| `long_split_enabled` | boolean | Per-line long-text split/generate/join toggle (default `false`; set to `true` and saved automatically when a long line is generated; read via `get_settings` / `get_status`, **not** editable via `update_settings`) |
 | `last_project` | string | Script ID the GUI restores at startup |
 | `http_api_enabled` | boolean | Whether the **GUI** auto-starts its local HTTP API on launch (does **not** start an HTTP server in MCP) |
 | `http_api_port` | integer | HTTP API port (1024–65535, default `9880`) |
@@ -1145,7 +1146,7 @@ Every tool validates `arguments` strictly against `inputSchema` from `tools/list
 
 - **`get_status`** (read-only)
   - **Arguments**: none (`{}`).
-  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "1.0.3"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 28-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `9` (`models::MODELS.len()`); `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
+  - **Returns**: `ok` (`true`), `server` (`{name: "irodori-rust", version: "1.0.3"}`), `workspace_root` (string), `speech_cpp_version` (string, or `null` if engine init failed), `engine` (see below), `settings` (full 29-field `Settings` object), `counts` (`{voices, models_total, models_fetched, scripts, dictionary_entries}` — `models_total` is `9` (`models::MODELS.len()`); `scripts` counts valid script JSON files readable in `projects/`), `catalog_error` (string or `null`).
     - `engine` is `{speech_cpp_version, loaded_model, devices: [{name, kind, description, total_bytes, free_bytes}]}` on success, or **`{error: "<message>"}`** if engine initialization (`speech.dll` load) fails. Even in that failure case `get_status` returns `isError: false` with `ok: true`.
   - **Notes**: First call loads `speech.dll` (does not load a model yet, so no model VRAM is allocated). Model status queries spawn `speech.exe models --json` briefly.
 
@@ -1396,11 +1397,11 @@ Stored in `config/reading_dictionary.json` (`{"word": "reading", ...}`), shared 
 
 ##### 6.9 Settings (2 tools)
 
-Stored in `config/settings.json`. Return values are the **`Settings` object itself** (28 fields, no `ok` wrapper — see 5.6).
+Stored in `config/settings.json`. Return values are the **`Settings` object itself** (29 fields, no `ok` wrapper — see 5.6).
 
 - **`get_settings`** (read-only)
   - **Arguments**: none.
-  - **Returns**: `Settings` object (28 fields) loaded from `config/settings.json` after validation/normalization.
+  - **Returns**: `Settings` object (29 fields) loaded from `config/settings.json` after validation/normalization.
 
 - **`update_settings`**
   - **Arguments**: **at least one** of the following 22 fields (none → `Provide at least one setting to update.` with `isError: true`).
@@ -1430,7 +1431,7 @@ Stored in `config/settings.json`. Return values are the **`Settings` object itse
 | `mp3_bit_reservoir` | boolean | — | `true` |
 | `mp3_joint_stereo` | boolean | — | `true` |
 
-  - **Returns**: updated `Settings` object (28 fields).
+  - **Returns**: updated `Settings` object (29 fields).
   - **Notes and warnings**:
     - Unspecified fields keep their current values in `config/settings.json`.
     - Changing `language` does **not** change the running MCP process (it stays English) or an already-running GUI (the GUI picks it up on next launch — and may overwrite it earlier; see **7.3**).
@@ -1618,7 +1619,7 @@ When unset, the app searches up to five parent folders of the executable for `ru
 
 | Symptom | Check / action |
 |---|---|
-| GUI fails to start with an initialization error such as `speech.cpp を初期化できません` / `Could not initialize speech.cpp` | Ensure `runtime/speech/speech.dll` and `ggml*.dll` exist with the expected layout. Move `runtime/speech` with the exe |
+| GUI fails to start with an initialization error such as `speech.cpp を初期化できません` / `Could not initialize speech.cpp` | Ensure `runtime/speech/speech.dll` and `ggml*.dll` (and `runtime/speech-cuda/` on NVIDIA CUDA setups) exist with the expected layout. Move `runtime/speech` and `runtime/speech-cuda` with the exe |
 | Model download fails | Check network, free disk space, and `curl.exe`. A leftover `.partial` resumes on retry. On SHA-256 mismatch the partial is deleted. Use Refresh in the Models tab |
 | Generation says a model is not downloaded | Download it from the Models tab (check the voice's model). The CLI attempts automatic download |
 | No GPU found / falls back to CPU | Pick a device explicitly in the top bar (e.g. `Vulkan1` or `CUDA0`), list devices with `irodori-rust.exe devices`, and update the Vulkan driver or the CUDA 13 runtime DLLs |

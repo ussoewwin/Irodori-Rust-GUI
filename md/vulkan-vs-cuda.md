@@ -375,7 +375,7 @@ Attention attention_on(ggml_backend_t backend, int64_t head_dim) {
 }
 ```
 
-### Additional measurements (same GPU, F16 model, bf16 compute type, same reference WAV / seed 42, CLI wall time)
+### Additional measurements — speed (same GPU, F16 model, bf16 compute type, same reference WAV / seed 42, CLI wall time)
 
 | Input | CUDA Products (before) | CUDA FlashAttention (now) | Reduction |
 |---|---:|---:|---:|
@@ -384,15 +384,41 @@ Attention attention_on(ggml_backend_t backend, int64_t head_dim) {
 | Long (231 chars) | 10.545 s (runs 10.86, 10.23) | 7.535 s (runs 7.54, 7.53) | ~29% faster |
 | 60 s fixed | 12.53 s | 9.19 s | ~27% faster |
 
-Per-process peak VRAM (`GPU Process Memory(*)\Dedicated Usage`):
+### VRAM savings
 
-| Input | CUDA Products | CUDA FlashAttention | Difference |
+Per-process peak VRAM (`GPU Process Memory(*)\Dedicated Usage` sampled every 50 ms, peak of the process's own usage):
+
+**Products vs FlashAttention measured in the same series**
+
+| Input | CUDA Products (before) | CUDA FlashAttention (now) | VRAM reduction | Percentage |
+|---|---:|---:|---:|---:|
+| Medium (105 chars) | 3,317.5 MiB | 3,255.5–3,257.5 MiB | ~60–62 MiB | ~1.8% lower |
+| 60 s fixed | 4,119.5 MiB | 3,421.5 MiB | ~698 MiB | ~16.9% lower |
+
+**Reference comparison against Vulkan**
+
+| Input | Vulkan1 (F16, §6.2) | CUDA FlashAttention (current) | Difference (reference) |
 |---|---:|---:|---:|
-| Medium (105 chars) | 3,317.5 MiB | 3,255.5–3,257.5 MiB | ~60 MiB less |
-| 60 s fixed | 4,119.5 MiB | 3,421.5 MiB | ~698 MiB less (~17% less) |
+| Medium (105 chars) | 3,426–3,999 MiB | 3,255.5–3,257.5 MiB | ~169–744 MiB less (cross-series reference) |
+| 60 s fixed | 4,803 MiB | 3,421.5 MiB | ~1,381.5 MiB (~1.35 GiB, 28.8%) less (cross-series reference) |
+
+Note: per-process peak VRAM includes CUDA runtime context and workspace allocations, which fluctuate between runs. The exact saving attributable to FlashAttention is the **same-series Products comparison** (~698 MiB at 60 s, ~60 MiB at 105 chars). §6.2 recorded 3,842 MiB for CUDA Products at 60 s, ~277 MiB below the 4,119.5 MiB Products value in the FlashAttention series, so cross-series numbers above are reference-only.
+
+**Why VRAM is reduced (mechanism)**
+
+- The previous `Attention::Products` path materializes intermediate attention score and probability tensors of shape `[n_kv, n_q]` (all heads) via `mul_mat` and `soft_max_ext`. The size of these matrices grows **quadratically (O(N²))** with sequence length, so they dominate scratch memory on longer inputs.
+- FlashAttention (`ggml_flash_attn_ext`) computes attention in tiles with online softmax updates and never materializes the full score matrix on the GPU. This cuts intermediate/scratch activation memory (and reduces memory bandwidth traffic), which is why the reduction grows with length (~17% at 60 s vs ~1.8% at 105 chars).
+- The F16 model weights (~2,620.3 MiB) themselves are unchanged. Peak VRAM of the 17-char short input was not measured separately in this paired run (short inputs are dominated by fixed CUDA runtime overhead, so the saving is concentrated on medium/long inputs).
+
+**Practical ways to save VRAM in Irodori-Rust-GUI**
+
+- **Enabled automatically**: when `runtime/speech-cuda/` is auto-selected on an NVIDIA GPU, FlashAttention is active with no extra setting (`GGML_CUDA_CUBLAS_COMPUTE_TYPE` is auto-set to `bf16` if unset; an explicit value you set yourself is respected).
+- **Use a smaller quantized model**: model weights occupy less VRAM with quantization. Catalog file sizes are ~2.75 GB for F16, ~1.66 GB for Q8_0, and ~1.25 GB for Q5_K (peak VRAM for Q5_K / Q8_0 is not measured in this report; only F16 is downloaded on the test machine). Choose based on quality vs VRAM/file-size trade-off.
+- **Unload the model from memory when idle**: use **Unload model from memory** in Settings (or MCP `unload_model`) to immediately free the loaded model's VRAM (it reloads on the next generation). This frees VRAM only for the process you invoke it on (GUI or MCP).
+- **Do not keep models loaded in both GUI and MCP on the same GPU**: MCP runs its own `speech.dll` in a separate process, so having models loaded in both places duplicates weight memory. Unload the model on one side, or choose a different `device` (or CPU) if VRAM is tight.
 
 Notes:
 
 - Both series used `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16`. Output WAV byte sizes were identical between Products and FlashAttention in these runs (short 622,124 B; 105 chars 3,335,084 B; 231 chars 6,808,364 B; 60 s 8,640,044 B). The short-case byte size differs from §5.5 (610,604 B), which came from a different compute-type/run series; compare numbers only within the same series.
 - PCM waveforms are **not bit-identical**: relative RMS difference vs signal RMS was about 8.6% (short), 42% (105 chars), 11% (60 s) and 87% (231 chars). Audio quality / listening evaluation was not performed.
-- Conclusion of the addendum: enabling FlashAttention on CUDA gives substantial speedups (6–29%) and lower VRAM on long inputs (about 0.7 GiB less at 60 s), while the generated waveform changes numerically, so listening/quality validation is required before relying on this configuration.
+- Conclusion of the addendum: enabling FlashAttention on CUDA gives substantial speedups (6–29%) and lower VRAM on long inputs (~698 MiB (~16.9%) less at 60 s in the same-series Products comparison; ~1.38 GiB less than Vulkan's 4,803 MiB in cross-series reference), while the generated waveform changes numerically, so listening/quality validation is required before relying on this configuration.

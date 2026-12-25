@@ -182,8 +182,8 @@ Model alias resolution remains shared across GUI, CLI, HTTP and MCP (case-insens
 - English README: [`README.md`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/README.md)
 - Japanese README: [`ja/README.md`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/ja/README.md)
 - Detailed user guides (with matching-language screenshots):
-  - [`docs/USAGE.md`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/docs/USAGE.md) (English)
-  - [`docs/USAGE.ja.md`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/docs/USAGE.ja.md) (Japanese)
+  - [`md/USAGE.md`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/md/USAGE.md) (English)
+  - [`md/USAGE.ja.md`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/md/USAGE.ja.md) (Japanese)
 - Changelog (`v1.0.1` section at the top): [`md/changelog.md`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/md/changelog.md)
 - Licenses: [`LICENSE`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/LICENSE) (MIT) and [`licenses/THIRD-PARTY-NOTICES.md`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/licenses/THIRD-PARTY-NOTICES.md)
 

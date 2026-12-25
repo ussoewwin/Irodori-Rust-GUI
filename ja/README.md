@@ -23,7 +23,7 @@
   - 超高速 PDD-2（2 ステップ・F16 / Q8_0・DeNA 蒸留）— 同上（F16 約 2.85 GB）
 - 機能
   - **UI**: 6 言語（日本語 / English / 简体中文 / 繁體中文 / Français / Español）をオプション設定から即時切替・自動保存。UI の表示倍率（100 / 110 / 125 / 150%・即時反映）、Zen Maru Gothic 同梱＋中国語用に Windows の CJK フォントを利用
-  - **音声作成**: 3 ペイン構成のスタジオエディタ（左ナビ・中央のセリフカード一覧＋インライン文章編集・右の選択セリフ用ツールパネル）、話者選択、話し方（Style Caption・公式例文 24 件を UI 言語別に翻訳表示、ボイスデザインは公式例 20 件を同様に翻訳表示、適用するキャプション文は日本語）、右パネルの公式タグヘルパー（公式順の範囲タグ 7 ボタン＋`[...]`。範囲タグ内にカーソルがある状態で同じタグを押すと解除、別の範囲タグを押すと置き換え、「タグを外す」でカーソル位置のタグまたは選択範囲内のタグをまとめて削除。公式 `docs/tags.csv` からの頻度 tier 付き補完・タグ検査とヒント・公式のタグ付き例文 137 件のドロップダウン・公式仕様のタグ/キャプション解説）、続き生成、話速（FFmpeg atempo）、終了無音、全カード共通の生成設定（CFG、steps、seed、seconds、duration_scale など）を右パネルに配置、長文の自動分割（モデルのトークン上限・1 パス最大秒数 60 秒を超える場合のみ必要最小限に分割し、1 つずつ順番に生成して 1 つの音声ファイルに結合。上限内は分割しない）は「すべて生成」横の「長文を分割・生成・結合」トグルと各カードの同ボタンで制御、台本の自動保存、自動書き出し
+  - **音声作成**: 3 ペイン構成のスタジオエディタ（左ナビ・中央のセリフカード一覧＋インライン文章編集・右の選択セリフ用ツールパネル）、話者選択、話し方（Style Caption・公式例文 24 件を UI 言語別に翻訳表示、ボイスデザインは公式例 20 件を同様に翻訳表示、適用するキャプション文は日本語）、右パネルの公式タグヘルパー（公式順の範囲タグ 7 ボタン＋`[...]`。範囲タグ内にカーソルがある状態で同じタグを押すと解除、別の範囲タグを押すと置き換え、「タグを外す」でカーソル位置のタグまたは選択範囲内のタグをまとめて削除。公式 `docs/tags.csv` からの頻度 tier 付き補完・タグ検査とヒント・公式のタグ付き例文 137 件のドロップダウン・公式仕様のタグ/キャプション解説）、続き生成、話速（FFmpeg atempo）、終了無音、全カード共通の生成設定（CFG、steps、seed、seconds、duration_scale など）を右パネルに配置、長文の自動分割（モデルのトークン上限・1 パス最大秒数 60 秒を超える場合のみ必要最小限に分割し、1 つずつ順番に生成して 1 つの音声ファイルに結合。上限内は分割しない）は「すべて生成」横の「長文を分割・生成・結合」トグル（`long_split_enabled`・既定 `false`）と各カードの同ボタンで制御、台本の自動保存、自動書き出し
   - **声の登録・管理**: 手元の音声・動画（1〜120 秒）からのクローン登録（**人声のみ抽出（BGM・音楽除去）の独立回路を既定 ON で搭載**・TTS エンジンとは別プロセスで実行）、言葉からのボイスデザイン（候補生成 → 選択して登録）、名前・モデル・話し方・**アバター画像**の編集、音声差し替え、削除
   - **モデル**: 9 モデル（フルサイズ F16 を含む）の一覧・取得状況・ダウンロード（Range 再開・進捗・SHA-256 検証）・削除。左メニュー下部の表示は `モデル: X / 9 種`（取得済み数 / 総数）で、ローカルファイルの確認によりリアルタイムに更新されます
   - **読み辞書**: キーボード操作で登録（表記欄で Enter → 読み方欄へ移動、両方入力済みならそのまま登録。読み方欄で Enter → 登録して次の入力へ。IME 変換中の Enter は無視。一覧の語をクリックすると読み込んで編集）。`config/reading_dictionary.json` の登録・更新・削除（タグ表記 `[...]` / `<soft>` は壊さず本文に適用。`<soft>…</soft>` 内の本文も置換対象）
@@ -64,7 +64,7 @@ cargo build --release
 copy target\release\irodori-rust.exe .\irodori-rust.exe
 ```
 
-ビルド済みの `irodori-rust.exe` をリポジトリ直下に同梱しています。ビルド要件: Rust 1.99+（`x86_64-pc-windows-msvc`）。`runtime/speech` と `runtime/speech-cuda`（speech.cpp v0.19.0 の Vulkan/CPU 版と CUDA 版）と `assets/fonts`（Zen Maru Gothic）はリポジトリに同梱済みです。NVIDIA GPU があり CUDA 13 のランタイム DLL（`cudart64_13.dll`・`cublas64_13.dll`・`cublasLt64_13.dll`）を `CUDA_PATH` または `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64` から見つけられる場合、アプリは `runtime/speech-cuda/` を自動選択し `CUDA0` で実行します（`GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16` を未設定時のみ自動設定）。AMD/Intel GPU や CUDA DLL が無い環境は従来どおり `runtime/speech/` の Vulkan/CPU 版を使います。FFmpeg は話速変更・高さ変更（`rubberband`）・非 WAV 音声・動画入力（動画の音声トラック抽出）・人声分離の前処理・MP3 出力（`libmp3lame`）のときに使用し、`PATH` 上の `ffmpeg.exe` または `runtime/ffmpeg/bin/ffmpeg.exe` を探します。中国語表示では Windows のシステムフォント（Microsoft YaHei / Microsoft JhengHei）とアイコン用に Segoe UI Symbol を実行時に読み込みます（同梱なし）。
+ビルド済みの `irodori-rust.exe` をリポジトリ直下に同梱しています。ビルド要件: Rust 1.99+（`x86_64-pc-windows-msvc`）。`runtime/speech` と `runtime/speech-cuda`（speech.cpp v0.19.0 の Vulkan/CPU 版と CUDA 版）と `assets/fonts`（Zen Maru Gothic）はリポジトリに同梱済みです。NVIDIA GPU があり CUDA 13 のランタイム DLL（`cudart64_13.dll`・`cublas64_13.dll`・`cublasLt64_13.dll`）を `CUDA_PATH` または `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64` から見つけられる場合、アプリは `runtime/speech-cuda/` を自動選択し `CUDA0` で実行します（`GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16` を未設定時のみ自動設定）。AMD/Intel GPU や CUDA DLL が無い環境は従来どおり `runtime/speech/` の Vulkan/CPU 版を使います。 この CUDA ランタイムは CUDA で FlashAttention（`ggml_flash_attn_ext`）を有効にしており、行列積経路と比べて **6〜29% 高速**・60 秒入力でピーク VRAM が **約 698 MiB（約 17%）削減**（Vulkan 比では約 1.38 GiB 削減）を実測しています（速度と VRAM の実測値・VRAM 節約の解説は [md/vulkan-vs-cuda.ja.md](../md/vulkan-vs-cuda.ja.md) §11 を参照）。FFmpeg は話速変更・高さ変更（`rubberband`）・非 WAV 音声・動画入力（動画の音声トラック抽出）・人声分離の前処理・MP3 出力（`libmp3lame`）のときに使用し、`PATH` 上の `ffmpeg.exe` または `runtime/ffmpeg/bin/ffmpeg.exe` を探します。中国語表示では Windows のシステムフォント（Microsoft YaHei / Microsoft JhengHei）とアイコン用に Segoe UI Symbol を実行時に読み込みます（同梱なし）。
 
 ## 実行
 
@@ -549,7 +549,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 
 `get_settings` と `update_settings` は、**他のツールの `{ "ok": true, ... }` 形式とは異なり、`Settings` のフィールドを直接トップレベルに持つ JSON オブジェクトをそのまま `content[0].text` に返します（`ok` キーや `settings` というラッパーキーはありません）**。
 
-返るオブジェクトの全フィールド（28 項目）:
+返るオブジェクトの全フィールド（29 項目）:
 
 | フィールド | 型 | 内容 |
 |---|---|---|
@@ -566,6 +566,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 | `pattern` | string | ファイル名パターン（既定 `$連番$_$話者名$_$日付$`。使用可能トークン: `$連番$`・`$話者名$`・`$テキスト$`・`$日付$`） |
 | `txt` | boolean | 書き出し時に同名 `.txt` を保存するか（ZIP まとめにも適用） |
 | `bundle_gap_seconds` | number | まとめ WAV のセリフ間の無音秒数（0.0〜5.0・既定 0.0） |
+| `long_split_enabled` | boolean | セリフごとの長文分割・生成・結合トグル（既定 `false`。長いセリフの生成時に自動で `true` になり設定ファイルへ保存されます。`get_settings` / `get_status` で読めますが、`update_settings` では変更できません） |
 | `last_project` | string | GUI が起動時に復元する台本 ID |
 | `http_api_enabled` | boolean | **GUI 起動時**にローカル HTTP API を自動開始するか（※ MCP サーバー自身を HTTP 起動する項目ではありません） |
 | `http_api_port` | integer | HTTP API ポート（1024〜65535・既定 9880） |
@@ -602,7 +603,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 
 - **`get_status`**（読み取り専用）
   - **引数**: なし（`{}` を送ります）。
-  - **戻り値**: `ok` (`true`)、`server` (`{name: "irodori-rust", version: "1.0.3"}`)、`workspace_root` (string)、`speech_cpp_version` (string・エンジン初期化失敗時は `null`)、`engine`（下記）、`settings`（`Settings` 全 28 フィールドのオブジェクト）、`counts`（`{voices, models_total, models_fetched, scripts, dictionary_entries}`（`models_total` は `models::MODELS.len()`＝**9**）・`scripts` は `projects/*.json` の数）、`catalog_error` (string または `null`・`speech.exe` のカタログ取得に失敗した場合の理由)。
+  - **戻り値**: `ok` (`true`)、`server` (`{name: "irodori-rust", version: "1.0.3"}`)、`workspace_root` (string)、`speech_cpp_version` (string・エンジン初期化失敗時は `null`)、`engine`（下記）、`settings`（`Settings` 全 29 フィールドのオブジェクト）、`counts`（`{voices, models_total, models_fetched, scripts, dictionary_entries}`（`models_total` は `models::MODELS.len()`＝**9**）・`scripts` は `projects/*.json` の数）、`catalog_error` (string または `null`・`speech.exe` のカタログ取得に失敗した場合の理由)。
     - `engine` は成功時 `{speech_cpp_version, loaded_model, devices: [{name, kind, description, total_bytes, free_bytes}]}`、エンジン初期化（`speech.dll` のロード等）に失敗した場合は **`{error: "<エラーメッセージ>"}`** になります。この場合も `get_status` 自体は `isError: false` で `ok: true` を返します（初期化に失敗しても状態確認ツール自体は落とさない作りです）。
   - **補足**: 初回呼び出しで `speech.dll` をロードします（`speech.dll` が見つからない環境では `engine` が `{error: ...}` になります）。またモデルカタログの状態を調べるため `speech.exe` をサブプロセスで実行します。
 
@@ -858,7 +859,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 
 - **`get_settings`**（読み取り専用）
   - **引数**: なし。
-  - **戻り値**: `Settings` の全 28 フィールドを直接持つ JSON オブジェクト（`config/settings.json` を読み、値の検証・正規化を行ったもの）。
+  - **戻り値**: `Settings` の全 29 フィールドを直接持つ JSON オブジェクト（`config/settings.json` を読み、値の検証・正規化を行ったもの）。
 
 - **`update_settings`**
   - **引数**: 以下の 22 フィールドのうち **1 つ以上を指定**します（1 つも指定しない場合は `Provide at least one setting to update.` で `isError`）。
@@ -888,7 +889,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 | `mp3_bit_reservoir` | boolean | — | `true` |
 | `mp3_joint_stereo` | boolean | — | `true` |
 
-  - **戻り値**: 更新後の `Settings` オブジェクト本体（28 フィールド）。
+  - **戻り値**: 更新後の `Settings` オブジェクト本体（29 フィールド）。
   - **補足・重要な注意**:
     - 指定しなかったフィールドは `config/settings.json` の現在値を保持します。
     - **`language` を更新しても、起動中の MCP サーバーや GUI の表示言語は即座には変わりません**（GUI は次回起動時に反映します。また GUI を開いたままだと GUI 側の自動保存で上書きされることがあります。後述の「7.3 GUI との競合」を必ず読んでください）。

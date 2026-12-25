@@ -12,7 +12,7 @@ Irodori-Rust-GUI は、**Irodori-TTS v5** 系の音声合成モデルをロー�
 
 - **UI**: Rust + egui（UI 言語 6 種: 日本語 / English / 简体中文 / 繁體中文 / Français / Español・Zen Maru Gothic 同梱）
 - **推論エンジン**: speech.cpp v0.19.0（GGML / Vulkan / CUDA / CPU、MIT License）。NVIDIA GPU 環境で CUDA 13 ランタイム DLL があるときは `runtime/speech-cuda/`（`CUDA0`・`GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16`・CUDA で FlashAttention を有効化）を自動選択し、それ以外は `runtime/speech/`（Vulkan/CPU）を使います。
-- **同梱物**: `runtime/speech/`（Vulkan/CPU 版）と `runtime/speech-cuda/`（CUDA 版）の `speech.dll`・`speech.exe`・`ggml*.dll`、フォント、`assets/tags.csv`（タグ補完用の公式タグ一覧）、各ライセンス。NVIDIA GPU 環境で `CUDA_PATH` または `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64` から CUDA 13 ランタイム DLL（`cudart64_13.dll`・`cublas64_13.dll`・`cublasLt64_13.dll`）を見つけられると `runtime/speech-cuda/` を自動選択し `CUDA0` で実行します（`GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16` を未設定時のみ設定）。AMD/Intel や CUDA DLL が無い環境は従来どおり `runtime/speech/`（Vulkan/CPU）を使います。
+- **同梱物**: `runtime/speech/`（Vulkan/CPU 版）と `runtime/speech-cuda/`（CUDA 版）の `speech.dll`・`speech.exe`・`ggml*.dll`、フォント、`assets/tags.csv`（タグ補完用の公式タグ一覧）、各ライセンス。同梱 CUDA ランタイムは CUDA で FlashAttention を有効にしており、行列積経路比で 6〜29% 高速・60 秒入力でピーク VRAM が約 698 MiB（約 17%）削減（Vulkan 比では約 1.38 GiB 削減）を実測しています（[vulkan-vs-cuda.ja.md](vulkan-vs-cuda.ja.md) §11）。NVIDIA GPU 環境で `CUDA_PATH` または `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64` から CUDA 13 ランタイム DLL（`cudart64_13.dll`・`cublas64_13.dll`・`cublasLt64_13.dll`）を見つけられると `runtime/speech-cuda/` を自動選択し `CUDA0` で実行します（`GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16` を未設定時のみ設定）。AMD/Intel や CUDA DLL が無い環境は従来どおり `runtime/speech/`（Vulkan/CPU）を使います。
 - **対応モデル**: 標準 v5（**F16** / Q8_0 / Q5_K・40ステップ）、公式高速 v5-MF（F16 / Q8_0・4ステップ）、DeNA 蒸留 PDD-4 / PDD-2（F16 / Q8_0・4 / 2ステップ）— **すべての系統で Q8_0 ではなく非量子化のフルサイズ F16（最大精度）を選択可能**
 - **動作環境**: Windows 10 / 11（64bit x64）、Vulkan 対応 GPU（NVIDIA / AMD / Intel）または CPU。GPU は自動選択（外付け GPU 優先）
 - **ネットワーク**: TTS モデルの初回ダウンロード時、および人声抽出（BGM 除去）機能を初めて使うときの人声分離モデルと ONNX Runtime の取得時に必要。それ以外はオフラインで動作します
@@ -230,7 +230,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 **中央ペインのツールバー（カード一覧の上に固定）:**
 - **1 段目（台本の管理）**: `台本名: [ 3話者のデモ会話 ]`、**新規台本**、**保存**、区切り線、**↶ 元に戻す**、**↷ やり直し**（履歴がないときは薄いグレーで押せません）。
 - **2 段目（入出力・まとめ保存・再生停止）**: **入力データを保存…**、**入力データを読み込む…**、区切り線、**まとめWAV保存…**、**まとめMP3保存…**、**まとめZIP保存…**、区切り線、**■ 再生停止**（試聴再生を止めます。生成中のモデル停止は上部バーの「停止」ボタン）。**入力データを読み込む…** のダイアログはワークスペース相対の `outputs/text` フォルダから始まります。
-- **3 段目（カードの操作）**: **＋ 追加**、**↑ 上へ**、**↓ 下へ**、**複製**、**削除**、区切り線、**すべて生成**、**長文を分割・生成・結合** チェックボックス（`long_split_enabled`：生成時に各セリフの分割処理を有効にします。モデル上限を超えるセリフがあると自動で ON になります。6.3 参照）。**↑ 上へ** は先頭カードで、**削除** はカードが 1 枚のとき無効です。
+- **3 段目（カードの操作）**: **＋ 追加**、**↑ 上へ**、**↓ 下へ**、**複製**、**削除**、区切り線、**すべて生成**、**長文を分割・生成・結合** チェックボックス（`long_split_enabled`・既定 `false`：生成時にモデル上限ベースの分割処理を有効にします。推定読み上げ時間が 60 秒超のセリフ、またはタグ除外文字数が 360 文字を超えるセリフがあると自動で ON になり `config/settings.json` に保存されます。6.3 参照）。**↑ 上へ** は先頭カードで、**削除** はカードが 1 枚のとき無効です。
 - **生成設定（全カード共通）**: スクロール領域の先頭にある折りたたみ（6.4）。
 - **セリフカード**: すべてのカードが順に並び、その場で文章を編集できます。カードには `セリフ N` バッジ（選択中は青）、`話者: <名前>（<モデル短縮名>）`、`状態: ...`（完了は緑・失敗は赤）、生成済みなら seed と出力パス、**▶ 再生**、タグ編集・補完・検査付きの複数行テキスト欄、`推定長: X 秒 ／ タグ除外文字数: N（モデル上限 60 秒）`、**このセリフを生成**／**長文を分割・生成・結合** ボタンが表示されます。カードをクリックすると選択され（枠とバッジが青くなる）、右パネルとカード操作ボタンはそのカードに対して働きます。
 - カードは 1 枚が 1 回の合成（1 セリフ）に対応します。
@@ -284,8 +284,8 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 長文は**モデルの上限を超える場合のみ**分割します。分割経路に入る条件は次の 3 つです:
 - 各カードの **長文を分割・生成・結合** ボタン（そのカードを強制的に分割・結合経路で処理）
-- **すべて生成** の横の **長文を分割・生成・結合** チェックボックス（`settings.json` の `long_split_enabled`・既定 `false`）を ON にして生成（上限内の文章は分割されません）
-- 空でないセリフのいずれかがモデル上限を超える場合、生成開始時にチェックが自動で ON になります
+- **すべて生成** の横の **長文を分割・生成・結合** チェックボックス（`settings.json` の `long_split_enabled`・既定 `false`）を ON にして生成（モデル上限内の文章は分割されません）。
+- **自動で ON になる条件**: 生成開始時に、空でないカードのどれかが推定読み上げ時間 60 秒超（`estimate_seconds` に `duration_scale` を掛けた値）**またはタグ除外文字数 360 文字超**（`plain_length`・コード上の `card_text_is_long`）を満たす場合、アプリが `long_split_enabled` を `true` にして `config/settings.json` に保存します。この自動 ON 判定はトークン上限ではなく 60 秒の推定／360 文字のしきい値です。一度 ON になると手動で外すまでチェックが残ります。また、分割経路に入ってもモデルの両方の上限内にある文章は 1 パスで生成されます（分割されません）。
 
 分割経路が有効で、かつ文章が上限を超えるとき、カードは**1 枚のまま**（複数カードに分割されません）で次のように処理します:
 - **トークン上限**: ローカルの GGUF をモデル重みをロードせずに開き（`speech_model_info_open`）、モデルの実トークナイザでトークン数（タグ・続き生成時の前文も含む）を計測します。GGUF がローカルに無い場合は推定時間だけで判定します。`max_text_tokens`（Irodori-TTS-v5 F16 の実測で 1024）を超えると分割します。
@@ -299,7 +299,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 ### 6.4 生成設定（全カード共通）
 
-図の「▸ 生成設定（全カード共通）」をクリックして展開すると設定できます（テーブルでは「計算回数 steps」「シード seed」「長さ秒 seconds」にチェックを入れて有効化します）。数値は `config/settings.json` ではなく台本 JSON の `generation` に保存されます。
+中央ペインの一覧上部の「▸ 生成設定（全カード共通）」または右ツールパネル最下部の「▸ 生成設定（全カード共通）」をクリックして展開すると設定できます（テーブルでは「計算回数 steps」「シード seed」「長さ秒 seconds」にチェックを入れて有効化します）。数値は `config/settings.json` ではなく台本 JSON の `generation` に保存されます。
 
 | 設定 | 既定値 | 範囲 | 説明 |
 |---|---:|---|---|
@@ -1104,7 +1104,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 
 `get_settings` と `update_settings` は、**他のツールの `{ "ok": true, ... }` 形式とは異なり、`Settings` のフィールドを直接トップレベルに持つ JSON オブジェクトをそのまま `content[0].text` に返します（`ok` キーや `settings` というラッパーキーはありません）**。
 
-返るオブジェクトの全フィールド（28 項目）:
+返るオブジェクトの全フィールド（29 項目）:
 
 | フィールド | 型 | 内容 |
 |---|---|---|
@@ -1121,6 +1121,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 | `pattern` | string | ファイル名パターン（既定 `$連番$_$話者名$_$日付$`。使用可能トークン: `$連番$`・`$話者名$`・`$テキスト$`・`$日付$`） |
 | `txt` | boolean | 書き出し時に同名 `.txt` を保存するか（ZIP まとめにも適用） |
 | `bundle_gap_seconds` | number | まとめ WAV のセリフ間の無音秒数（0.0〜5.0・既定 0.0） |
+| `long_split_enabled` | boolean | セリフごとの長文分割・生成・結合トグル（既定 `false`。長いセリフの生成時に自動で `true` になり設定ファイルへ保存されます。`get_settings` / `get_status` で読めますが、`update_settings` では変更できません） |
 | `last_project` | string | GUI が起動時に復元する台本 ID |
 | `http_api_enabled` | boolean | **GUI 起動時**にローカル HTTP API を自動開始するか（※ MCP サーバー自身を HTTP 起動する項目ではありません） |
 | `http_api_port` | integer | HTTP API ポート（1024〜65535・既定 9880） |
@@ -1157,7 +1158,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 
 - **`get_status`**（読み取り専用）
   - **引数**: なし（`{}` を送ります）。
-  - **戻り値**: `ok` (`true`)、`server` (`{name: "irodori-rust", version: "1.0.3"}`)、`workspace_root` (string)、`speech_cpp_version` (string・エンジン初期化失敗時は `null`)、`engine`（下記）、`settings`（`Settings` 全 28 フィールドのオブジェクト）、`counts`（`{voices, models_total, models_fetched, scripts, dictionary_entries}`（`models_total` は `models::MODELS.len()`＝**9**）・`scripts` は `projects/*.json` の数）、`catalog_error` (string または `null`・`speech.exe` のカタログ取得に失敗した場合の理由)。
+  - **戻り値**: `ok` (`true`)、`server` (`{name: "irodori-rust", version: "1.0.3"}`)、`workspace_root` (string)、`speech_cpp_version` (string・エンジン初期化失敗時は `null`)、`engine`（下記）、`settings`（`Settings` 全 29 フィールドのオブジェクト）、`counts`（`{voices, models_total, models_fetched, scripts, dictionary_entries}`（`models_total` は `models::MODELS.len()`＝**9**）・`scripts` は `projects/*.json` の数）、`catalog_error` (string または `null`・`speech.exe` のカタログ取得に失敗した場合の理由)。
     - `engine` は成功時 `{speech_cpp_version, loaded_model, devices: [{name, kind, description, total_bytes, free_bytes}]}`、エンジン初期化（`speech.dll` のロード等）に失敗した場合は **`{error: "<エラーメッセージ>"}`** になります。この場合も `get_status` 自体は `isError: false` で `ok: true` を返します（初期化に失敗しても状態確認ツール自体は落とさない作りです）。
   - **補足**: 初回呼び出しで `speech.dll` をロードします（`speech.dll` が見つからない環境では `engine` が `{error: ...}` になります）。またモデルカタログの状態を調べるため `speech.exe` をサブプロセスで実行します。
 
@@ -1413,7 +1414,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 
 - **`get_settings`**（読み取り専用）
   - **引数**: なし。
-  - **戻り値**: `Settings` の全 28 フィールドを直接持つ JSON オブジェクト（`config/settings.json` を読み、値の検証・正規化を行ったもの）。
+  - **戻り値**: `Settings` の全 29 フィールドを直接持つ JSON オブジェクト（`config/settings.json` を読み、値の検証・正規化を行ったもの）。
 
 - **`update_settings`**
   - **引数**: 以下の 22 フィールドのうち **1 つ以上を指定**します（1 つも指定しない場合は `Provide at least one setting to update.` で `isError`）。
@@ -1443,7 +1444,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 | `mp3_bit_reservoir` | boolean | — | `true` |
 | `mp3_joint_stereo` | boolean | — | `true` |
 
-  - **戻り値**: 更新後の `Settings` オブジェクト本体（28 フィールド）。
+  - **戻り値**: 更新後の `Settings` オブジェクト本体（29 フィールド）。
   - **補足・重要な注意**:
     - 指定しなかったフィールドは `config/settings.json` の現在値を保持します。
     - **`language` を更新しても、起動中の MCP サーバーや GUI の表示言語は即座には変わりません**（GUI は次回起動時に反映します。また GUI を開いたままだと GUI 側の自動保存で上書きされることがあります。後述の「7.3 GUI との競合」を必ず読んでください）。
@@ -1638,7 +1639,7 @@ Irodori-Rust-GUI/
 
 | 症状 | 確認・対処 |
 |---|---|
-| `speech.cpp を初期化できません` / `Could not initialize speech.cpp` で GUI が起動しない | `runtime/speech/speech.dll` と `ggml*.dll` が exe と同じ構成で存在するか確認。フォルダを移動した場合は `runtime/speech` も一緒に置く |
+| `speech.cpp を初期化できません` / `Could not initialize speech.cpp` で GUI が起動しない | `runtime/speech/speech.dll` と `ggml*.dll`（NVIDIA CUDA 構成では `runtime/speech-cuda/` も）が exe と同じ構成で存在するか確認。フォルダを移動した場合は `runtime/speech` と `runtime/speech-cuda` も一緒に置く |
 | モデルのダウンロードに失敗する | ネットワーク、ディスク空き容量、`curl.exe` の有無を確認。`.partial` が残っている場合は再実行で再開。SHA-256 不一致時は `.partial` が削除されます。GUI の「モデル」タブ→更新で状態を再取得 |
 | 生成しようとすると「未ダウンロード」エラー | モデルタブで該当モデルをダウンロードする（話者のモデルを確認）。CLI は自動ダウンロードを試みます |
 | 実行機器が見つからない・CPU になる | トップバーの実行機器で明示指定（例: `Vulkan1`／`CUDA0`）。`irodori-rust.exe devices` で一覧を確認。Vulkan ドライバまたは CUDA 13 ランタイム DLL を確認 |

@@ -182,8 +182,8 @@ Client configuration example (replace `<path-to-Irodori-Rust>` with your local r
 - English README: [`README.md`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/README.md)
 - Japanese README: [`ja/README.md`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/ja/README.md)
 - Detailed user guides (UI screenshots, all settings, HTTP / MCP / CLI / data formats, troubleshooting):
-  - [`docs/USAGE.md`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/docs/USAGE.md) (English)
-  - [`docs/USAGE.ja.md`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/docs/USAGE.ja.md) (Japanese)
+  - [`md/USAGE.md`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/md/USAGE.md) (English)
+  - [`md/USAGE.ja.md`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/md/USAGE.ja.md) (Japanese)
 - Changelog: [`md/changelog.md`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/md/changelog.md)
 - UI screenshots in `docs/images/en/` and `docs/images/ja/` were retaken on the current MP3 UI (`v1.0.0` title bar, `Save combined MP3…` / `まとめMP3保存…` buttons, 9-model navigation, and `06-settings.png` showing `Output format: MP3` with the MP3 quality panel).
 - Licenses: [`LICENSE`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/LICENSE) (MIT) and [`licenses/THIRD-PARTY-NOTICES.md`](https://github.com/ussoewwin/Irodori-Rust-GUI/blob/main/licenses/THIRD-PARTY-NOTICES.md)
