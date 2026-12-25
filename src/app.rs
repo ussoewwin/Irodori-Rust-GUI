@@ -1872,7 +1872,7 @@ impl App {
                 optional_f64(ui, t("参照上限秒数（0以下で無制限）"), &mut self.new_voice_max_ref_seconds, -1.0, 3600.0, 30.0);
                 ui.checkbox(&mut self.voice_extract_clean, t("人声のみ抽出（BGM・音楽を除去）"));
                 if self.voice_extract_clean {
-                    ui.small(t("人声のみ抽出（BGM・音楽を除去）して登録します。初回は人声分離モデル（約316MB）とランタイムを自動取得し、処理に数十秒かかります。"));
+                    ui.small(t("人声のみ抽出（BGM・音楽を除去）して登録します。初回は高精度 Mel-Band-RoFormer 分離モデル（約472MB）と ONNX Runtime を自動取得します（GPU/CPU 自動切替）。"));
                 } else {
                     ui.small(t("動画ファイルを選ぶと音声トラックを自動抽出します（WAV・MP3 等の音声ファイルもそのまま指定可）。"));
                 }

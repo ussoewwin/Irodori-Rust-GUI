@@ -243,6 +243,480 @@ pub fn normalize_to_wav_with_limit(
     }
 }
 
+/// DACVAE codec constants used by `speech.cpp` (48 kHz, hop 1920 = 25 frames/s).
+pub const SPEECH_CODEC_SAMPLE_RATE: u32 = 48_000;
+pub const SPEECH_CODEC_HOP: usize = 1920;
+/// Conservative ceiling (2975 frames) vs `speech.cpp`'s hard 3000-frame / 120.0 s limit.
+pub const DEFAULT_SPEECH_REF_MAX_SECONDS: f64 = 119.0;
+/// Extra frame margin reserved per separate WAV clip encoded by the codec.
+const PER_CLIP_FRAME_OVERHEAD: usize = 4;
+
+/// Conservatively estimate DACVAE codec frames produced for `sample_count` mono samples at `sample_rate`.
+pub fn estimate_codec_frames(sample_count: usize, sample_rate: u32) -> usize {
+    if sample_count == 0 || sample_rate == 0 {
+        return 0;
+    }
+    let s48 = ((sample_count as u128) * (SPEECH_CODEC_SAMPLE_RATE as u128) + (sample_rate as u128) - 1)
+        / (sample_rate as u128);
+    let frames = ((s48 + (SPEECH_CODEC_HOP as u128) - 1) / (SPEECH_CODEC_HOP as u128)) as usize;
+    frames + PER_CLIP_FRAME_OVERHEAD
+}
+
+fn frame_rms_db(samples: &[f32], start: usize, len: usize) -> f64 {
+    let end = (start + len).min(samples.len());
+    if end <= start {
+        return -180.0;
+    }
+    let mut sum_sq = 0.0_f64;
+    for &x in &samples[start..end] {
+        let xf = x as f64;
+        sum_sq += xf * xf;
+    }
+    let rms = (sum_sq / (end - start) as f64).sqrt();
+    20.0 * rms.max(1e-9).log10()
+}
+
+fn append_with_fades(
+    out: &mut Vec<f32>,
+    src: &[f32],
+    start: usize,
+    end: usize,
+    fade_len: usize,
+    fade_in: bool,
+    fade_out: bool,
+) {
+    let len = end.saturating_sub(start);
+    if len == 0 {
+        return;
+    }
+    let eff_fade = fade_len.min(len / 2);
+    let base = out.len();
+    out.extend_from_slice(&src[start..end]);
+    if eff_fade > 1 {
+        let denom = (eff_fade - 1) as f64;
+        if fade_in {
+            for k in 0..eff_fade {
+                let w = (0.5 * (1.0 - (std::f64::consts::PI * k as f64 / denom).cos())) as f32;
+                out[base + k] *= w;
+            }
+        }
+        if fade_out {
+            for k in 0..eff_fade {
+                let w = (0.5 * (1.0 - (std::f64::consts::PI * k as f64 / denom).cos())) as f32;
+                out[base + len - 1 - k] *= w;
+            }
+        }
+    }
+}
+
+/// Compact dead silence and long silent gaps (e.g., after BGM removal) while preserving
+/// natural speech onset consonants (`120 ms` lead-in), tails (`180 ms`), and short breaths.
+pub fn compact_silence_for_reference(samples: &[f32], sample_rate: u32) -> Vec<f32> {
+    if samples.is_empty() || sample_rate == 0 {
+        return samples.to_vec();
+    }
+    let win = (sample_rate as usize / 50).max(1); // 20 ms
+    let hop = (sample_rate as usize / 100).max(1); // 10 ms
+    if samples.len() < win * 2 {
+        return samples.to_vec();
+    }
+    let n_frames = (samples.len().saturating_sub(win)) / hop + 1;
+    let mut dbs = Vec::with_capacity(n_frames);
+    let mut nonzero_dbs = Vec::new();
+    for f in 0..n_frames {
+        let db = frame_rms_db(samples, f * hop, win);
+        dbs.push(db);
+        if db > -80.0 {
+            nonzero_dbs.push(db);
+        }
+    }
+    if nonzero_dbs.is_empty() {
+        return samples.to_vec();
+    }
+    nonzero_dbs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let p85_idx = ((nonzero_dbs.len() - 1) as f64 * 0.85).round() as usize;
+    let speech_ref_db = nonzero_dbs[p85_idx].clamp(-36.0, -6.0);
+    let threshold_db = (speech_ref_db - 28.0).max(-50.0);
+
+    let mut active = vec![false; n_frames];
+    for (f, &db) in dbs.iter().enumerate() {
+        if db >= threshold_db {
+            active[f] = true;
+        }
+    }
+
+    // Build active islands in sample coordinates, expanded by 120 ms lead-in / 180 ms tail.
+    let lead_in = (sample_rate as usize * 120) / 1000;
+    let tail_out = (sample_rate as usize * 180) / 1000;
+    let merge_gap = (sample_rate as usize * 300) / 1000;
+    let keep_gap = (sample_rate as usize * 150) / 1000;
+    let edge_pad = (sample_rate as usize * 80) / 1000;
+    let fade_len = (sample_rate as usize * 15) / 1000;
+
+    let mut islands: Vec<(usize, usize)> = Vec::new();
+    let mut f = 0;
+    while f < n_frames {
+        if !active[f] {
+            f += 1;
+            continue;
+        }
+        let s_f = f;
+        while f < n_frames && active[f] {
+            f += 1;
+        }
+        let e_f = f;
+        let s = (s_f * hop).saturating_sub(lead_in);
+        let e = (((e_f - 1) * hop) + win + tail_out).min(samples.len());
+        if let Some(last) = islands.last_mut() {
+            if s <= last.1.saturating_add(merge_gap) {
+                last.1 = last.1.max(e);
+                continue;
+            }
+        }
+        islands.push((s, e));
+    }
+
+    let kept_samples: usize = islands.iter().map(|(s, e)| e - s).sum();
+    if islands.is_empty() || (kept_samples as f64 / sample_rate as f64) < 0.5 {
+        return samples.to_vec();
+    }
+
+    let mut out = Vec::with_capacity(kept_samples + edge_pad * 2 + islands.len() * keep_gap);
+    let first_start = islands[0].0;
+    let head_keep = first_start.min(edge_pad);
+    if head_keep > 0 {
+        out.extend(std::iter::repeat(0.0_f32).take(head_keep));
+    }
+    for (i, &(s, e)) in islands.iter().enumerate() {
+        let fade_in = i > 0 || s > 0;
+        let fade_out = i + 1 < islands.len() || e < samples.len();
+        append_with_fades(&mut out, samples, s, e, fade_len, fade_in, fade_out);
+        if i + 1 < islands.len() {
+            out.extend(std::iter::repeat(0.0_f32).take(keep_gap));
+        }
+    }
+    let last_end = islands[islands.len() - 1].1;
+    let tail_keep = samples.len().saturating_sub(last_end).min(edge_pad);
+    if tail_keep > 0 {
+        out.extend(std::iter::repeat(0.0_f32).take(tail_keep));
+    }
+    out
+}
+
+/// Select the highest-quality speech segments up to `max_seconds` and join them
+/// in chronological order with `100 ms` pauses and `15 ms` raised-cosine fades.
+pub fn select_best_speech_segments(samples: &[f32], sample_rate: u32, max_seconds: f64) -> Vec<f32> {
+    if samples.is_empty() || sample_rate == 0 || !max_seconds.is_finite() || max_seconds <= 0.0 {
+        return samples.to_vec();
+    }
+    let max_samples = ((max_seconds * sample_rate as f64).floor() as usize).max(1);
+    if samples.len() <= max_samples {
+        return samples.to_vec();
+    }
+
+    let win = (sample_rate as usize / 50).max(1); // 20 ms
+    let target_seg = sample_rate as usize * 6; // ~6 s
+    let min_seg = sample_rate as usize * 4; // ~4 s
+    let max_seg = sample_rate as usize * 8; // ~8 s
+    let join_gap = (sample_rate as usize * 100) / 1000; // 100 ms
+    let fade_len = (sample_rate as usize * 15) / 1000; // 15 ms
+
+    // Split into ~4..8 s segments at local lowest-RMS 20 ms windows.
+    let mut segments: Vec<(usize, usize)> = Vec::new();
+    let mut pos = 0usize;
+    while pos < samples.len() {
+        let rem = samples.len() - pos;
+        if rem <= max_seg {
+            segments.push((pos, samples.len()));
+            break;
+        }
+        let search_start = (pos + min_seg).min(samples.len());
+        let search_end = (pos + max_seg).min(samples.len().saturating_sub(win));
+        let mut best_cut = (pos + target_seg).min(samples.len());
+        if search_end > search_start {
+            let mut best_db = f64::INFINITY;
+            let mut cur = search_start;
+            while cur <= search_end {
+                let db = frame_rms_db(samples, cur, win);
+                if db < best_db {
+                    best_db = db;
+                    best_cut = cur + win / 2;
+                }
+                cur += win;
+            }
+        }
+        if best_cut <= pos {
+            best_cut = (pos + target_seg).min(samples.len());
+        }
+        segments.push((pos, best_cut));
+        pos = best_cut;
+    }
+
+    // Score each segment: high speech activity + clean moderate RMS (-28..-8 dBFS) - clipping penalty.
+    let mut scored: Vec<(usize, usize, usize, f64)> = Vec::with_capacity(segments.len());
+    for (idx, &(s, e)) in segments.iter().enumerate() {
+        let seg = &samples[s..e];
+        let seg_len = seg.len();
+        if seg_len == 0 {
+            continue;
+        }
+        let n_f = (seg_len / win).max(1);
+        let mut active_f = 0usize;
+        let mut sum_sq = 0.0_f64;
+        let mut clipped = 0usize;
+        for f in 0..n_f {
+            let fs = f * win;
+            let fe = (fs + win).min(seg_len);
+            let mut fsq = 0.0_f64;
+            for &x in &seg[fs..fe] {
+                let xf = x as f64;
+                fsq += xf * xf;
+                if x.abs() > 0.98 {
+                    clipped += 1;
+                }
+            }
+            sum_sq += fsq;
+            let f_rms = (fsq / (fe - fs).max(1) as f64).sqrt();
+            let f_db = 20.0 * f_rms.max(1e-9).log10();
+            if f_db > -40.0 {
+                active_f += 1;
+            }
+        }
+        let activity = active_f as f64 / n_f as f64;
+        let rms_db = 20.0 * (sum_sq / seg_len as f64).sqrt().max(1e-9).log10();
+        let clip_ratio = clipped as f64 / seg_len as f64;
+        let level_score = if rms_db < -50.0 {
+            -2.0
+        } else if rms_db < -28.0 {
+            ((rms_db + 50.0) / 22.0).clamp(0.0, 1.0)
+        } else if rms_db <= -8.0 {
+            1.0
+        } else {
+            (1.0 - (rms_db + 8.0) / 10.0).clamp(0.0, 1.0)
+        };
+        let score = activity * 2.0 + level_score - clip_ratio * 20.0;
+        scored.push((idx, s, e, score));
+    }
+
+    // Greedily pick top-scoring segments up to max_samples (accounting for join gaps).
+    let mut by_score = scored.clone();
+    by_score.sort_by(|a, b| b.3.partial_cmp(&a.3).unwrap_or(std::cmp::Ordering::Equal));
+
+    let mut chosen: Vec<(usize, usize, usize)> = Vec::new();
+    let mut used = 0usize;
+    for &(idx, s, e, _sc) in &by_score {
+        let seg_len = e - s;
+        if chosen.is_empty() && seg_len > max_samples {
+            // Single oversized segment: slide a max_samples window and pick the highest-energy window.
+            let step = (sample_rate as usize / 2).max(1);
+            let mut best_ws = s;
+            let mut best_e = -1.0_f64;
+            let mut ws = s;
+            while ws + max_samples <= e {
+                let mut sq = 0.0_f64;
+                for &x in &samples[ws..ws + max_samples] {
+                    let xf = x as f64;
+                    sq += xf * xf;
+                }
+                if sq > best_e {
+                    best_e = sq;
+                    best_ws = ws;
+                }
+                ws += step;
+            }
+            chosen.push((idx, best_ws, best_ws + max_samples));
+            break;
+        }
+        // Conservative gap accounting: at most join_gap when inserted next to a non-adjacent segment.
+        let extra_gap = if chosen.is_empty() { 0 } else { join_gap };
+        if used + extra_gap + seg_len <= max_samples {
+            chosen.push((idx, s, e));
+            used += extra_gap + seg_len;
+        }
+    }
+
+    if chosen.is_empty() {
+        let mut out = samples[..max_samples].to_vec();
+        trim_samples_with_fade(&mut out, sample_rate, max_seconds);
+        return out;
+    }
+
+    chosen.sort_by_key(|x| x.0);
+    let mut out = Vec::with_capacity(max_samples);
+    for (k, &(idx, s, e)) in chosen.iter().enumerate() {
+        let adjacent_prev = k > 0 && chosen[k - 1].0 + 1 == idx;
+        let adjacent_next = k + 1 < chosen.len() && idx + 1 == chosen[k + 1].0;
+        if k > 0 && !adjacent_prev {
+            out.extend(std::iter::repeat(0.0_f32).take(join_gap));
+        }
+        let fade_in = k > 0 && !adjacent_prev;
+        let fade_out = k + 1 < chosen.len() && !adjacent_next;
+        append_with_fades(&mut out, samples, s, e, fade_len, fade_in, fade_out);
+    }
+    trim_samples_with_fade(&mut out, sample_rate, max_seconds);
+    out
+}
+
+fn write_wav_pcm24_atomic(path: &Path, samples: &[f32], sample_rate: u32) -> Result<(), String> {
+    let fname = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("ref.wav");
+    let tmp = path.with_file_name(format!(".{fname}.{}.tmp.wav", crate::store::uid()));
+    write_wav_pcm24(&tmp, samples, sample_rate)?;
+    if path.is_file() {
+        if let Err(e) = fs::remove_file(path) {
+            let _ = fs::remove_file(&tmp);
+            return Err(trf!("ファイルを置き換えできません: {}", e));
+        }
+    }
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(trf!("ファイルを保存できません: {}", e));
+    }
+    Ok(())
+}
+
+/// Water-filling proportional allocation across `lens` so short clips keep 100%
+/// of their frames and longer clips share the remaining codec frame budget.
+fn water_fill_allocate(frames: &[usize], total_budget: usize, per_clip_cap: usize) -> Vec<usize> {
+    let n = frames.len();
+    let mut alloc = vec![0usize; n];
+    if n == 0 {
+        return alloc;
+    }
+    let mut rem_budget = total_budget;
+    let mut active: Vec<usize> = (0..n).collect();
+    while !active.is_empty() {
+        let share = (rem_budget / active.len()).max(1);
+        let mut fixed_any = false;
+        let mut next_active = Vec::with_capacity(active.len());
+        for i in active {
+            let want = frames[i].min(per_clip_cap);
+            if want <= share {
+                alloc[i] = want;
+                rem_budget = rem_budget.saturating_sub(want);
+                fixed_any = true;
+            } else {
+                next_active.push(i);
+            }
+        }
+        if !fixed_any {
+            let count = next_active.len();
+            let base = rem_budget / count;
+            let extra = rem_budget % count;
+            for (k, i) in next_active.into_iter().enumerate() {
+                let target = base + usize::from(k < extra);
+                alloc[i] = target.min(per_clip_cap).min(frames[i]);
+            }
+            break;
+        }
+        active = next_active;
+    }
+    alloc
+}
+
+/// Ensure all WAV files in `wav_paths` fit safely inside `speech.cpp`'s codec reference limit
+/// (`DEFAULT_SPEECH_REF_MAX_SECONDS` = 119.0 s / 2975 frames vs 3000 hard limit).
+/// Non-WAV entries (such as `.gguf`) are skipped. Returns total WAV duration in seconds.
+pub fn fit_reference_wavs_for_codec(
+    wav_paths: &[PathBuf],
+    codec_max_seconds: f64,
+    compact_dead_gaps: bool,
+) -> Result<f64, String> {
+    let mut targets: Vec<PathBuf> = Vec::new();
+    for p in wav_paths {
+        let is_wav = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("wav"))
+            .unwrap_or(false);
+        if is_wav && p.is_file() {
+            targets.push(p.clone());
+        }
+    }
+    if targets.is_empty() {
+        return Ok(0.0);
+    }
+
+    let eff_max_sec = if codec_max_seconds.is_finite() && codec_max_seconds > 0.0 {
+        codec_max_seconds.min(DEFAULT_SPEECH_REF_MAX_SECONDS)
+    } else {
+        DEFAULT_SPEECH_REF_MAX_SECONDS
+    };
+    let budget_frames = ((eff_max_sec * 25.0).floor() as usize).max(25);
+    let single_clip_max_sec = eff_max_sec;
+    let single_clip_max_frames = ((single_clip_max_sec * 25.0).floor() as usize).max(25);
+
+    let mut clips: Vec<(PathBuf, Vec<f32>, u32)> = Vec::with_capacity(targets.len());
+    let mut total_est_frames = 0usize;
+    let mut any_clip_over = false;
+    for p in &targets {
+        let (samples, sr) = read_wav_mono(p)?;
+        let est = estimate_codec_frames(samples.len(), sr);
+        total_est_frames += est;
+        if sr > 0 && (samples.len() as f64 / sr as f64) > single_clip_max_sec {
+            any_clip_over = true;
+        }
+        clips.push((p.clone(), samples, sr));
+    }
+
+    // Step 1: Compact dead silence gaps when requested (e.g., after vocal extraction) or over budget.
+    if compact_dead_gaps || total_est_frames > budget_frames || any_clip_over {
+        for (p, samples, sr) in &mut clips {
+            if *sr == 0 || samples.is_empty() {
+                continue;
+            }
+            let compacted = compact_silence_for_reference(samples, *sr);
+            if compacted.len() < samples.len() {
+                write_wav_pcm24_atomic(p, &compacted, *sr)?;
+                *samples = compacted;
+            }
+        }
+    }
+
+    // Step 2: Recompute frames and apply balanced water-filling selection if still over ceiling.
+    let mut est_frames: Vec<usize> = Vec::with_capacity(clips.len());
+    let mut audio_frames: Vec<usize> = Vec::with_capacity(clips.len());
+    let mut any_over = false;
+    for (_, samples, sr) in &clips {
+        let est = estimate_codec_frames(samples.len(), *sr);
+        let raw_f = est.saturating_sub(PER_CLIP_FRAME_OVERHEAD);
+        est_frames.push(est);
+        audio_frames.push(raw_f);
+        if *sr > 0 && (samples.len() as f64 / *sr as f64) > single_clip_max_sec {
+            any_over = true;
+        }
+    }
+    let total_est: usize = est_frames.iter().sum();
+
+    if total_est > budget_frames || any_over {
+        let overhead_total = PER_CLIP_FRAME_OVERHEAD * clips.len();
+        let avail_audio_frames = budget_frames.saturating_sub(overhead_total).max(25);
+        let alloc = water_fill_allocate(&audio_frames, avail_audio_frames, single_clip_max_frames);
+        for (i, (p, samples, sr)) in clips.iter_mut().enumerate() {
+            if *sr == 0 || samples.is_empty() {
+                continue;
+            }
+            let alloc_sec = ((alloc[i] as f64 / 25.0) - 0.08)
+                .min(single_clip_max_sec)
+                .max(0.5);
+            let cur_sec = samples.len() as f64 / *sr as f64;
+            if cur_sec > alloc_sec {
+                let selected = select_best_speech_segments(samples, *sr, alloc_sec);
+                write_wav_pcm24_atomic(p, &selected, *sr)?;
+                *samples = selected;
+            }
+        }
+    }
+
+    let total_dur: f64 = clips
+        .iter()
+        .map(|(_, samples, sr)| if *sr > 0 { samples.len() as f64 / *sr as f64 } else { 0.0 })
+        .sum();
+    Ok(total_dur)
+}
+
 /// Trim a mono WAV to at most `max_seconds`. Returns `(was_trimmed, effective_duration_seconds)`.
 /// When `max_seconds <= 0.0` (or non-finite), no trimming is performed.
 pub fn trim_wav_to_seconds(src: &Path, dst: &Path, max_seconds: f64) -> Result<(bool, f64), String> {
@@ -1312,6 +1786,83 @@ mod trim_and_preview_tests {
         build_preview_wav(&[a, b], &preview, 5.0).unwrap();
         let pdur = wav_duration_seconds(&preview).unwrap();
         assert!((pdur - 5.0).abs() < 1e-2);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn compact_silence_collapses_dead_gaps_and_preserves_short_quiet_clip() {
+        let sr = 48_000u32;
+        let mut sig = Vec::new();
+        // 3 s dead silence intro
+        sig.extend(std::iter::repeat(0.0_f32).take(sr as usize * 3));
+        // 2 s speech-like sine burst
+        for i in 0..(sr as usize * 2) {
+            sig.push(0.25 * (2.0 * std::f32::consts::PI * 220.0 * i as f32 / sr as f32).sin());
+        }
+        // 4 s dead silence gap
+        sig.extend(std::iter::repeat(0.0_f32).take(sr as usize * 4));
+        // 2 s speech-like sine burst
+        for i in 0..(sr as usize * 2) {
+            sig.push(0.25 * (2.0 * std::f32::consts::PI * 260.0 * i as f32 / sr as f32).sin());
+        }
+        // 3 s dead silence outro
+        sig.extend(std::iter::repeat(0.0_f32).take(sr as usize * 3));
+
+        let compacted = compact_silence_for_reference(&sig, sr);
+        let dur_in = sig.len() as f64 / sr as f64;
+        let dur_out = compacted.len() as f64 / sr as f64;
+        assert!(dur_in > 13.9 && dur_out < 6.0 && dur_out > 4.0, "in={dur_in}, out={dur_out}");
+
+        // Short quiet clip (< 0.5 s speech) must be returned untouched.
+        let tiny = vec![0.0_f32; sr as usize];
+        assert_eq!(compact_silence_for_reference(&tiny, sr).len(), tiny.len());
+    }
+
+    #[test]
+    fn select_best_speech_segments_picks_active_audio_within_limit() {
+        let sr = 48_000u32;
+        let mut sig = Vec::new();
+        // 12 s silence
+        sig.extend(std::iter::repeat(0.0_f32).take(sr as usize * 12));
+        // 10 s speech-like tone
+        for i in 0..(sr as usize * 10) {
+            sig.push(0.2 * (2.0 * std::f32::consts::PI * 300.0 * i as f32 / sr as f32).sin());
+        }
+        // 12 s silence
+        sig.extend(std::iter::repeat(0.0_f32).take(sr as usize * 12));
+
+        let picked = select_best_speech_segments(&sig, sr, 10.0);
+        let dur = picked.len() as f64 / sr as f64;
+        assert!(dur <= 10.01 && dur >= 5.0, "dur={dur}");
+        let rms = (picked.iter().map(|&x| (x as f64) * (x as f64)).sum::<f64>() / picked.len() as f64).sqrt();
+        assert!(rms > 0.08, "expected active speech segment, rms={rms}");
+    }
+
+    #[test]
+    fn fit_reference_wavs_for_codec_keeps_both_long_clips_under_3000_frames() {
+        let dir = std::env::temp_dir().join(format!("irodori_audio_fit_{}", crate::store::uid()));
+        fs::create_dir_all(&dir).unwrap();
+        let sr = 48_000u32;
+        let a = dir.join("a.wav");
+        let b = dir.join("b.wav");
+        let mk_tone = |secs: usize, freq: f32| -> Vec<f32> {
+            (0..(sr as usize * secs))
+                .map(|i| 0.2 * (2.0 * std::f32::consts::PI * freq * i as f32 / sr as f32).sin())
+                .collect()
+        };
+        write_wav_pcm24(&a, &mk_tone(75, 220.0), sr).unwrap();
+        write_wav_pcm24(&b, &mk_tone(75, 330.0), sr).unwrap();
+
+        let total_dur = fit_reference_wavs_for_codec(&[a.clone(), b.clone()], DEFAULT_SPEECH_REF_MAX_SECONDS, false).unwrap();
+        let da = wav_duration_seconds(&a).unwrap();
+        let db = wav_duration_seconds(&b).unwrap();
+        let (sa, sra) = read_wav_mono(&a).unwrap();
+        let (sb, srb) = read_wav_mono(&b).unwrap();
+        let frames = estimate_codec_frames(sa.len(), sra) + estimate_codec_frames(sb.len(), srb);
+        assert!(frames <= 3000, "frames={frames} > 3000");
+        assert!(da > 40.0 && db > 40.0, "both clips must contribute proportionally: da={da}, db={db}");
+        assert!((total_dur - (da + db)).abs() < 0.05);
 
         let _ = fs::remove_dir_all(&dir);
     }

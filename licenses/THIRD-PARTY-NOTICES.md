@@ -39,12 +39,15 @@ Irodori-Rust-GUI is licensed under the MIT License (see `../LICENSE`).
   - https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-2step-GGUF
 
 ### Vocal separation model and runtime (downloaded at first use of vocal extraction into `models/vocal-extract/`)
-- HT-Demucs FT vocals ONNX model (`StemSplitio/htdemucs-ft-vocals-onnx`) — MIT License
-  - Files: `models/vocal-extract/htdemucs_ft_vocals.onnx`
-  - Repository: https://huggingface.co/StemSplitio/htdemucs-ft-vocals-onnx
-- ONNX Runtime 1.23.2 (`Microsoft.ML.OnnxRuntime`) — MIT License
-  - Files: `models/vocal-extract/ort/onnxruntime.dll`, `models/vocal-extract/ort/onnxruntime_providers_shared.dll`
-  - Package: https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.23.2
+- Mel-Band-RoFormer vocals ONNX model (`nyatori/mel-band-roformer-vocals-onnx`, FP16 fused-Attention conversion of `smank/mel-band-roformer-vocals-onnx` / `KimberleyJSN/melbandroformer`) — MIT License
+  - Files: `models/vocal-extract/melband_roformer_vocals_fp16_fused.onnx`
+  - Repositories:
+    - https://huggingface.co/nyatori/mel-band-roformer-vocals-onnx
+    - https://huggingface.co/smank/mel-band-roformer-vocals-onnx
+    - https://huggingface.co/KimberleyJSN/melbandroformer
+- ONNX Runtime GPU 1.32.0 (`Microsoft.ML.OnnxRuntime.Gpu.Windows`) — MIT License
+  - Files: `models/vocal-extract/ort/onnxruntime.dll`, `models/vocal-extract/ort/onnxruntime_providers_shared.dll`, `models/vocal-extract/ort/onnxruntime_providers_cuda.dll`
+  - Package: https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.Gpu.Windows/1.32.0
 
 ## Rust dependencies
 

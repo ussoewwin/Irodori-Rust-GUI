@@ -2264,12 +2264,12 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "Extrayendo la voz…"
     ),
     e!(
-        "人声のみ抽出（BGM・音楽を除去）して登録します。初回は人声分離モデル（約316MB）とランタイムを自動取得し、処理に数十秒かかります。",
-        "Registers after extracting vocals only (removing BGM/music) in a dedicated circuit. On first use, the separation model (~316 MB) and runtime are downloaded automatically; processing takes tens of seconds.",
-        "将在独立回路中仅提取人声（去除 BGM·音乐）后注册。首次使用会自动下载人声分离模型（约 316MB）与运行时，处理需要数十秒。",
-        "將在獨立迴路中僅提取人聲（去除 BGM·音樂）後註冊。首次使用會自動下載人聲分離模型（約 316MB）與執行環境，處理需要數十秒。",
-        "Enregistre après extraction de la voix seule (suppression BGM/musique) dans un circuit dédié. Au premier usage, le modèle (~316 Mo) et le moteur sont téléchargés automatiquement ; traitement en plusieurs dizaines de secondes.",
-        "Registra tras extraer solo la voz (eliminando BGM/música) en un circuito dedicado. En el primer uso se descargan automáticamente el modelo (~316 MB) y el entorno; el proceso tarda decenas de segundos."
+        "人声のみ抽出（BGM・音楽を除去）して登録します。初回は高精度 Mel-Band-RoFormer 分離モデル（約472MB）と ONNX Runtime を自動取得します（GPU/CPU 自動切替）。",
+        "Registers after extracting vocals only (removing BGM/music) in a dedicated circuit. On first use, the high-accuracy Mel-Band-RoFormer model (~472 MB) and ONNX Runtime are downloaded automatically (auto GPU/CPU).",
+        "将在独立回路中仅提取人声（去除 BGM·音乐）后注册。首次使用会自动下载高精度 Mel-Band-RoFormer 模型（约 472MB）与 ONNX Runtime（自动切换 GPU/CPU）。",
+        "將在獨立迴路中僅提取人聲（去除 BGM·音樂）後註冊。首次使用會自動下載高精度 Mel-Band-RoFormer 模型（約 472MB）與 ONNX Runtime（自動切換 GPU/CPU）。",
+        "Enregistre après extraction de la voix seule (suppression BGM/musique) dans un circuit dédié. Au premier usage, le modèle haute précision Mel-Band-RoFormer (~472 Mo) et ONNX Runtime sont téléchargés automatiquement (GPU/CPU auto).",
+        "Registra tras extraer solo la voz (eliminando BGM/música) en un circuito dedicado. En el primer uso se descargan automáticamente el modelo Mel-Band-RoFormer (~472 MB) y ONNX Runtime (GPU/CPU automático)."
     ),
     e!(
         "台本を保存しました: {}",

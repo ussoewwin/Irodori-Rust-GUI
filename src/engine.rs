@@ -465,6 +465,66 @@ impl Engine {
                     }
                 }
 
+                // Ensure prepared WAV references fit inside speech.cpp's codec frame ceiling without
+                // ever mutating original source files outside `root/temp/`.
+                let temp_dir = root.join("temp");
+                let codec_cap = match max_ref_seconds {
+                    Some(c) if c.is_finite() && c > 0.0 => c.min(audio::DEFAULT_SPEECH_REF_MAX_SECONDS),
+                    _ => audio::DEFAULT_SPEECH_REF_MAX_SECONDS,
+                };
+                let mut est_total_frames = 0usize;
+                let mut any_over_clip = false;
+                for p in &prepared_inputs {
+                    if is_gguf_file(p) {
+                        continue;
+                    }
+                    if let Ok((s, sr)) = audio::read_wav_mono(p) {
+                        est_total_frames += audio::estimate_codec_frames(s.len(), sr);
+                        if sr > 0 && (s.len() as f64 / sr as f64) > codec_cap {
+                            any_over_clip = true;
+                        }
+                    }
+                }
+                let budget_frames = ((codec_cap * 25.0).floor() as usize).max(25);
+                if est_total_frames > budget_frames || any_over_clip {
+                    std::fs::create_dir_all(&temp_dir)
+                        .map_err(|e| trf!("お手本音声を読めません: {}", e))?;
+                    let mut fit_inputs: Vec<PathBuf> = Vec::with_capacity(prepared_inputs.len());
+                    for p in &prepared_inputs {
+                        if is_gguf_file(p) {
+                            fit_inputs.push(p.clone());
+                        } else if p.starts_with(&temp_dir) {
+                            fit_inputs.push(p.clone());
+                        } else {
+                            let fsig = file_hash_sig(&[p.clone()], None, None, false, Some(codec_cap))?;
+                            let dst = temp_dir.join(format!("ref_fit_{}.wav", &fsig[..16]));
+                            std::fs::copy(p, &dst)
+                                .map_err(|e| trf!("お手本音声を読めません: {}", e))?;
+                            fit_inputs.push(dst);
+                        }
+                    }
+                    audio::fit_reference_wavs_for_codec(&fit_inputs, codec_cap, job.extract_ref_voice)?;
+                    prepared_inputs = fit_inputs;
+                }
+
+                let ensure_temp_copies = |inputs: &[PathBuf]| -> Result<Vec<PathBuf>, String> {
+                    std::fs::create_dir_all(&temp_dir)
+                        .map_err(|e| trf!("お手本音声を読めません: {}", e))?;
+                    let mut copies = Vec::with_capacity(inputs.len());
+                    for p in inputs {
+                        if is_gguf_file(p) || p.starts_with(&temp_dir) {
+                            copies.push(p.clone());
+                        } else {
+                            let fsig = file_hash_sig(&[p.clone()], None, None, false, Some(codec_cap))?;
+                            let dst = temp_dir.join(format!("ref_fit_{}.wav", &fsig[..16]));
+                            std::fs::copy(p, &dst)
+                                .map_err(|e| trf!("お手本音声を読めません: {}", e))?;
+                            copies.push(dst);
+                        }
+                    }
+                    Ok(copies)
+                };
+
                 let (sig, ffi_ref) = if needs_voice_builder {
                     let sig = file_hash_sig(
                         &prepared_inputs,
@@ -478,14 +538,30 @@ impl Engine {
                         .map_err(|e| trf!("お手本音声を読めません: {}", e))?;
                     let cached_gguf = cache_dir.join(format!("ref_voice_{}.gguf", &sig[..16]));
                     if !cached_gguf.is_file() {
-                        build_voice_file(
+                        if let Err(e) = build_voice_file(
                             root,
                             &model_path,
                             &prepared_inputs,
                             &cached_gguf,
                             job.ref_normalize_db,
                             job.ref_keep_loudness,
-                        )?;
+                        ) {
+                            if let Some(limit_s) = parse_speech_ref_max_seconds(&e) {
+                                let retry_inputs = ensure_temp_copies(&prepared_inputs)?;
+                                let retry_cap = (limit_s - 1.5).max(1.0);
+                                audio::fit_reference_wavs_for_codec(&retry_inputs, retry_cap, true)?;
+                                build_voice_file(
+                                    root,
+                                    &model_path,
+                                    &retry_inputs,
+                                    &cached_gguf,
+                                    job.ref_normalize_db,
+                                    job.ref_keep_loudness,
+                                )?;
+                            } else {
+                                return Err(e);
+                            }
+                        }
                     }
                     (sig, cached_gguf)
                 } else {
@@ -501,9 +577,22 @@ impl Engine {
                     .map(|m| m.added_voices.contains(&name))
                     .unwrap_or(false);
                 if !already {
-                    self.lib
-                        .add_voice(handle, &name, &ffi_ref)
-                        .map_err(|e| trf!("お手本音声を登録できません: {}", e))?;
+                    if let Err(e) = self.lib.add_voice(handle, &name, &ffi_ref) {
+                        if !is_gguf_file(&ffi_ref) {
+                            if let Some(limit_s) = parse_speech_ref_max_seconds(&e.to_string()) {
+                                let retry_inputs = ensure_temp_copies(&[ffi_ref.clone()])?;
+                                let retry_cap = (limit_s - 1.5).max(1.0);
+                                audio::fit_reference_wavs_for_codec(&retry_inputs, retry_cap, true)?;
+                                self.lib
+                                    .add_voice(handle, &name, &retry_inputs[0])
+                                    .map_err(|e2| trf!("お手本音声を登録できません: {}", e2))?;
+                            } else {
+                                return Err(trf!("お手本音声を登録できません: {}", e));
+                            }
+                        } else {
+                            return Err(trf!("お手本音声を登録できません: {}", e));
+                        }
+                    }
                     if let Some(m) = self.model.as_mut() {
                         m.added_voices.insert(name.clone());
                     }
@@ -1470,7 +1559,12 @@ pub fn register_voice_from_audio_with(
         audio::normalize_to_wav(root, audio_source, &target)
     };
     let duration = match norm_res {
-        Ok(()) => audio::wav_duration_seconds(&target).unwrap_or(0.0),
+        Ok(()) => audio::fit_reference_wavs_for_codec(
+            &[target.clone()],
+            audio::DEFAULT_SPEECH_REF_MAX_SECONDS,
+            extract_voice,
+        )
+        .unwrap_or_else(|_| audio::wav_duration_seconds(&target).unwrap_or(0.0)),
         Err(e) => {
             if let Some(parent) = target.parent() {
                 let _ = std::fs::remove_dir(parent);
@@ -1642,10 +1736,38 @@ fn compile_audio_sources_to_gguf(
         return Err(t("参照音声の合計長が短すぎます（0.5 秒以上にしてください）。").to_string());
     }
 
+    let codec_cap = match max_ref_seconds {
+        Some(c) if c.is_finite() && c > 0.0 => c.min(audio::DEFAULT_SPEECH_REF_MAX_SECONDS),
+        _ => audio::DEFAULT_SPEECH_REF_MAX_SECONDS,
+    };
+    if !temp_files.is_empty() {
+        match audio::fit_reference_wavs_for_codec(&temp_files, codec_cap, extract_voice) {
+            Ok(fitted_dur) => total_wav_dur = fitted_dur,
+            Err(e) => {
+                cleanup_temps(&temp_files);
+                return Err(e);
+            }
+        }
+    }
+
     if let Some(cb) = on_progress.as_deref_mut() {
         cb(t("音声ファイル（.gguf）を生成中…"), 0.85);
     }
-    let build_res = build_voice_file(root, model_gguf, &inputs, out_gguf, lufs, keep_loudness);
+    let mut build_res = build_voice_file(root, model_gguf, &inputs, out_gguf, lufs, keep_loudness);
+    if let Err(ref e) = build_res {
+        if let Some(limit_s) = parse_speech_ref_max_seconds(e) {
+            if !temp_files.is_empty() {
+                let retry_cap = (limit_s - 1.5).max(1.0);
+                match audio::fit_reference_wavs_for_codec(&temp_files, retry_cap, true) {
+                    Ok(fitted_dur) => {
+                        total_wav_dur = fitted_dur;
+                        build_res = build_voice_file(root, model_gguf, &inputs, out_gguf, lufs, keep_loudness);
+                    }
+                    Err(fe) => build_res = Err(fe),
+                }
+            }
+        }
+    }
     let has_preview = if build_res.is_ok() {
         audio::build_preview_wav(&temp_files, preview_path, 15.0).is_ok()
     } else {
@@ -1654,6 +1776,24 @@ fn compile_audio_sources_to_gguf(
     cleanup_temps(&temp_files);
     build_res?;
     Ok((total_wav_dur, has_preview))
+}
+
+/// Extract the maximum reference duration (seconds) reported by `speech.cpp`'s
+/// `out_of_range` error messages, e.g.:
+/// - `"the references are 3358 frames of the codec together and a voice takes at most 3000, 120.000000 s; give shorter references"`
+/// - `"foo.wav is 135.2 s long; a reference voice is at most 120.000000 s"`
+fn parse_speech_ref_max_seconds(err: &str) -> Option<f64> {
+    let idx = err.find("at most ")?;
+    let after = &err[idx + "at most ".len()..];
+    let s_end = after.find(" s")?;
+    let clause = &after[..s_end];
+    let num_str = clause.rsplit(',').next()?.trim();
+    let val = num_str.parse::<f64>().ok()?;
+    if val.is_finite() && val > 0.0 {
+        Some(val)
+    } else {
+        None
+    }
 }
 
 /// Register a voice with optional `max_ref_seconds` cap (`<= 0.0` removes the upper cap).
@@ -1948,7 +2088,12 @@ pub fn replace_voice_audio_with(
         audio::normalize_to_wav(root, audio_source, &target)
     };
     let duration = match norm_res {
-        Ok(()) => audio::wav_duration_seconds(&target).unwrap_or(0.0),
+        Ok(()) => audio::fit_reference_wavs_for_codec(
+            &[target.clone()],
+            audio::DEFAULT_SPEECH_REF_MAX_SECONDS,
+            extract_voice,
+        )
+        .unwrap_or_else(|_| audio::wav_duration_seconds(&target).unwrap_or(0.0)),
         Err(e) => {
             let _ = std::fs::remove_file(&target);
             return Err(e);
@@ -2073,5 +2218,14 @@ mod option_tests {
         assert!(!is_gguf_file(Path::new("test.wav")));
         assert!(is_speaker_embed_file(Path::new("my_voice.speaker.safetensors")));
         assert!(!is_speaker_embed_file(Path::new("my_voice.wav")));
+    }
+
+    #[test]
+    fn parse_speech_ref_max_seconds_handles_join_and_single_errors() {
+        let e1 = "speech: out_of_range (references): the references are 3358 frames of the codec together and a voice takes at most 3000, 120.000000 s; give shorter references";
+        assert_eq!(parse_speech_ref_max_seconds(e1), Some(120.0));
+        let e2 = "clip.wav is 145.5 s long; a reference voice is at most 90.000000 s";
+        assert_eq!(parse_speech_ref_max_seconds(e2), Some(90.0));
+        assert_eq!(parse_speech_ref_max_seconds("some other error"), None);
     }
 }
