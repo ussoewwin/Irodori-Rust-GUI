@@ -3280,7 +3280,7 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "Abrir carpeta"
     ),
     e!(
-        "例: 山岸理子",
+        "例: 話者A",
         "e.g. Speaker A",
         "例：说话人 A",
         "例：說話者 A",

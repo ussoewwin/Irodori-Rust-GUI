@@ -882,7 +882,7 @@ mod tests {
 
     #[test]
     fn slugify_handles_japanese_and_symbols() {
-        assert_eq!(slugify_name("山岸理子 v2"), "山岸理子_v2");
+        assert_eq!(slugify_name("話者A v2"), "話者A_v2");
         assert_eq!(slugify_name("  Alice / Bob!  "), "Alice_Bob");
         assert!(slugify_name("!!!").starts_with("spk_"));
     }

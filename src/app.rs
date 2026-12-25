@@ -1686,7 +1686,7 @@ impl App {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.train_speaker_name)
                             .desired_width(280.0)
-                            .hint_text(t("例: 山岸理子")),
+                            .hint_text(t("例: 話者A")),
                     );
                     ui.end_row();
                 });
