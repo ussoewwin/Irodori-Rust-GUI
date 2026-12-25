@@ -1745,7 +1745,7 @@ impl App {
                 ui.end_row();
             });
             ui.add_space(4.0);
-            ui.collapsing(t("手元の音声・動画からクローン登録（1〜120秒・複数可）"), |ui| {
+            ui.collapsing(t("手元の音声・動画からクローン登録（複数可）"), |ui| {
                 ui.horizontal(|ui| {
                     if ui.button(t("＋ ファイルを追加…")).clicked() {
                         let mut exts: Vec<&str> = audio::REFERENCE_AUDIO_EXTS.to_vec();
@@ -1767,7 +1767,7 @@ impl App {
                         self.new_voice_audio.clear();
                     }
                 });
-                ui.small(t("音声・動画ファイルまたは .gguf を複数選択・ドラッグ＆ドロップできます（合計 15〜60 秒推奨）。"));
+                ui.small(t("音声・動画ファイルまたは .gguf を複数選択・ドラッグ＆ドロップできます（時間上限なし）。"));
                 ui.horizontal(|ui| {
                     ui.label(t("音声・動画ファイル:"));
                     ui.add(
@@ -1809,7 +1809,7 @@ impl App {
                     }
                     if wav_count > 0 {
                         ui.small(trf!(
-                            "選択中: {} 件（WAV合計 {} 秒・推奨 15〜60 秒）",
+                            "選択中: {} 件（WAV合計 {} 秒）",
                             self.new_voice_audios.len(),
                             format!("{:.1}", total_wav_dur)
                         ));
@@ -2068,9 +2068,9 @@ impl App {
         let target = self.root.join("voices").join(&id).join(format!("{}.wav", &store::uid()[..12]));
         audio::normalize_to_wav(&self.root, path, &target)?;
         let dur = audio::wav_duration_seconds(&target)?;
-        if !(1.0..=120.0).contains(&dur) {
+        if dur < 0.2 {
             let _ = std::fs::remove_file(&target);
-            return Err(t("参照音声は 1～120 秒にしてください。").to_string());
+            return Err(t("参照音声が短すぎます（0.2 秒以上にしてください）。").to_string());
         }
         let rel = target
             .strip_prefix(&self.root)

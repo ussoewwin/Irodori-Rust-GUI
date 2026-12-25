@@ -2974,5 +2974,29 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "已選：{} 個",
         "Sélectionnés : {} fichier(s)",
         "Seleccionados: {} archivo(s)"
+    ),
+    e!(
+        "手元の音声・動画からクローン登録（複数可）",
+        "Clone from local audio/video (multiple allowed)",
+        "从本地音频/视频克隆注册（可多选）",
+        "從本機音訊/影片複製註冊（可多選）",
+        "Cloner depuis un audio/vidéo local (multiple autorisé)",
+        "Clonar desde audio/vídeo local (múltiple permitido)"
+    ),
+    e!(
+        "音声・動画ファイルまたは .gguf を複数選択・ドラッグ＆ドロップできます（時間上限なし）。",
+        "Select or drag & drop multiple audio/video or .gguf files (no duration limit).",
+        "可多选或拖放多个音频/视频或 .gguf 文件（无时长上限）。",
+        "可多選或拖放多個音訊/影片或 .gguf 檔案（無時長上限）。",
+        "Sélectionnez ou glissez-déposez plusieurs fichiers audio/vidéo ou .gguf (sans limite de durée).",
+        "Selecciona o arrastra y suelta varios archivos de audio/vídeo o .gguf (sin límite de duración)."
+    ),
+    e!(
+        "選択中: {} 件（WAV合計 {} 秒）",
+        "Selected: {} file(s) (WAV total {} s)",
+        "已选：{} 个（WAV 总计 {} 秒）",
+        "已選：{} 個（WAV 總計 {} 秒）",
+        "Sélectionnés : {} fichier(s) (total WAV {} s)",
+        "Seleccionados: {} archivo(s) (total WAV {} s)"
     )
 ];

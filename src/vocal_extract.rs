@@ -55,8 +55,7 @@ pub const ORT_SHARED_DLL_SHA256: &str =
 const SEGMENT_SAMPLES: usize = 343_980; // 7.8 s * 44100 Hz
 const STEMS_COUNT: usize = 4;
 const VOCALS_INDEX: usize = 3;
-const MAX_INPUT_SECONDS: u32 = 120;
-const SUBPROCESS_TIMEOUT_SECS: u64 = 300;
+const SUBPROCESS_TIMEOUT_SECS: u64 = 1800;
 
 // OrtApi indices from onnxruntime_c_api.h v1.23.2 (ORT_API_VERSION = 23).
 // The OrtApi layout for a given API version is frozen by the ONNX Runtime ABI contract.
@@ -695,7 +694,7 @@ fn decode_stereo_44k_f32(root: &Path, source: &Path) -> Result<(Vec<f32>, Vec<f3
     cmd.args(["-v", "error", "-nostdin"])
         .arg("-i")
         .arg(source)
-        .args(["-map", "0:a:0", "-t", &MAX_INPUT_SECONDS.to_string(), "-vn", "-sn", "-dn", "-ac", "2", "-ar", "44100", "-f", "f32le", "pipe:1"])
+        .args(["-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "2", "-ar", "44100", "-f", "f32le", "pipe:1"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -994,7 +993,7 @@ pub fn extract_clean_voice(
         .map_err(|e| trf!("抽出された人声音声ファイルを確認できません: {}", e))?;
     if dur <= 0.0 {
         let _ = fs::remove_file(dest);
-        return Err(t("参照音声は 1～120 秒にしてください。").to_string());
+        return Err(t("抽出された音声が空です。").to_string());
     }
     on_progress(t("人声のみ抽出が完了しました"), 1.0);
     Ok(())

@@ -373,8 +373,7 @@ impl Engine {
 
                 let ffmpeg_limit = match max_ref_seconds {
                     Some(cap) if cap > 0.0 => Some(cap),
-                    Some(_) => None, // <= 0 disables cap
-                    None => Some(120.0),
+                    _ => None,
                 };
 
                 let mut prepared_inputs: Vec<PathBuf> = Vec::with_capacity(all_refs.len());
@@ -1479,12 +1478,12 @@ pub fn register_voice_from_audio_with(
             return Err(e);
         }
     };
-    if !(1.0..=120.0).contains(&duration) {
+    if duration < 0.2 {
         let _ = std::fs::remove_file(&target);
         if let Some(parent) = target.parent() {
             let _ = std::fs::remove_dir(parent);
         }
-        return Err(t("参照音声は 1～120 秒にしてください。").to_string());
+        return Err(t("参照音声が短すぎます（0.2 秒以上にしてください）。").to_string());
     }
     let rel = target
         .strip_prefix(root)
@@ -1558,13 +1557,10 @@ fn compile_audio_sources_to_gguf(
     on_progress: &mut Option<&mut dyn FnMut(&str, f32)>,
     cancel: Option<&AtomicBool>,
 ) -> Result<(f64, bool), String> {
-    let multi = sources.len() > 1;
     let ffmpeg_limit = match max_ref_seconds {
         Some(cap) if cap > 0.0 => Some(cap),
-        Some(_) => None, // <= 0 removes cap
-        None => Some(120.0),
+        _ => None,
     };
-    let relax_upper = matches!(max_ref_seconds, Some(cap) if cap <= 0.0);
     let dummy_cancel = AtomicBool::new(false);
     let cancel_ref: &AtomicBool = cancel.unwrap_or(&dummy_cancel);
     let mut temp_files: Vec<PathBuf> = Vec::new();
@@ -1631,36 +1627,19 @@ fn compile_audio_sources_to_gguf(
                 }
             }
         }
-        let min_clip = if multi { 0.2 } else { 1.0 };
-        let valid_clip = if relax_upper {
-            dur >= min_clip
-        } else {
-            (min_clip..=120.0).contains(&dur)
-        };
-        if !valid_clip {
+        if dur < 0.2 {
             cleanup_temps(&temp_files);
             let _ = std::fs::remove_file(&tmp_wav);
-            return Err(if multi {
-                t("各参照音声は 0.2～120 秒にしてください。").to_string()
-            } else {
-                t("参照音声は 1～120 秒にしてください。").to_string()
-            });
+            return Err(t("参照音声が短すぎます（0.2 秒以上にしてください）。").to_string());
         }
         total_wav_dur += dur;
         temp_files.push(tmp_wav.clone());
         inputs.push(tmp_wav);
     }
 
-    if !had_gguf_input {
-        let valid_total = if relax_upper || matches!(max_ref_seconds, Some(cap) if cap > 0.0) {
-            total_wav_dur >= 1.0
-        } else {
-            (1.0..=120.0).contains(&total_wav_dur)
-        };
-        if !valid_total {
-            cleanup_temps(&temp_files);
-            return Err(t("参照音声の合計長は 1～120 秒にしてください。").to_string());
-        }
+    if !had_gguf_input && total_wav_dur < 0.5 {
+        cleanup_temps(&temp_files);
+        return Err(t("参照音声の合計長が短すぎます（0.5 秒以上にしてください）。").to_string());
     }
 
     if let Some(cb) = on_progress.as_deref_mut() {
@@ -1857,7 +1836,7 @@ pub fn replace_voice_audio_from_sources(
             extract_voice,
             on_progress,
             cancel,
-            t("参照音声は 1～120 秒にしてください。"),
+            t("参照音声が短すぎます（0.2 秒以上にしてください）。"),
         );
     }
 
@@ -1975,7 +1954,7 @@ pub fn replace_voice_audio_with(
             return Err(e);
         }
     };
-    if !(1.0..=120.0).contains(&duration) {
+    if duration < 0.2 {
         let _ = std::fs::remove_file(&target);
         return Err(range_err.to_string());
     }

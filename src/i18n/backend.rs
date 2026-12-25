@@ -1311,5 +1311,29 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "參考音訊總時長須在 1～120 秒之間。",
         "La durée totale de l'audio de référence doit être comprise entre 1 et 120 secondes.",
         "La duración total del audio de referencia debe estar entre 1 y 120 segundos."
+    ),
+    e!(
+        "参照音声が短すぎます（0.2 秒以上にしてください）。",
+        "Reference audio is too short (minimum 0.2 seconds).",
+        "参考音频过短（请至少 0.2 秒）。",
+        "參考音訊過短（請至少 0.2 秒）。",
+        "L'audio de référence est trop court (minimum 0,2 seconde).",
+        "El audio de referencia es demasiado corto (mínimo 0,2 segundos)."
+    ),
+    e!(
+        "参照音声の合計長が短すぎます（0.5 秒以上にしてください）。",
+        "Total reference audio length is too short (minimum 0.5 seconds).",
+        "参考音频总时长过短（请至少 0.5 秒）。",
+        "參考音訊總時長過短（請至少 0.5 秒）。",
+        "La durée totale de l'audio de référence est trop courte (minimum 0,5 seconde).",
+        "La duración total del audio de referencia es demasiado corta (mínimo 0,5 segundos)."
+    ),
+    e!(
+        "抽出された音声が空です。",
+        "Extracted audio is empty.",
+        "提取的音频为空。",
+        "擷取的音訊為空。",
+        "L'audio extrait est vide.",
+        "El audio extraído está vacío."
     )
 ];

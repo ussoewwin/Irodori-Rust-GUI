@@ -165,9 +165,9 @@ pub const REFERENCE_VIDEO_EXTS: &[&str] = &[
 ];
 
 /// Decode a WAV file as mono f32, or extract the first audio track from an audio/video
-/// file via FFmpeg into mono 48 kHz 24-bit WAV (capped at 120 s by default).
+/// file via FFmpeg into mono 48 kHz 24-bit WAV (no duration cap by default).
 pub fn normalize_to_wav(root: &Path, source: &Path, dest: &Path) -> Result<(), String> {
-    normalize_to_wav_with_limit(root, source, dest, Some(120.0))
+    normalize_to_wav_with_limit(root, source, dest, None)
 }
 
 /// Decode a WAV or audio/video file into mono 48 kHz 24-bit WAV.

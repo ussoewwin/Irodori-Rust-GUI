@@ -489,7 +489,7 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "register_voice",
-            "Register a new voice by cloning a local audio or video file (WAV or any FFmpeg-readable format, 1-120 seconds). With extract_voice=true it runs a dedicated vocal-separation circuit (separate process from the TTS engine; downloads a ~316 MB ONNX model + ONNX Runtime on first use) that removes music/BGM and registers the isolated vocals WAV. When extract_voice is omitted, video files default to true and audio files to false. Use the audio_path of a design_voice candidate to register a designed voice.",
+            "Register a new voice by cloning one or more local audio/video files (WAV or any FFmpeg-readable format, no upper duration limit unless max_ref_seconds is set). With extract_voice=true it runs a dedicated vocal-separation circuit (separate process from the TTS engine; downloads a ~316 MB ONNX model + ONNX Runtime on first use) that removes music/BGM and registers the isolated vocals WAV. When extract_voice is omitted, video files default to true and audio files to false. Use the audio_path of a design_voice candidate to register a designed voice.",
             schema(
                 json!({
                     "name": {"type": "string", "description": "Voice name (1-80 characters)."},
@@ -498,7 +498,7 @@ fn tool_definitions() -> Vec<Value> {
                     "ref_embed": {"type": "string", "description": "Speaker Inversion embedding (.speaker.safetensors) path converted to a reusable .gguf voice file on CPU."},
                     "ref_normalize_db": {"type": ["number", "string"], "description": "Target loudness in LUFS when compiling a .gguf voice file (default: model -16 LUFS), or 'none' to keep original loudness."},
                     "ref_keep_loudness": {"type": "boolean", "description": "Keep original reference loudness instead of normalizing to -16 LUFS."},
-                    "max_ref_seconds": {"type": "number", "description": "Maximum reference audio duration in seconds (<= 0 removes the 120 s upper cap)."},
+                    "max_ref_seconds": {"type": "number", "description": "Optional maximum reference audio duration in seconds (<= 0 disables cap)."},
                     "model": {"type": "string", "description": "Model id, alias, or local .gguf path (default irodori-tts-v5:q5_k)."},
                     "checkpoint": {"type": "string", "description": "Optional local .gguf checkpoint path (overrides model)."},
                     "style_caption": {"type": "string", "description": "Optional Style Caption (Style layer: how the voice speaks; up to 2000 characters)."},
@@ -526,7 +526,7 @@ fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "replace_voice_audio",
-            "Replace a registered voice's reference audio with another local audio or video file (1-120 seconds). With extract_voice=true (default for video files; false for audio files) it runs vocal separation to remove music/BGM in a dedicated process and saves the isolated vocals WAV. Bumps the revision and sample revision.",
+            "Replace a registered voice's reference audio with another local audio or video file (no upper duration limit). With extract_voice=true (default for video files; false for audio files) it runs vocal separation to remove music/BGM in a dedicated process and saves the isolated vocals WAV. Bumps the revision and sample revision.",
             schema(
                 json!({
                     "voice": {"type": "string", "description": "Voice id or exact voice name."},
@@ -1691,7 +1691,7 @@ impl McpServer {
             extract_voice,
             None,
             None,
-            "Reference audio must be 1-120 seconds.",
+            "Reference audio is too short (minimum 0.2 seconds).",
         )?;
         Ok(json!({
             "ok": true,
