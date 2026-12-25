@@ -1137,6 +1137,371 @@ fn train_speaker_inner(
     Ok((out_safetensors, reg_voice_id, msg))
 }
 
+// ----------------------------------------------------------------------------------
+// LoRA fine-tuning (merged GGUF output + PEFT adapter)
+// ----------------------------------------------------------------------------------
+
+/// LoRA fine-tuning configuration from the LoRA tab.
+#[derive(Debug, Clone)]
+pub struct LoraTrainConfig {
+    pub dataset: TrainDataset,
+    pub model_id: String,
+    pub output_name: String,
+    pub preset: String,
+    pub r: usize,
+    pub alpha: f64,
+    pub steps: usize,
+    pub lr: f64,
+    pub batch_size: usize,
+    pub grad_accum: usize,
+    pub train_duration: bool,
+    pub warmup_steps: usize,
+    pub stable_steps: usize,
+    pub min_lr_scale: f64,
+    pub seed: u64,
+    pub valid_ratio: f64,
+    pub valid_every: usize,
+}
+
+#[derive(Default)]
+struct LoraProgressState {
+    step: usize,
+    total: usize,
+    rf: f32,
+    rf_avg: f32,
+    dur_huber: f32,
+    dur_mae: f32,
+    val: f32,
+    best: f32,
+    best_step: usize,
+    sps: f32,
+    device: String,
+    stage: String,
+}
+
+impl LoraProgressState {
+    fn to_msg(&self) -> JobMsg {
+        JobMsg::LoraProgress {
+            step: self.step,
+            total: self.total,
+            rf: self.rf,
+            rf_avg: self.rf_avg,
+            dur_huber: self.dur_huber,
+            dur_mae: self.dur_mae,
+            val: self.val,
+            best: self.best,
+            best_step: self.best_step,
+            sps: self.sps,
+            device: self.device.clone(),
+            stage: self.stage.clone(),
+        }
+    }
+}
+
+fn parse_kv(rest: &str) -> Vec<(String, String)> {
+    rest.split_whitespace()
+        .filter_map(|tok| tok.split_once('=').map(|(a, b)| (a.to_string(), b.to_string())))
+        .collect()
+}
+
+/// Spawn LoRA fine-tuning via `irodori-trainer.exe` (merged GGUF -> `models/lora/`).
+pub fn spawn_train_lora(
+    engine: Arc<Mutex<Engine>>,
+    root: PathBuf,
+    cfg: LoraTrainConfig,
+    tx: Sender<JobMsg>,
+    cancel: Arc<AtomicBool>,
+) {
+    std::thread::spawn(move || match train_lora_inner(&engine, &root, cfg, &tx, &cancel) {
+        Ok((gguf, adapter, msg)) => {
+            let _ = tx.send(JobMsg::LoraFinished {
+                gguf_path: gguf,
+                adapter_dir: adapter,
+            });
+            let _ = tx.send(JobMsg::JobDone {
+                message: msg,
+                error: None,
+            });
+        }
+        Err(e) => {
+            let _ = tx.send(JobMsg::JobDone {
+                message: String::new(),
+                error: Some(e),
+            });
+        }
+    });
+}
+
+fn train_lora_inner(
+    engine: &Arc<Mutex<Engine>>,
+    root: &Path,
+    cfg: LoraTrainConfig,
+    tx: &Sender<JobMsg>,
+    cancel: &AtomicBool,
+) -> Result<(PathBuf, PathBuf, String), String> {
+    let trainer_exe = find_trainer_exe(root).ok_or_else(|| {
+        t("irodori-trainer.exe が見つかりません（アプリと同じフォルダに配置してください）。").to_string()
+    })?;
+    if !["diffusion_attn", "diffusion_attn_mlp", "diffusion_full", "all_attn"]
+        .contains(&cfg.preset.as_str())
+    {
+        return Err(format!("Unknown LoRA preset: {}", cfg.preset));
+    }
+    let enabled_clips: Vec<TrainClip> = cfg
+        .dataset
+        .clips
+        .iter()
+        .filter(|c| c.enabled && !c.text.trim().is_empty() && Path::new(&c.wav_path).is_file())
+        .cloned()
+        .collect();
+    if enabled_clips.len() < 2 {
+        return Err(t("LoRA 学習には有効なクリップが 2 件以上必要です。").to_string());
+    }
+    let spec = models::resolve_model(root, &cfg.model_id)
+        .ok_or_else(|| t("使用するモデルを選んでください。").to_string())?;
+    let model_gguf = models::resolve_model_file(root, &spec)
+        .ok_or_else(|| t("モデルが見つかりません。").to_string())?;
+    if !model_gguf.is_file() {
+        return Err(trf!("モデルファイルが見つかりません: {}", model_gguf.display()));
+    }
+
+    let slug = slugify_name(&cfg.dataset.name);
+    let dataset_dir = if cfg.dataset.dataset_dir.trim().is_empty() {
+        root.join("training").join(&slug)
+    } else {
+        PathBuf::from(&cfg.dataset.dataset_dir)
+    };
+    let latents_dir = dataset_dir.join("latents");
+    fs::create_dir_all(&latents_dir).map_err(|e| trf!("保存先を作成できません: {}", e))?;
+
+    // 1. Pre-encode DACVAE latents (cached per clip, same as Speaker Inversion).
+    let mut job_clips: Vec<TrainerClipSpec> = Vec::with_capacity(enabled_clips.len());
+    let total_c = enabled_clips.len();
+    for (idx, clip) in enabled_clips.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(t("中止しました。").to_string());
+        }
+        let wav = Path::new(&clip.wav_path);
+        let sig = latent_cache_sig(wav, &model_gguf);
+        let latent_gguf = latents_dir.join(format!("{}_{}.gguf", clip.id, &sig[..12]));
+        if !latent_gguf.is_file() {
+            let _ = tx.send(JobMsg::Progress {
+                label: trf!("音声潜在ベクトルを事前変換中… ({}/{})", idx + 1, total_c),
+                fraction: Some((idx as f32 / total_c.max(1) as f32) * 0.15),
+            });
+            engine::build_voice_file(root, &model_gguf, &[wav.to_path_buf()], &latent_gguf, None, false)?;
+        }
+        job_clips.push(TrainerClipSpec {
+            text: clip.text.trim().to_string(),
+            latent_gguf: latent_gguf.to_string_lossy().into_owned(),
+        });
+    }
+
+    // 2. Unload TTS model to free VRAM for the trainer.
+    if let Ok(mut guard) = engine.lock() {
+        guard.unload();
+    }
+
+    let out_dir = root.join("models").join("lora");
+    fs::create_dir_all(&out_dir).map_err(|e| trf!("保存先を作成できません: {}", e))?;
+    let out_stem = {
+        let raw = cfg.output_name.trim();
+        let base = if raw.is_empty() { slug.clone() } else { slugify_name(raw) };
+        if base.is_empty() { format!("{slug}_lora") } else { base }
+    };
+    let out_gguf = out_dir.join(format!("{out_stem}_lora.gguf"));
+    let adapter_dir = dataset_dir.join("lora_adapter");
+    let stop_file = dataset_dir.join("lora_job.stop");
+    let _ = fs::remove_file(&stop_file);
+    let job_json = dataset_dir.join("lora_job.json");
+
+    let job = serde_json::json!({
+        "mode": "lora",
+        "model_gguf": model_gguf.to_string_lossy(),
+        "output_safetensors": "",
+        "output_gguf": out_gguf.to_string_lossy(),
+        "adapter_dir": adapter_dir.to_string_lossy(),
+        "style_caption": if cfg.dataset.style_caption.trim().is_empty() { serde_json::Value::Null } else { serde_json::Value::String(cfg.dataset.style_caption.clone()) },
+        "lora_preset": cfg.preset,
+        "lora_r": cfg.r.clamp(1, 256),
+        "lora_alpha": cfg.alpha,
+        "steps": cfg.steps.max(1),
+        "lr": cfg.lr,
+        "batch_size": cfg.batch_size.clamp(1, 16),
+        "grad_accum": cfg.grad_accum.clamp(1, 64),
+        "train_duration": cfg.train_duration,
+        "warmup_steps": cfg.warmup_steps,
+        "stable_steps": cfg.stable_steps,
+        "min_lr_scale": cfg.min_lr_scale,
+        "seed": cfg.seed,
+        "valid_ratio": cfg.valid_ratio,
+        "valid_every": cfg.valid_every.max(1),
+        "weight_decay": 0.01,
+        "duration_loss_weight": 1.0,
+        "duration_huber_delta": 0.1,
+        "text_condition_dropout": 0.1,
+        "tag_dropout": 0.1,
+        "speaker_condition_dropout": 0.1,
+        "voice_condition_dropout": 0.1,
+        "style_condition_dropout": 0.1,
+        "style_condition_dropout_tagged": 0.3,
+        "duration_speaker_dropout": 0.1,
+        "duration_voice_dropout": 0.1,
+        "duration_style_dropout": 0.1,
+        "max_clip_frames": 1500,
+        "full_probability": 0.9,
+        "start_probability": 0.1,
+        "target_max_probability": 0.5,
+        "prefix_max_probability": 0.5,
+        "ref_min_frames": 25,
+        "ref_max_frames": 3000,
+        "stop_file": stop_file.to_string_lossy(),
+        "clips": job_clips,
+    });
+    let json_text = serde_json::to_string_pretty(&job).map_err(|e| e.to_string())?;
+    fs::write(&job_json, json_text).map_err(|e| trf!("ファイルを保存できません: {}", e))?;
+
+    let mut cmd = Command::new(&trainer_exe);
+    cmd.arg("--job")
+        .arg(&job_json)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| trf!("学習プロセスを起動できません: {}", e))?;
+
+    let err_buf = Arc::new(Mutex::new(String::new()));
+    if let Some(stderr) = child.stderr.take() {
+        let eb = err_buf.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().flatten() {
+                if let Ok(mut g) = eb.lock() {
+                    if g.len() < 16_384 {
+                        if !g.is_empty() {
+                            g.push('\n');
+                        }
+                        g.push_str(&line);
+                    }
+                }
+            }
+        });
+    }
+
+    let state = Arc::new(Mutex::new(LoraProgressState {
+        total: cfg.steps.max(1),
+        ..Default::default()
+    }));
+    if let Some(stdout) = child.stdout.take() {
+        let tx_out = tx.clone();
+        let st = state.clone();
+        let total_steps = cfg.steps.max(1);
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().flatten() {
+                if let Some(d) = line.strip_prefix("train-device:") {
+                    if let Ok(mut g) = st.lock() {
+                        g.device = d.trim().to_string();
+                        let _ = tx_out.send(g.to_msg());
+                    }
+                } else if let Some(s) = line.strip_prefix("train-stage:") {
+                    if let Ok(mut g) = st.lock() {
+                        g.stage = s.trim().to_string();
+                        let _ = tx_out.send(g.to_msg());
+                    }
+                    let _ = tx_out.send(JobMsg::Progress {
+                        label: s.trim().to_string(),
+                        fraction: Some(0.18),
+                    });
+                } else if let Some(rest) = line.strip_prefix("train-lora-step:") {
+                    let kv = parse_kv(rest);
+                    if let Ok(mut g) = st.lock() {
+                        g.stage = String::new();
+                        for (k, v) in &kv {
+                            match k.as_str() {
+                                "step" => {
+                                    if let Some((a, b)) = v.split_once('/') {
+                                        g.step = a.parse().unwrap_or(g.step);
+                                        g.total = b.parse().unwrap_or(total_steps);
+                                    }
+                                }
+                                "rf" => g.rf = v.parse().unwrap_or(g.rf),
+                                "rf_avg" => g.rf_avg = v.parse().unwrap_or(g.rf_avg),
+                                "dur_huber" => g.dur_huber = v.parse().unwrap_or(g.dur_huber),
+                                "sps" => g.sps = v.parse().unwrap_or(g.sps),
+                                _ => {}
+                            }
+                        }
+                        let frac = 0.2 + 0.75 * (g.step as f32 / g.total.max(1) as f32);
+                        let _ = tx_out.send(JobMsg::Progress {
+                            label: format!("LoRA Step {}/{}  rf={:.4}", g.step, g.total, g.rf_avg),
+                            fraction: Some(frac.clamp(0.0, 0.98)),
+                        });
+                        let _ = tx_out.send(g.to_msg());
+                    }
+                } else if let Some(rest) = line.strip_prefix("train-lora-probe:") {
+                    let kv = parse_kv(rest);
+                    if let Ok(mut g) = st.lock() {
+                        for (k, v) in &kv {
+                            match k.as_str() {
+                                "dur_mae" => g.dur_mae = v.parse().unwrap_or(g.dur_mae),
+                                "val" => g.val = v.parse().unwrap_or(g.val),
+                                "best" => g.best = v.parse().unwrap_or(g.best),
+                                "best_step" => g.best_step = v.parse().unwrap_or(g.best_step),
+                                _ => {}
+                            }
+                        }
+                        let _ = tx_out.send(g.to_msg());
+                    }
+                }
+            }
+        });
+    }
+
+    let mut stop_sent_at: Option<Instant> = None;
+    let status = loop {
+        if cancel.load(Ordering::Relaxed) {
+            if stop_sent_at.is_none() {
+                let _ = fs::write(&stop_file, b"stop");
+                stop_sent_at = Some(Instant::now());
+            } else if stop_sent_at.unwrap().elapsed() > Duration::from_secs(15) {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = fs::remove_file(&stop_file);
+                return Err(t("中止しました。").to_string());
+            }
+        }
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => std::thread::sleep(Duration::from_millis(120)),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = fs::remove_file(&stop_file);
+                return Err(trf!("学習プロセスの監視に失敗しました: {}", e));
+            }
+        }
+    };
+    let _ = fs::remove_file(&stop_file);
+    std::thread::sleep(Duration::from_millis(60));
+
+    if !status.success() {
+        let stderr_txt = err_buf.lock().map(|s| s.clone()).unwrap_or_default();
+        let detail = stderr_txt
+            .lines()
+            .find(|l| l.starts_with("error: "))
+            .map(|l| l["error: ".len()..].to_string())
+            .unwrap_or_else(|| stderr_txt.trim().to_string());
+        return Err(trf!("LoRA 学習に失敗しました: {}", detail));
+    }
+    if !out_gguf.is_file() {
+        return Err(t("マージ済み GGUF 出力が見つかりません。").to_string());
+    }
+    let message = trf!("LoRA 学習が完了しました（マージ済み GGUF: {}）", out_gguf.display());
+    Ok((out_gguf, adapter_dir, message))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

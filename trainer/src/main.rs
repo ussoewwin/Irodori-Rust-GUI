@@ -1,5 +1,9 @@
 mod dit;
+mod duration;
 mod gguf_loader;
+mod gguf_merge;
+mod lora;
+mod lora_job;
 mod modernbert;
 mod speaker_enc;
 mod tokenizer;
@@ -57,8 +61,95 @@ struct TrainJob {
     random_init: bool,
     #[serde(default)]
     debug_clip0: bool,
+    // ---- LoRA fine-tuning mode ----
+    #[serde(default)]
+    mode: String,
+    #[serde(default)]
+    output_gguf: Option<String>,
+    #[serde(default)]
+    adapter_dir: Option<String>,
+    #[serde(default)]
+    lora_preset: Option<String>,
+    #[serde(default = "default_lora_r")]
+    lora_r: usize,
+    #[serde(default = "default_lora_alpha")]
+    lora_alpha: f64,
+    #[serde(default = "default_grad_accum")]
+    grad_accum: usize,
+    #[serde(default)]
+    warmup_steps: usize,
+    #[serde(default)]
+    stable_steps: usize,
+    #[serde(default = "default_min_lr_scale")]
+    min_lr_scale: f64,
+    #[serde(default = "default_wd")]
+    weight_decay: f64,
+    #[serde(default = "default_true")]
+    train_duration: bool,
+    #[serde(default = "default_dur_weight")]
+    duration_loss_weight: f64,
+    #[serde(default = "default_dur_delta")]
+    duration_huber_delta: f64,
+    #[serde(default = "default_drop")]
+    text_condition_dropout: f64,
+    #[serde(default = "default_drop")]
+    tag_dropout: f64,
+    #[serde(default = "default_drop")]
+    speaker_condition_dropout: f64,
+    #[serde(default = "default_drop")]
+    voice_condition_dropout: f64,
+    #[serde(default = "default_drop")]
+    style_condition_dropout: f64,
+    #[serde(default = "default_style_tagged")]
+    style_condition_dropout_tagged: f64,
+    #[serde(default = "default_drop")]
+    duration_speaker_dropout: f64,
+    #[serde(default = "default_drop")]
+    duration_voice_dropout: f64,
+    #[serde(default = "default_drop")]
+    duration_style_dropout: f64,
+    #[serde(default = "default_valid_ratio")]
+    valid_ratio: f64,
+    #[serde(default = "default_valid_every")]
+    valid_every: usize,
+    #[serde(default = "default_max_clip_frames")]
+    max_clip_frames: usize,
+    #[serde(default = "default_full_prob")]
+    full_probability: f64,
+    #[serde(default = "default_start_prob")]
+    start_probability: f64,
+    #[serde(default = "default_target_max")]
+    target_max_probability: f64,
+    #[serde(default = "default_prefix_max")]
+    prefix_max_probability: f64,
+    #[serde(default = "default_ref_min")]
+    ref_min_frames: usize,
+    #[serde(default = "default_ref_max")]
+    ref_max_frames: usize,
+    #[serde(default)]
+    style_caption: Option<String>,
     clips: Vec<TrainClipJob>,
 }
+
+fn default_lora_r() -> usize { 16 }
+fn default_lora_alpha() -> f64 { 32.0 }
+fn default_grad_accum() -> usize { 1 }
+fn default_min_lr_scale() -> f64 { 0.01 }
+fn default_wd() -> f64 { 0.01 }
+fn default_true() -> bool { true }
+fn default_dur_weight() -> f64 { 1.0 }
+fn default_dur_delta() -> f64 { 0.1 }
+fn default_drop() -> f64 { 0.1 }
+fn default_style_tagged() -> f64 { 0.3 }
+fn default_valid_ratio() -> f64 { 0.01 }
+fn default_valid_every() -> usize { 100 }
+fn default_max_clip_frames() -> usize { 1500 }
+fn default_full_prob() -> f64 { 0.9 }
+fn default_start_prob() -> f64 { 0.1 }
+fn default_target_max() -> f64 { 0.5 }
+fn default_prefix_max() -> f64 { 0.5 }
+fn default_ref_min() -> usize { 25 }
+fn default_ref_max() -> usize { 3000 }
 
 fn default_tokens() -> usize {
     16
@@ -229,6 +320,9 @@ fn run_job(job_path: &Path) -> Result<()> {
         .map_err(|e| candle_core::Error::Msg(format!("Invalid job JSON: {e}")))?;
     if job.clips.is_empty() {
         return Err(candle_core::Error::Msg("No training clips in job".to_string()));
+    }
+    if job.mode.eq_ignore_ascii_case("lora") {
+        return crate::lora_job::run_lora_job(&job);
     }
 
     let force_cpu = std::env::var("IRODORI_TRAIN_CPU")
@@ -513,7 +607,7 @@ fn main() {
                 i += 2;
             }
             "--version" => {
-                println!("irodori-trainer 0.2.0");
+                println!("irodori-trainer 0.3.0");
                 return;
             }
             other => {

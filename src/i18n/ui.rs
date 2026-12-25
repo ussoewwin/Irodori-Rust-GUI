@@ -3294,5 +3294,197 @@ pub static TABLE: &[(&str, [&str; 5])] = &[
         "可多選或拖放多個音訊/影片檔案。",
         "Sélectionnez ou glissez-déposez plusieurs fichiers audio/vidéo.",
         "Selecciona o arrastra y suelta varios archivos de audio/vídeo."
-    )
+    ),
+    e!(
+        "LoRA学習",
+        "LoRA training",
+        "LoRA 训练",
+        "LoRA 訓練",
+        "Entraînement LoRA",
+        "Entrenamiento LoRA"
+    ),
+    e!(
+        "LoRA 学習（マージ済み GGUF 出力）",
+        "LoRA training (merged GGUF output)",
+        "LoRA 训练（输出合并 GGUF）",
+        "LoRA 訓練（輸出合併 GGUF）",
+        "Entraînement LoRA (sortie GGUF fusionné)",
+        "Entrenamiento LoRA (salida GGUF fusionada)"
+    ),
+    e!(
+        "同一話者のデータセットで DiT の LoRA アダプタと Duration Predictor を学習し、ベース GGUF にマージしたモデル（models/lora/）と PEFT 形式アダプタを出力します。",
+        "Trains a LoRA adapter on the DiT and the Duration Predictor on a single-speaker dataset, then exports a merged GGUF model (models/lora/) and a PEFT-format adapter.",
+        "在同一说话人的数据集上训练 DiT 的 LoRA 适配器与 Duration Predictor，并输出合并到基础 GGUF 的模型（models/lora/）和 PEFT 格式适配器。",
+        "在同一說話人的資料集上訓練 DiT 的 LoRA 適配器與 Duration Predictor，並輸出合併至基礎 GGUF 的模型（models/lora/）與 PEFT 格式適配器。",
+        "Entraîne un adaptateur LoRA du DiT et le Duration Predictor sur un jeu de données d'un seul locuteur, puis exporte un modèle GGUF fusionné (models/lora/) et un adaptateur au format PEFT.",
+        "Entrena un adaptador LoRA del DiT y el Duration Predictor con un dataset de un solo locutor y exporta un modelo GGUF fusionado (models/lora/) y un adaptador en formato PEFT."
+    ),
+    e!(
+        "データセット:",
+        "Dataset:",
+        "数据集：",
+        "資料集：",
+        "Jeu de données :",
+        "Dataset:"
+    ),
+    e!(
+        "未選択（学習タブで作成した dataset.json を選択）",
+        "Not selected (choose a dataset.json created in the Train tab)",
+        "未选择（请选择在训练标签页创建的 dataset.json）",
+        "未選擇（請選擇在訓練分頁建立的 dataset.json）",
+        "Non sélectionné (choisissez un dataset.json créé dans l'onglet Entraînement)",
+        "No seleccionado (elija un dataset.json creado en la pestaña Entrenar)"
+    ),
+    e!(
+        "ベースモデル:",
+        "Base model:",
+        "基础模型：",
+        "基礎模型：",
+        "Modèle de base :",
+        "Modelo base:"
+    ),
+    e!(
+        "出力名:",
+        "Output name:",
+        "输出名称：",
+        "輸出名稱：",
+        "Nom de sortie :",
+        "Nombre de salida:"
+    ),
+    e!(
+        "空ならデータセット名",
+        "Empty = dataset name",
+        "留空则使用数据集名",
+        "留空則使用資料集名稱",
+        "Vide = nom du jeu de données",
+        "Vacío = nombre del dataset"
+    ),
+    e!(
+        "LoRA プリセット:",
+        "LoRA preset:",
+        "LoRA 预设：",
+        "LoRA 預設：",
+        "Préréglage LoRA :",
+        "Preajuste LoRA:"
+    ),
+    e!(
+        "学習ハイパーパラメータ",
+        "Training hyperparameters",
+        "训练超参数",
+        "訓練超參數",
+        "Hyperparamètres d'entraînement",
+        "Hiperparámetros de entrenamiento"
+    ),
+    e!(
+        "r (rank):",
+        "r (rank):",
+        "r (rank)：",
+        "r (rank)：",
+        "r (rang) :",
+        "r (rango):"
+    ),
+    e!(
+        "alpha:",
+        "alpha:",
+        "alpha：",
+        "alpha：",
+        "alpha :",
+        "alpha:"
+    ),
+    e!(
+        "勾配累積:",
+        "Gradient accumulation:",
+        "梯度累积：",
+        "梯度累積：",
+        "Accumulation de gradient :",
+        "Acumulación de gradiente:"
+    ),
+    e!(
+        "Warmup ステップ:",
+        "Warmup steps:",
+        "Warmup 步数：",
+        "Warmup 步數：",
+        "Étapes de warmup :",
+        "Pasos de warmup:"
+    ),
+    e!(
+        "Stable ステップ:",
+        "Stable steps:",
+        "Stable 步数：",
+        "Stable 步數：",
+        "Étapes stables :",
+        "Pasos estables:"
+    ),
+    e!(
+        "最小 LR 倍率:",
+        "Min LR scale:",
+        "最小 LR 倍率：",
+        "最小 LR 倍率：",
+        "Échelle LR min :",
+        "Escala LR mínima:"
+    ),
+    e!(
+        "検証比率:",
+        "Validation ratio:",
+        "验证比例：",
+        "驗證比例：",
+        "Ratio de validation :",
+        "Proporción de validación:"
+    ),
+    e!(
+        "検証間隔 (ステップ):",
+        "Validation interval (steps):",
+        "验证间隔（步）：",
+        "驗證間隔（步）：",
+        "Intervalle de validation (étapes) :",
+        "Intervalo de validación (pasos):"
+    ),
+    e!(
+        "Duration Predictor も同時に全学習する",
+        "Also fully train the Duration Predictor",
+        "同时全量训练 Duration Predictor",
+        "同時全量訓練 Duration Predictor",
+        "Entraîner aussi entièrement le Duration Predictor",
+        "Entrenar también por completo el Duration Predictor"
+    ),
+    e!(
+        "LoRA 学習を開始",
+        "Start LoRA training",
+        "开始 LoRA 训练",
+        "開始 LoRA 訓練",
+        "Démarrer l'entraînement LoRA",
+        "Iniciar entrenamiento LoRA"
+    ),
+    e!(
+        "LoRA 学習中…",
+        "LoRA training…",
+        "正在训练 LoRA…",
+        "正在訓練 LoRA…",
+        "Entraînement LoRA en cours…",
+        "Entrenando LoRA…"
+    ),
+    e!(
+        "models/lora を開く",
+        "Open models/lora",
+        "打开 models/lora",
+        "開啟 models/lora",
+        "Ouvrir models/lora",
+        "Abrir models/lora"
+    ),
+    e!(
+        "マージ済み GGUF:",
+        "Merged GGUF:",
+        "合并后的 GGUF：",
+        "合併後的 GGUF：",
+        "GGUF fusionné :",
+        "GGUF fusionado:"
+    ),
+    e!(
+        "LoRA: {}",
+        "LoRA: {}",
+        "LoRA：{}",
+        "LoRA：{}",
+        "LoRA : {}",
+        "LoRA: {}"
+    ),
 ];

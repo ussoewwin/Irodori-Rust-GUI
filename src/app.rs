@@ -32,6 +32,7 @@ enum Tab {
     Editor,
     Voices,
     Train,
+    Lora,
     Models,
     Dictionary,
     Settings,
@@ -126,6 +127,38 @@ pub struct App {
     train_avg_loss: f32,
     train_sps: f32,
     train_last_output: String,
+    // LoRA fine-tuning tab
+    lora_dataset: Option<crate::train::TrainDataset>,
+    lora_dataset_path: String,
+    lora_model: String,
+    lora_preset: String,
+    lora_r: usize,
+    lora_alpha: f64,
+    lora_steps: usize,
+    lora_lr: f64,
+    lora_batch: usize,
+    lora_grad_accum: usize,
+    lora_train_duration: bool,
+    lora_warmup: usize,
+    lora_stable: usize,
+    lora_min_lr_scale: f64,
+    lora_seed: u64,
+    lora_valid_ratio: f64,
+    lora_valid_every: usize,
+    lora_output_name: String,
+    lora_device: String,
+    lora_stage: String,
+    lora_step: usize,
+    lora_total_steps: usize,
+    lora_rf: f32,
+    lora_rf_avg: f32,
+    lora_dur_huber: f32,
+    lora_dur_mae: f32,
+    lora_val: f32,
+    lora_best: f32,
+    lora_best_step: usize,
+    lora_sps: f32,
+    lora_last_gguf: String,
 
     // dictionary tab
     dict_word: String,
@@ -248,6 +281,37 @@ impl App {
             train_avg_loss: 0.0,
             train_sps: 0.0,
             train_last_output: String::new(),
+            lora_dataset: None,
+            lora_dataset_path: String::new(),
+            lora_model: default_model.clone(),
+            lora_preset: "diffusion_attn".to_string(),
+            lora_r: 16,
+            lora_alpha: 32.0,
+            lora_steps: 1000,
+            lora_lr: 0.0001,
+            lora_batch: 4,
+            lora_grad_accum: 4,
+            lora_train_duration: true,
+            lora_warmup: 100,
+            lora_stable: 500,
+            lora_min_lr_scale: 0.01,
+            lora_seed: 0,
+            lora_valid_ratio: 0.01,
+            lora_valid_every: 100,
+            lora_output_name: String::new(),
+            lora_device: String::new(),
+            lora_stage: String::new(),
+            lora_step: 0,
+            lora_total_steps: 0,
+            lora_rf: 0.0,
+            lora_rf_avg: 0.0,
+            lora_dur_huber: 0.0,
+            lora_dur_mae: 0.0,
+            lora_val: 0.0,
+            lora_best: 0.0,
+            lora_best_step: 0,
+            lora_sps: 0.0,
+            lora_last_gguf: String::new(),
             dict_word: String::new(),
             dict_reading: String::new(),
             dict_ime_composing: false,
@@ -399,6 +463,49 @@ impl App {
                         self.train_sps = sps;
                     }
                 }
+                JobMsg::LoraProgress {
+                    step,
+                    total,
+                    rf,
+                    rf_avg,
+                    dur_huber,
+                    dur_mae,
+                    val,
+                    best,
+                    best_step,
+                    sps,
+                    device,
+                    stage,
+                } => {
+                    if !device.is_empty() {
+                        self.lora_device = device;
+                    }
+                    if !stage.is_empty() {
+                        self.lora_stage = stage;
+                    }
+                    if total > 0 {
+                        self.lora_total_steps = total;
+                    }
+                    if step > 0 {
+                        self.lora_step = step;
+                        self.lora_rf = rf;
+                        self.lora_rf_avg = rf_avg;
+                        self.lora_dur_huber = dur_huber;
+                        self.lora_sps = sps;
+                    }
+                    self.lora_dur_mae = dur_mae;
+                    self.lora_val = val;
+                    self.lora_best = best;
+                    self.lora_best_step = best_step;
+                }
+                JobMsg::LoraFinished {
+                    gguf_path,
+                    adapter_dir: _,
+                } => {
+                    self.error_message.clear();
+                    self.lora_last_gguf = gguf_path.to_string_lossy().into_owned();
+                    self.refresh_models();
+                }
                 JobMsg::TrainFinished {
                     safetensors_path,
                     registered_voice_id: _,
@@ -508,6 +615,7 @@ impl App {
                     (Tab::Editor, t("音声作成")),
                     (Tab::Voices, t("声の登録・管理")),
                     (Tab::Train, t("学習")),
+                    (Tab::Lora, t("LoRA学習")),
                     (Tab::Models, t("モデル")),
                     (Tab::Dictionary, t("読み辞書")),
                     (Tab::Settings, t("オプション設定")),
@@ -1030,7 +1138,7 @@ impl App {
                                 card.model_id = models::DEFAULT_MODEL_ID.to_string();
                             }
                             ui.label(t("モデル:"));
-                            model_combo(ui, "card_direct_model", &mut card.model_id);
+                            model_combo(ui, "card_direct_model", &mut card.model_id, &self.root, true);
                             if card.speaker_mode == "voice_caption" {
                                 ui.label(t("声の説明（Voice Caption）:"));
                                 ui.add(
@@ -1963,7 +2071,7 @@ impl App {
                 ui.add_space(4.0);
                 ui.label(t("モデル"));
                 ui.horizontal_wrapped(|ui| {
-                    model_combo(ui, "train_base_model", &mut self.train_model);
+                    model_combo(ui, "train_base_model", &mut self.train_model, &self.root, true);
                 });
                 ui.add_space(2.0);
                 ui.label(t("話し方（Style Caption・任意）"));
@@ -2090,6 +2198,191 @@ impl App {
         });
     }
 
+    // ------------------------------------------------------------------ LoRA tab
+
+    fn lora_tab(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ui.heading(t("LoRA 学習（マージ済み GGUF 出力）"));
+            ui.label(t("同一話者のデータセットで DiT の LoRA アダプタと Duration Predictor を学習し、ベース GGUF にマージしたモデル（models/lora/）と PEFT 形式アダプタを出力します。"));
+            ui.add_space(6.0);
+            egui::Grid::new("lora_top_grid").num_columns(2).show(ui, |ui| {
+                ui.label(t("データセット:"));
+                ui.horizontal(|ui| {
+                    if ui.button(t("既存データセットを開く…")).clicked() {
+                        if let Some(p) = rfd::FileDialog::new()
+                            .add_filter("JSON", &["json"])
+                            .set_directory(self.root.join("training"))
+                            .pick_file()
+                        {
+                            match crate::train::load_dataset(&p) {
+                                Ok(ds) => {
+                                    self.lora_dataset_path = p.to_string_lossy().into_owned();
+                                    self.lora_dataset = Some(ds);
+                                    self.error_message.clear();
+                                }
+                                Err(e) => self.set_error(e),
+                            }
+                        }
+                    }
+                    if let Some(ds) = &self.lora_dataset {
+                        let enabled = ds.clips.iter().filter(|c| c.enabled && !c.text.trim().is_empty()).count();
+                        ui.small(format!("{} ({} / {} clips)", ds.name, enabled, ds.clips.len()));
+                    } else {
+                        ui.small(t("未選択（学習タブで作成した dataset.json を選択）"));
+                    }
+                });
+                ui.end_row();
+                ui.label(t("ベースモデル:"));
+                model_combo(ui, "lora_base_model", &mut self.lora_model, &self.root, false);
+                ui.end_row();
+                ui.label(t("出力名:"));
+                ui.add(egui::TextEdit::singleline(&mut self.lora_output_name).desired_width(240.0).hint_text(t("空ならデータセット名")));
+                ui.end_row();
+                ui.label(t("LoRA プリセット:"));
+                egui::ComboBox::from_id_salt("lora_preset")
+                    .selected_text(self.lora_preset.clone())
+                    .width(240.0)
+                    .show_ui(ui, |ui| {
+                        for p in ["diffusion_attn", "diffusion_attn_mlp", "diffusion_full", "all_attn"] {
+                            ui.selectable_value(&mut self.lora_preset, p.to_string(), p);
+                        }
+                    });
+                ui.end_row();
+            });
+            ui.add_space(4.0);
+            ui.strong(t("学習ハイパーパラメータ"));
+            egui::Grid::new("lora_hp_grid").num_columns(2).show(ui, |ui| {
+                ui.label(t("r (rank):"));
+                ui.add(egui::DragValue::new(&mut self.lora_r).range(1..=256));
+                ui.end_row();
+                ui.label(t("alpha:"));
+                ui.add(egui::DragValue::new(&mut self.lora_alpha).range(1.0..=1024.0).speed(1.0));
+                ui.end_row();
+                ui.label(t("学習率 (lr):"));
+                ui.add(egui::DragValue::new(&mut self.lora_lr).range(0.000001..=0.01).speed(0.00001).fixed_decimals(6));
+                ui.end_row();
+                ui.label(t("学習ステップ数:"));
+                ui.add(egui::DragValue::new(&mut self.lora_steps).range(1..=100000));
+                ui.end_row();
+                ui.label(t("バッチサイズ:"));
+                ui.add(egui::DragValue::new(&mut self.lora_batch).range(1..=16));
+                ui.end_row();
+                ui.label(t("勾配累積:"));
+                ui.add(egui::DragValue::new(&mut self.lora_grad_accum).range(1..=64));
+                ui.end_row();
+                ui.label(t("Warmup ステップ:"));
+                ui.add(egui::DragValue::new(&mut self.lora_warmup).range(0..=10000));
+                ui.end_row();
+                ui.label(t("Stable ステップ:"));
+                ui.add(egui::DragValue::new(&mut self.lora_stable).range(0..=100000));
+                ui.end_row();
+                ui.label(t("最小 LR 倍率:"));
+                ui.add(egui::DragValue::new(&mut self.lora_min_lr_scale).range(0.0..=1.0).speed(0.01));
+                ui.end_row();
+                ui.label(t("シード:"));
+                ui.add(egui::DragValue::new(&mut self.lora_seed).range(0..=999999));
+                ui.end_row();
+                ui.label(t("検証比率:"));
+                ui.add(egui::DragValue::new(&mut self.lora_valid_ratio).range(0.01..=0.5).speed(0.01).fixed_decimals(2));
+                ui.end_row();
+                ui.label(t("検証間隔 (ステップ):"));
+                ui.add(egui::DragValue::new(&mut self.lora_valid_every).range(1..=10000));
+                ui.end_row();
+            });
+            ui.checkbox(&mut self.lora_train_duration, t("Duration Predictor も同時に全学習する"));
+            ui.add_space(4.0);
+            let can_start = self.lora_dataset.is_some() && self.busy.is_none();
+            ui.horizontal(|ui| {
+                if ui.add_enabled(can_start, egui::Button::new(t("LoRA 学習を開始"))).clicked() {
+                    if let Some(ds) = self.lora_dataset.clone() {
+                        let cfg = crate::train::LoraTrainConfig {
+                            dataset: ds,
+                            model_id: self.lora_model.clone(),
+                            output_name: self.lora_output_name.clone(),
+                            preset: self.lora_preset.clone(),
+                            r: self.lora_r,
+                            alpha: self.lora_alpha,
+                            steps: self.lora_steps,
+                            lr: self.lora_lr,
+                            batch_size: self.lora_batch,
+                            grad_accum: self.lora_grad_accum,
+                            train_duration: self.lora_train_duration,
+                            warmup_steps: self.lora_warmup,
+                            stable_steps: self.lora_stable,
+                            min_lr_scale: self.lora_min_lr_scale,
+                            seed: self.lora_seed,
+                            valid_ratio: self.lora_valid_ratio,
+                            valid_every: self.lora_valid_every,
+                        };
+                        self.error_message.clear();
+                        self.lora_step = 0;
+                        self.lora_total_steps = self.lora_steps;
+                        self.lora_rf = 0.0;
+                        self.lora_rf_avg = 0.0;
+                        self.lora_dur_huber = 0.0;
+                        self.lora_dur_mae = 0.0;
+                        self.lora_val = 0.0;
+                        self.lora_best = 0.0;
+                        self.lora_best_step = 0;
+                        self.lora_sps = 0.0;
+                        self.lora_stage.clear();
+                        self.lora_last_gguf.clear();
+                        self.cancel = Arc::new(AtomicBool::new(false));
+                        self.busy = Some(t("LoRA 学習中…").to_string());
+                        self.progress = 0.0;
+                        self.progress_label = t("LoRA 学習中…").to_string();
+                        crate::train::spawn_train_lora(
+                            self.engine.clone(),
+                            self.root.clone(),
+                            cfg,
+                            self.tx.clone(),
+                            self.cancel.clone(),
+                        );
+                    }
+                }
+                if self.busy.is_some() && ui.button(t("中止")).clicked() {
+                    self.cancel.store(true, Ordering::Relaxed);
+                }
+                if ui.button(t("models/lora を開く")).clicked() {
+                    let dir = self.root.join("models").join("lora");
+                    let _ = std::fs::create_dir_all(&dir);
+                    let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
+                }
+            });
+            if self.busy.is_some() {
+                ui.add(egui::ProgressBar::new(self.progress.clamp(0.0, 1.0)).show_percentage().text(self.progress_label.clone()));
+            }
+            if !self.lora_device.is_empty() || self.lora_step > 0 || !self.lora_stage.is_empty() {
+                ui.add_space(4.0);
+                if self.lora_step > 0 {
+                    ui.label(format!(
+                        "{} {} / Step {}/{} / RF loss: {:.5} / Avg: {:.5} / Dur Huber: {:.5} / Dur MAE: {:.2} / Val: {:.5} / Best: {:.5} (step {}) / {:.2} it/s",
+                        t("実行機器:"),
+                        self.lora_device,
+                        self.lora_step,
+                        self.lora_total_steps,
+                        self.lora_rf,
+                        self.lora_rf_avg,
+                        self.lora_dur_huber,
+                        self.lora_dur_mae,
+                        self.lora_val,
+                        self.lora_best,
+                        self.lora_best_step,
+                        self.lora_sps
+                    ));
+                } else if !self.lora_stage.is_empty() {
+                    ui.weak(format!("[{}] {}", self.lora_device, self.lora_stage));
+                }
+            }
+            if !self.lora_last_gguf.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.label(t("マージ済み GGUF:"));
+                    ui.small(&self.lora_last_gguf);
+                });
+            }
+        });
+    }
+
     // ------------------------------------------------------------------ voices tab
 
     fn add_clone_audio_paths(&mut self, incoming: Vec<PathBuf>) -> usize {
@@ -2204,7 +2497,7 @@ impl App {
                     ui.add(egui::TextEdit::singleline(&mut self.edit_voice_name).desired_width(300.0));
                     ui.end_row();
                     ui.label(t("モデル"));
-                    model_combo(ui, "edit_voice_model", &mut self.edit_voice_model);
+                    model_combo(ui, "edit_voice_model", &mut self.edit_voice_model, &self.root, true);
                     ui.end_row();
                     ui.label(t("話し方（Style Caption）"));
                     ui.add(egui::TextEdit::multiline(&mut self.edit_voice_style).desired_rows(2).desired_width(340.0));
@@ -2286,7 +2579,7 @@ impl App {
                 ui.add(egui::TextEdit::singleline(&mut self.new_voice_name).desired_width(300.0).hint_text(t("例: 落ち着いた男性")));
                 ui.end_row();
                 ui.label(t("モデル"));
-                model_combo(ui, "new_voice_model", &mut self.new_voice_model);
+                model_combo(ui, "new_voice_model", &mut self.new_voice_model, &self.root, true);
                 ui.end_row();
                 ui.label(t("話し方（Style Caption・任意）"));
                 ui.add(egui::TextEdit::multiline(&mut self.new_voice_style).desired_rows(2).desired_width(340.0));
@@ -3813,7 +4106,7 @@ fn model_short(id: &str) -> String {
     }
 }
 
-fn model_combo(ui: &mut egui::Ui, id: &str, value: &mut String) {
+fn model_combo(ui: &mut egui::Ui, id: &str, value: &mut String, root: &Path, include_lora: bool) {
     let current = models::find_model(value)
         .map(|s| t(s.name).to_string())
         .or_else(|| {
@@ -3833,6 +4126,15 @@ fn model_combo(ui: &mut egui::Ui, id: &str, value: &mut String) {
             .show_ui(ui, |ui| {
                 for spec in models::MODELS {
                     ui.selectable_value(value, spec.id.to_string(), trf!("{}（{}・{}steps）", t(spec.name), t(spec.size_label), spec.steps));
+                }
+                let loras = if include_lora { models::list_lora_models(root) } else { Vec::new() };
+                if !loras.is_empty() {
+                    ui.separator();
+                    for p in loras {
+                        let s = p.to_string_lossy().into_owned();
+                        let name = p.file_stem().map(|x| x.to_string_lossy().into_owned()).unwrap_or_else(|| s.clone());
+                        ui.selectable_value(value, s, trf!("LoRA: {}", name));
+                    }
                 }
             });
         if ui.button(t("ローカル .gguf…")).clicked() {
@@ -4025,6 +4327,7 @@ impl eframe::App for App {
             Tab::Editor => self.editor_tab(ui),
             Tab::Voices => self.voices_tab(ui),
             Tab::Train => self.train_tab(ui),
+            Tab::Lora => self.lora_tab(ui),
             Tab::Models => self.models_tab(ui),
             Tab::Dictionary => self.dictionary_tab(ui),
             Tab::Settings => self.settings_tab(ui),

@@ -17,7 +17,9 @@ struct BertLayer {
 }
 
 /// Forward-only 1:1 port of `speech.cpp/src/common/modernbert.cpp` + `text-encoder.cpp` projector.
+/// Also used for the caption backbone (`caption.*` keys) with a caption/style projector.
 pub struct ModernBertTextEncoder {
+    prefix: String,
     embd: Tensor,
     embd_norm: Tensor,
     layers: Vec<BertLayer>,
@@ -43,6 +45,12 @@ pub struct ModernBertTextEncoder {
 
 impl ModernBertTextEncoder {
     pub fn load(m: &mut GgufModel, device: &Device) -> Result<Self> {
+        Self::load_with(m, "text", "text", device)
+    }
+
+    /// Load with an arbitrary backbone key prefix (`text` or `caption`) and projector
+    /// prefix (`text`, `caption`, or `style`).
+    pub fn load_with(m: &mut GgufModel, backbone: &str, proj: &str, device: &Device) -> Result<Self> {
         let hidden_size = m.meta_u32("irodori-tts.text.hidden_size")? as usize;
         let num_heads = m.meta_u32("irodori-tts.text.num_heads")? as usize;
         let num_layers = m.meta_u32("irodori-tts.text.num_layers")? as usize;
@@ -53,11 +61,11 @@ impl ModernBertTextEncoder {
         let norm_eps = m.meta_f32("irodori-tts.norm_eps")? as f64;
         let window = m.meta_u32("irodori-tts.text.window")? as usize;
 
-        let embd = m.load_f32("text.embd", device)?;
-        let embd_norm = m.load_f32("text.embd_norm", device)?;
+        let embd = m.load_f32(&format!("{backbone}.embd"), device)?;
+        let embd_norm = m.load_f32(&format!("{backbone}.embd_norm"), device)?;
         let mut layers = Vec::with_capacity(num_layers);
         for l in 0..num_layers {
-            let p = format!("text.blk.{l}.");
+            let p = format!("{backbone}.blk.{l}.");
             let attn_norm = if l == 0 {
                 None
             } else {
@@ -76,17 +84,18 @@ impl ModernBertTextEncoder {
                 global: layer_global.get(l).copied().unwrap_or(0) != 0,
             });
         }
-        let final_norm = m.load_f32("text.final_norm", device)?;
-        let proj_w = m.load_f32("text.proj.weight", device)?.t()?.contiguous()?;
-        let proj_b = m.load_f32("text.proj.bias", device)?;
-        let proj_res_norm = m.load_f32("text.proj.res_norm", device)?;
-        let proj_res_up_w = m.load_f32("text.proj.res_up.weight", device)?.t()?.contiguous()?;
-        let proj_res_up_b = m.load_f32("text.proj.res_up.bias", device)?;
-        let proj_res_down_w = m.load_f32("text.proj.res_down.weight", device)?.t()?.contiguous()?;
-        let proj_res_down_b = m.load_f32("text.proj.res_down.bias", device)?;
-        let text_norm = m.load_f32("text.norm", device)?;
+        let final_norm = m.load_f32(&format!("{backbone}.final_norm"), device)?;
+        let proj_w = m.load_f32(&format!("{proj}.proj.weight"), device)?.t()?.contiguous()?;
+        let proj_b = m.load_f32(&format!("{proj}.proj.bias"), device)?;
+        let proj_res_norm = m.load_f32(&format!("{proj}.proj.res_norm"), device)?;
+        let proj_res_up_w = m.load_f32(&format!("{proj}.proj.res_up.weight"), device)?.t()?.contiguous()?;
+        let proj_res_up_b = m.load_f32(&format!("{proj}.proj.res_up.bias"), device)?;
+        let proj_res_down_w = m.load_f32(&format!("{proj}.proj.res_down.weight"), device)?.t()?.contiguous()?;
+        let proj_res_down_b = m.load_f32(&format!("{proj}.proj.res_down.bias"), device)?;
+        let text_norm = m.load_f32(&format!("{proj}.norm"), device)?;
 
         Ok(Self {
+            prefix: backbone.to_string(),
             embd,
             embd_norm,
             layers,
@@ -113,6 +122,11 @@ impl ModernBertTextEncoder {
 
     /// Encode one token sequence `[L]` into projected text states `[1, L, 512]` on CPU RAM.
     pub fn encode_ids(&self, ids: &[u32]) -> Result<Tensor> {
+        self.encode_ids_ctx(ids, None)
+    }
+
+    /// Same as `encode_ids`, with optional LoRA adapters on the backbone attention.
+    pub fn encode_ids_ctx(&self, ids: &[u32], lora: Option<&crate::lora::LoraBank>) -> Result<Tensor> {
         let n = ids.len();
         let idx = Tensor::from_slice(ids, (n,), &self.device)?;
         let mut x = self.embd.index_select(&idx, 0)?;
@@ -132,23 +146,27 @@ impl ModernBertTextEncoder {
         let local_mask = Tensor::from_vec(mask_vals, (1, 1, n, n), &self.device)?;
         let scale = 1.0 / (self.head_dim as f64).sqrt();
 
-        for layer in &self.layers {
+        for (li, layer) in self.layers.iter().enumerate() {
+            let lp = format!("{}.blk.{li}.", self.prefix);
+            let apply = |x: &Tensor, name: &str, w: &Tensor| -> Result<Tensor> {
+                match lora {
+                    Some(bank) if bank.get(name).is_some() => bank.apply(x, name, w),
+                    _ => x.matmul(w),
+                }
+            };
             let h = match &layer.attn_norm {
                 Some(w) => layer_norm_no_bias(&x, w, self.bert_eps)?,
                 None => x.clone(),
             };
-            let q = h
-                .matmul(&layer.attn_q)?
+            let q = apply(&h, &format!("{lp}attn_q"), &layer.attn_q)?
                 .reshape((1, n, self.num_heads, self.head_dim))?
                 .transpose(1, 2)?
                 .contiguous()?;
-            let k = h
-                .matmul(&layer.attn_k)?
+            let k = apply(&h, &format!("{lp}attn_k"), &layer.attn_k)?
                 .reshape((1, n, self.num_heads, self.head_dim))?
                 .transpose(1, 2)?
                 .contiguous()?;
-            let v = h
-                .matmul(&layer.attn_v)?
+            let v = apply(&h, &format!("{lp}attn_v"), &layer.attn_v)?
                 .reshape((1, n, self.num_heads, self.head_dim))?
                 .transpose(1, 2)?
                 .contiguous()?;
@@ -171,12 +189,12 @@ impl ModernBertTextEncoder {
                 .transpose(1, 2)?
                 .contiguous()?
                 .reshape((n, self.hidden_size))?;
-            x = (&x + o.matmul(&layer.attn_out)?)?;
+            x = (&x + apply(&o, &format!("{lp}attn_out"), &layer.attn_out)?)?;
 
             let h = layer_norm_no_bias(&x, &layer.ffn_norm, self.bert_eps)?;
-            let act = h.matmul(&layer.ffn_act)?.gelu_erf()?;
-            let gate = h.matmul(&layer.ffn_gate)?;
-            x = (&x + (act * gate)?.matmul(&layer.ffn_down)?)?;
+            let act = apply(&h, &format!("{lp}ffn_act"), &layer.ffn_act)?.gelu_erf()?;
+            let gate = apply(&h, &format!("{lp}ffn_gate"), &layer.ffn_gate)?;
+            x = (&x + apply(&(act * gate)?, &format!("{lp}ffn_down"), &layer.ffn_down)?)?;
         }
 
         x = layer_norm_no_bias(&x, &self.final_norm, self.bert_eps)?;

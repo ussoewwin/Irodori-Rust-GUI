@@ -43,6 +43,24 @@ pub enum JobMsg {
         safetensors_path: PathBuf,
         registered_voice_id: Option<String>,
     },
+    LoraProgress {
+        step: usize,
+        total: usize,
+        rf: f32,
+        rf_avg: f32,
+        dur_huber: f32,
+        dur_mae: f32,
+        val: f32,
+        best: f32,
+        best_step: usize,
+        sps: f32,
+        device: String,
+        stage: String,
+    },
+    LoraFinished {
+        gguf_path: PathBuf,
+        adapter_dir: PathBuf,
+    },
     JobDone { message: String, error: Option<String> },
 }
 

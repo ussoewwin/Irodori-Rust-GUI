@@ -5,11 +5,14 @@ use candle_core::{DType, Device, Result, Tensor, Var, D};
 use candle_nn::ops::{sigmoid, silu};
 
 use crate::gguf_loader::GgufModel;
+use crate::lora::LoraBank;
 
 struct AdaPart {
     down_t: Tensor,
     up_w_t: Tensor,
     up_b: Tensor,
+    down_name: String,
+    up_name: String,
 }
 
 struct AdaLN {
@@ -30,6 +33,12 @@ struct DitBlock {
     wv_text_t: Tensor,
     wk_speaker_t: Tensor,
     wv_speaker_t: Tensor,
+    wk_caption_t: Tensor,
+    wv_caption_t: Tensor,
+    wk_style_t: Tensor,
+    wv_style_t: Tensor,
+    wk_prefix_t: Tensor,
+    wv_prefix_t: Tensor,
     q_norm: Tensor,
     k_norm: Tensor,
     ffn_gate_t: Tensor,
@@ -37,8 +46,18 @@ struct DitBlock {
     ffn_down_t: Tensor,
 }
 
+/// Optional per-sample condition states (None = condition absent/dropped for this row).
+pub struct CondInputs<'a> {
+    pub text: Option<&'a Tensor>,    // [1, L, 512]
+    pub speaker: Option<&'a Tensor>, // [1, T, 768]
+    pub voice: Option<&'a Tensor>,   // [1, V, 512]  (Voice caption)
+    pub style: Option<&'a Tensor>,   // [1, S, 512]  (Style caption)
+    pub prefix: Option<&'a Tensor>,  // [1, P, 768]  (preceding audio patches)
+    pub prefix_positions: Option<&'a [u32]>,
+    pub target_start: usize,
+}
+
 /// Frozen 12-layer Irodori-TTS v5 Flow-Matching DiT (1:1 port of `speech.cpp/dit.cpp` & `model.py`).
-/// Only `speaker_var: Var` (`[tokens, speaker_dim]`) receives gradients during Speaker Inversion.
 pub struct FrozenDit {
     cond0_t: Tensor,
     cond1_t: Tensor,
@@ -63,6 +82,8 @@ fn load_ada_part(m: &mut GgufModel, prefix: &str, device: &Device) -> Result<Ada
         down_t: m.load_f32(&format!("{prefix}.down"), device)?.t()?.contiguous()?,
         up_w_t: m.load_f32(&format!("{prefix}.up.weight"), device)?.t()?.contiguous()?,
         up_b: m.load_f32(&format!("{prefix}.up.bias"), device)?,
+        down_name: format!("{prefix}.down"),
+        up_name: format!("{prefix}.up.weight"),
     })
 }
 
@@ -72,6 +93,14 @@ fn load_adaln(m: &mut GgufModel, prefix: &str, device: &Device) -> Result<AdaLN>
         scale: load_ada_part(m, &format!("{prefix}.scale"), device)?,
         gate: load_ada_part(m, &format!("{prefix}.gate"), device)?,
     })
+}
+
+/// x @ W (+ LoRA delta when the tensor is adapted by the active bank).
+fn apply_w(name: &str, x: &Tensor, w_t: &Tensor, lora: Option<&LoraBank>) -> Result<Tensor> {
+    match lora {
+        Some(bank) if bank.get(name).is_some() => bank.apply(x, name, w_t),
+        _ => x.broadcast_matmul(w_t),
+    }
 }
 
 impl FrozenDit {
@@ -104,6 +133,12 @@ impl FrozenDit {
                 wv_text_t: m.load_f32(&format!("{p}attn_v_text"), device)?.t()?.contiguous()?,
                 wk_speaker_t: m.load_f32(&format!("{p}attn_k_speaker"), device)?.t()?.contiguous()?,
                 wv_speaker_t: m.load_f32(&format!("{p}attn_v_speaker"), device)?.t()?.contiguous()?,
+                wk_caption_t: m.load_f32(&format!("{p}attn_k_caption"), device)?.t()?.contiguous()?,
+                wv_caption_t: m.load_f32(&format!("{p}attn_v_caption"), device)?.t()?.contiguous()?,
+                wk_style_t: m.load_f32(&format!("{p}attn_k_style"), device)?.t()?.contiguous()?,
+                wv_style_t: m.load_f32(&format!("{p}attn_v_style"), device)?.t()?.contiguous()?,
+                wk_prefix_t: m.load_f32(&format!("{p}attn_k_prefix"), device)?.t()?.contiguous()?,
+                wv_prefix_t: m.load_f32(&format!("{p}attn_v_prefix"), device)?.t()?.contiguous()?,
                 q_norm: m.load_f32(&format!("{p}q_norm"), device)?,
                 k_norm: m.load_f32(&format!("{p}k_norm"), device)?,
                 ffn_gate_t: m.load_f32(&format!("{p}ffn_gate"), device)?.t()?.contiguous()?,
@@ -136,7 +171,7 @@ impl FrozenDit {
         })
     }
 
-    fn timestep_cond(&self, t: f32) -> Result<(Tensor, Tensor, Tensor)> {
+    fn timestep_cond(&self, t: f32, lora: Option<&LoraBank>) -> Result<(Tensor, Tensor, Tensor)> {
         let half = self.timestep_dim / 2;
         let log_base = 10000.0_f64.ln();
         let mut emb = vec![0.0_f32; self.timestep_dim];
@@ -147,9 +182,9 @@ impl FrozenDit {
             emb[half + i] = arg.sin() as f32;
         }
         let te = Tensor::from_vec(emb, (1, self.timestep_dim), &self.device)?;
-        let h = silu(&te.matmul(&self.cond0_t)?)?;
-        let h = silu(&h.matmul(&self.cond1_t)?)?;
-        let c = h.matmul(&self.cond2_t)?.unsqueeze(1)?;
+        let h = silu(&apply_w("dit.cond.0", &te, &self.cond0_t, lora)?)?;
+        let h = silu(&apply_w("dit.cond.1", &h, &self.cond1_t, lora)?)?;
+        let c = apply_w("dit.cond.2", &h, &self.cond2_t, lora)?.unsqueeze(1)?;
         let s0 = c.narrow(2, 0, self.dim)?;
         let s1 = c.narrow(2, self.dim, self.dim)?;
         let s2 = c.narrow(2, self.dim * 2, self.dim)?;
@@ -163,11 +198,20 @@ impl FrozenDit {
         base_scale: &Tensor,
         base_gate: &Tensor,
         ada: &AdaLN,
+        lora: Option<&LoraBank>,
     ) -> Result<(Tensor, Tensor)> {
         let part = |base: &Tensor, ap: &AdaPart| -> Result<Tensor> {
             let low = silu(base)?.broadcast_matmul(&ap.down_t)?;
-            let up = low.broadcast_matmul(&ap.up_w_t)?.broadcast_add(&ap.up_b)?;
-            up.broadcast_add(base)
+            let low = match lora.and_then(|b| b.get(&ap.down_name)) {
+                Some(slot) => slot.apply(&silu(base)?, &ap.down_t)?,
+                None => low,
+            };
+            let up_base = low.broadcast_matmul(&ap.up_w_t)?;
+            let up = match lora.and_then(|b| b.get(&ap.up_name)) {
+                Some(slot) => slot.apply(&low, &ap.up_w_t)?,
+                None => up_base,
+            };
+            up.broadcast_add(&ap.up_b)?.broadcast_add(base)
         };
         let shift = part(base_shift, &ada.shift)?;
         let scale = part(base_scale, &ada.scale)?;
@@ -181,6 +225,170 @@ impl FrozenDit {
         Ok((h, gate))
     }
 
+    /// Full velocity loss with all conditions and optional LoRA bank.
+    /// `cos_full`/`sin_full`: RoPE tables `[1, max_frames, 1, head_dim/2]`.
+    pub fn rf_loss_cond(
+        &self,
+        x0: &Tensor,
+        t: f32,
+        noise: &Tensor,
+        cos_full: &Tensor,
+        sin_full: &Tensor,
+        cond: &CondInputs,
+        lora: Option<&LoraBank>,
+    ) -> Result<Tensor> {
+        let t_len = x0.dim(1)?;
+        let x_t = ((x0 * ((1.0 - t) as f64))? + (noise * (t as f64))?)?;
+        let v_target = (noise - x0)?;
+
+        let (base_shift, base_scale, base_gate) = self.timestep_cond(t, lora)?;
+        let mut x = apply_w("dit.in_proj.weight", &x_t, &self.in_proj_w_t, lora)?
+            .broadcast_add(&self.in_proj_b)?;
+
+        let attn_scale = 1.0 / (self.head_dim as f64).sqrt();
+        let half_heads = self.heads / 2;
+        let target_cos = cos_full.narrow(1, cond.target_start, t_len)?;
+        let target_sin = sin_full.narrow(1, cond.target_start, t_len)?;
+        let prefix_cos = match (cond.prefix, cond.prefix_positions) {
+            (Some(_), Some(pos)) => {
+                let idx = Tensor::from_slice(pos, (pos.len(),), &self.device)?;
+                Some((cos_full.index_select(&idx, 1)?, sin_full.index_select(&idx, 1)?))
+            }
+            _ => None,
+        };
+
+        for (bi, blk) in self.blocks.iter().enumerate() {
+            let bp = format!("dit.blk.{bi}.");
+            let (h, attn_gate) =
+                self.apply_adaln(&x, &base_shift, &base_scale, &base_gate, &blk.attn_ada, lora)?;
+
+            let q_raw = apply_w(&format!("{bp}attn_q"), &h, &blk.wq_t, lora)?
+                .reshape((1, t_len, self.heads, self.head_dim))?;
+            let q_normed = rms_norm_weighted(&q_raw, &blk.q_norm, self.eps)?;
+            let q = apply_half_interleaved_rope(&q_normed, half_heads, &target_cos, &target_sin)?;
+
+            let k_self_raw = apply_w(&format!("{bp}attn_k"), &h, &blk.wk_t, lora)?
+                .reshape((1, t_len, self.heads, self.head_dim))?;
+            let k_self_normed = rms_norm_weighted(&k_self_raw, &blk.k_norm, self.eps)?;
+            let k_self =
+                apply_half_interleaved_rope(&k_self_normed, half_heads, &target_cos, &target_sin)?;
+            let v_self = apply_w(&format!("{bp}attn_v"), &h, &blk.wv_t, lora)?
+                .reshape((1, t_len, self.heads, self.head_dim))?;
+
+            let mut k_list: Vec<Tensor> = vec![k_self];
+            let mut v_list: Vec<Tensor> = vec![v_self];
+
+            if let Some(text) = cond.text {
+                let l_len = text.dim(1)?;
+                let k_text = rms_norm_weighted(
+                    &apply_w(&format!("{bp}attn_k_text"), text, &blk.wk_text_t, lora)?
+                        .reshape((1, l_len, self.heads, self.head_dim))?,
+                    &blk.k_norm,
+                    self.eps,
+                )?;
+                let v_text = apply_w(&format!("{bp}attn_v_text"), text, &blk.wv_text_t, lora)?
+                    .reshape((1, l_len, self.heads, self.head_dim))?;
+                k_list.push(k_text);
+                v_list.push(v_text);
+            }
+            if let Some(spk) = cond.speaker {
+                let n_len = spk.dim(1)?;
+                let k_spk = rms_norm_weighted(
+                    &apply_w(&format!("{bp}attn_k_speaker"), spk, &blk.wk_speaker_t, lora)?
+                        .reshape((1, n_len, self.heads, self.head_dim))?,
+                    &blk.k_norm,
+                    self.eps,
+                )?;
+                let v_spk = apply_w(&format!("{bp}attn_v_speaker"), spk, &blk.wv_speaker_t, lora)?
+                    .reshape((1, n_len, self.heads, self.head_dim))?;
+                k_list.push(k_spk);
+                v_list.push(v_spk);
+            }
+            if let Some(voice) = cond.voice {
+                let n_len = voice.dim(1)?;
+                let k_v = rms_norm_weighted(
+                    &apply_w(&format!("{bp}attn_k_caption"), voice, &blk.wk_caption_t, lora)?
+                        .reshape((1, n_len, self.heads, self.head_dim))?,
+                    &blk.k_norm,
+                    self.eps,
+                )?;
+                let v_v = apply_w(&format!("{bp}attn_v_caption"), voice, &blk.wv_caption_t, lora)?
+                    .reshape((1, n_len, self.heads, self.head_dim))?;
+                k_list.push(k_v);
+                v_list.push(v_v);
+            }
+            if let Some(style) = cond.style {
+                let n_len = style.dim(1)?;
+                let k_s = rms_norm_weighted(
+                    &apply_w(&format!("{bp}attn_k_style"), style, &blk.wk_style_t, lora)?
+                        .reshape((1, n_len, self.heads, self.head_dim))?,
+                    &blk.k_norm,
+                    self.eps,
+                )?;
+                let v_s = apply_w(&format!("{bp}attn_v_style"), style, &blk.wv_style_t, lora)?
+                    .reshape((1, n_len, self.heads, self.head_dim))?;
+                k_list.push(k_s);
+                v_list.push(v_s);
+            }
+            if let Some(prefix) = cond.prefix {
+                let n_len = prefix.dim(1)?;
+                let k_p = rms_norm_weighted(
+                    &apply_w(&format!("{bp}attn_k_prefix"), prefix, &blk.wk_prefix_t, lora)?
+                        .reshape((1, n_len, self.heads, self.head_dim))?,
+                    &blk.k_norm,
+                    self.eps,
+                )?;
+                let k_p = match &prefix_cos {
+                    Some((c, s)) => apply_half_interleaved_rope(&k_p, half_heads, c, s)?,
+                    None => k_p,
+                };
+                let v_p = apply_w(&format!("{bp}attn_v_prefix"), prefix, &blk.wv_prefix_t, lora)?
+                    .reshape((1, n_len, self.heads, self.head_dim))?;
+                k_list.push(k_p);
+                v_list.push(v_p);
+            }
+
+            let k_refs: Vec<&Tensor> = k_list.iter().collect();
+            let v_refs: Vec<&Tensor> = v_list.iter().collect();
+            let k_all = Tensor::cat(&k_refs, 1)?;
+            let v_all = Tensor::cat(&v_refs, 1)?;
+
+            let qh = q.transpose(1, 2)?.contiguous()?;
+            let kh = k_all.transpose(1, 2)?.contiguous()?;
+            let vh = v_all.transpose(1, 2)?.contiguous()?;
+
+            let scores = (qh.matmul(&kh.transpose(2, 3)?.contiguous()?)? * attn_scale)?;
+            let probs = softmax_last_dim_diff(&scores)?;
+            let y = probs
+                .matmul(&vh)?
+                .transpose(1, 2)?
+                .contiguous()?
+                .reshape((1, t_len, self.dim))?;
+            let y = (y * sigmoid(&apply_w(&format!("{bp}attn_gate"), &h, &blk.gate_t, lora)?)?)?;
+            let out = apply_w(&format!("{bp}attn_o"), &y, &blk.wo_t, lora)?;
+            x = (&x + out.broadcast_mul(&attn_gate)?)?;
+
+            let (h_mlp, mlp_gate) = self.apply_adaln(
+                &x,
+                &base_shift,
+                &base_scale,
+                &base_gate,
+                &blk.ffn_ada,
+                lora,
+            )?;
+            let gated = (silu(&apply_w(&format!("{bp}ffn_gate"), &h_mlp, &blk.ffn_gate_t, lora)?)?
+                * apply_w(&format!("{bp}ffn_up"), &h_mlp, &blk.ffn_up_t, lora)?)?;
+            let mlp_out = apply_w(&format!("{bp}ffn_down"), &gated, &blk.ffn_down_t, lora)?;
+            x = (&x + mlp_out.broadcast_mul(&mlp_gate)?)?;
+        }
+
+        let x_out = rms_norm_weighted(&x, &self.out_norm, self.eps)?;
+        let v_pred = apply_w("dit.out_proj.weight", &x_out, &self.out_proj_w_t, lora)?
+            .broadcast_add(&self.out_proj_b)?;
+        (v_pred - v_target)?.sqr()?.mean_all()
+    }
+
+    /// Backwards-compatible Speaker Inversion entry point (speaker tokens only).
     pub fn rf_loss_single(
         &self,
         x0: &Tensor,
@@ -191,97 +399,17 @@ impl FrozenDit {
         cos_half: &Tensor,
         sin_half: &Tensor,
     ) -> Result<Tensor> {
-        let t_len = x0.dim(1)?;
-        let l_len = text.dim(1)?;
-        let spk_len = speaker_var.dim(0)?;
-
-        let x_t = ((x0 * ((1.0 - t) as f64))? + (noise * (t as f64))?)?;
-        let v_target = (noise - x0)?;
-
-        let (base_shift, base_scale, base_gate) = self.timestep_cond(t)?;
-        let mut x = x_t
-            .broadcast_matmul(&self.in_proj_w_t)?
-            .broadcast_add(&self.in_proj_b)?;
-
-        let speaker_3d = speaker_var.as_tensor().unsqueeze(0)?;
-        let attn_scale = 1.0 / (self.head_dim as f64).sqrt();
-        let half_heads = self.heads / 2;
-
-        for blk in &self.blocks {
-            let (h, attn_gate) =
-                self.apply_adaln(&x, &base_shift, &base_scale, &base_gate, &blk.attn_ada)?;
-
-            let q_raw = h
-                .broadcast_matmul(&blk.wq_t)?
-                .reshape((1, t_len, self.heads, self.head_dim))?;
-            let q_normed = rms_norm_weighted(&q_raw, &blk.q_norm, self.eps)?;
-            let q = apply_half_interleaved_rope(&q_normed, half_heads, cos_half, sin_half)?;
-
-            let k_self_raw = h
-                .broadcast_matmul(&blk.wk_t)?
-                .reshape((1, t_len, self.heads, self.head_dim))?;
-            let k_self_normed = rms_norm_weighted(&k_self_raw, &blk.k_norm, self.eps)?;
-            let k_self =
-                apply_half_interleaved_rope(&k_self_normed, half_heads, cos_half, sin_half)?;
-            let v_self = h
-                .broadcast_matmul(&blk.wv_t)?
-                .reshape((1, t_len, self.heads, self.head_dim))?;
-
-            let k_text = rms_norm_weighted(
-                &text
-                    .broadcast_matmul(&blk.wk_text_t)?
-                    .reshape((1, l_len, self.heads, self.head_dim))?,
-                &blk.k_norm,
-                self.eps,
-            )?;
-            let v_text = text
-                .broadcast_matmul(&blk.wv_text_t)?
-                .reshape((1, l_len, self.heads, self.head_dim))?;
-
-            let k_spk = rms_norm_weighted(
-                &speaker_3d
-                    .broadcast_matmul(&blk.wk_speaker_t)?
-                    .reshape((1, spk_len, self.heads, self.head_dim))?,
-                &blk.k_norm,
-                self.eps,
-            )?;
-            let v_spk = speaker_3d
-                .broadcast_matmul(&blk.wv_speaker_t)?
-                .reshape((1, spk_len, self.heads, self.head_dim))?;
-
-            let k_all = Tensor::cat(&[&k_self, &k_text, &k_spk], 1)?;
-            let v_all = Tensor::cat(&[&v_self, &v_text, &v_spk], 1)?;
-
-            let qh = q.transpose(1, 2)?.contiguous()?;
-            let kh = k_all.transpose(1, 2)?.contiguous()?;
-            let vh = v_all.transpose(1, 2)?.contiguous()?;
-
-            let scores = (qh.matmul(&kh.transpose(2, 3)?.contiguous()?)? * attn_scale)?;
-            // Must use differentiable softmax — `candle_nn::ops::softmax_last_dim` uses
-            // `apply_op1_no_bwd`, which silently drops all gradients to `k_spk`.
-            let probs = softmax_last_dim_diff(&scores)?;
-            let y = probs
-                .matmul(&vh)?
-                .transpose(1, 2)?
-                .contiguous()?
-                .reshape((1, t_len, self.dim))?;
-            let y = (y * sigmoid(&h.broadcast_matmul(&blk.gate_t)?)?)?;
-            let out = y.broadcast_matmul(&blk.wo_t)?;
-            x = (&x + out.broadcast_mul(&attn_gate)?)?;
-
-            let (h_mlp, mlp_gate) =
-                self.apply_adaln(&x, &base_shift, &base_scale, &base_gate, &blk.ffn_ada)?;
-            let gated = (silu(&h_mlp.broadcast_matmul(&blk.ffn_gate_t)?)?
-                * h_mlp.broadcast_matmul(&blk.ffn_up_t)?)?;
-            let mlp_out = gated.broadcast_matmul(&blk.ffn_down_t)?;
-            x = (&x + mlp_out.broadcast_mul(&mlp_gate)?)?;
-        }
-
-        let x_out = rms_norm_weighted(&x, &self.out_norm, self.eps)?;
-        let v_pred = x_out
-            .broadcast_matmul(&self.out_proj_w_t)?
-            .broadcast_add(&self.out_proj_b)?;
-        (v_pred - v_target)?.sqr()?.mean_all()
+        let spk = speaker_var.as_tensor().unsqueeze(0)?;
+        let cond = CondInputs {
+            text: Some(text),
+            speaker: Some(&spk),
+            voice: None,
+            style: None,
+            prefix: None,
+            prefix_positions: None,
+            target_start: 0,
+        };
+        self.rf_loss_cond(x0, t, noise, cos_half, sin_half, &cond, None)
     }
 }
 

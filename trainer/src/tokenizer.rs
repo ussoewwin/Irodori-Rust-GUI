@@ -155,6 +155,10 @@ impl IrodoriTokenizer {
         out.trim().to_string()
     }
 
+    pub fn tokens(&self) -> &[String] {
+        &self.tokens
+    }
+
     pub fn encode(&self, raw_text: &str, max_len: usize) -> Vec<u32> {
         let text = Self::normalize_v5_text(raw_text);
         let mut ids: Vec<i32> = vec![self.bos_id];

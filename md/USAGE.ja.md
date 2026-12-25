@@ -2,7 +2,7 @@
 
 [English guide](USAGE.md) ｜ [README（日本語）](../ja/README.md) ｜ [README（English）](../README.md)
 
-本書は Irodori-Rust-GUI v1.0.4 の全機能・設定・データ形式・HTTP API・CLI・トラブルシューティングをまとめた詳細マニュアルです。
+本書は Irodori-Rust-GUI v1.0.5 の全機能・設定・データ形式・HTTP API・CLI・トラブルシューティングをまとめた詳細マニュアルです。
 
 ---
 
@@ -12,13 +12,14 @@ Irodori-Rust-GUI は、**Irodori-TTS v5** 系の音声合成モデルをロー�
 
 - **UI**: Rust + egui（UI 言語 6 種: 日本語 / English / 简体中文 / 繁體中文 / Français / Español・Zen Maru Gothic 同梱）
 - **推論エンジン**: speech.cpp v0.19.0（GGML / Vulkan / CUDA / CPU、MIT License）。NVIDIA GPU 環境で CUDA 13 ランタイム DLL があるときは `runtime/speech-cuda/`（`CUDA0`・`GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16`・CUDA で FlashAttention を有効化）を自動選択し、それ以外は `runtime/speech/`（Vulkan/CPU）を使います。
-- **同梱物**: `runtime/speech/`（Vulkan/CPU 版）と `runtime/speech-cuda/`（CUDA 版）の `speech.dll`・`speech.exe`・`ggml*.dll`、フォント、`assets/tags.csv`（タグ補完用の公式タグ一覧）、各ライセンス。同梱 CUDA ランタイムは CUDA で FlashAttention を有効にしており、行列積経路比で 6〜29% 高速・60 秒入力でピーク VRAM が約 698 MiB（約 17%）削減（Vulkan 比では約 1.38 GiB 削減）を実測しています（[vulkan-vs-cuda.ja.md](vulkan-vs-cuda.ja.md) §11）。NVIDIA GPU 環境で `CUDA_PATH` または `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64` から CUDA 13 ランタイム DLL（`cudart64_13.dll`・`cublas64_13.dll`・`cublasLt64_13.dll`）を見つけられると `runtime/speech-cuda/` を自動選択し `CUDA0` で実行します（`GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16` を未設定時のみ設定）。AMD/Intel や CUDA DLL が無い環境は従来どおり `runtime/speech/`（Vulkan/CPU）を使います。
+- **同梱物**: `runtime/speech/`（Vulkan/CPU 版）と `runtime/speech-cuda/`（CUDA 版）の `speech.dll`・`speech.exe`・`ggml*.dll`、フォント、`assets/tags.csv`（タグ補完用の公式タグ一覧）、各ライセンス。同梱 CUDA ランタイムは CUDA で FlashAttention を有効にしており、行列積経路比で 6〜29% 高速・60 秒入力でピーク VRAM が約 698 MiB（約 17%）削減（Vulkan 比では約 1.38 GiB 削減）を実測しています（[vulkan-vs-cuda.ja.md](vulkan-vs-cuda.ja.md) §11）。NVIDIA GPU 環境で `CUDA_PATH` または `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64` から CUDA 13 ランタイム DLL（`cudart64_13.dll`・`cublas64_13.dll`・`cublasLt64_13.dll`）を見つけられると `runtime/speech-cuda/` を自動選択し `CUDA0` で実行します（`GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16` を未設定時のみ設定）。AMD/Intel や CUDA DLL が無い環境は従来どおり `runtime/speech/`（Vulkan/CPU）を使います。v1.0.5 の CUDA ランタイムはさらに、ネイティブ CUDA の `GGML_OP_MAMBA1` カーネルとチャンク化 FP32 `im2col` ＋ cuBLAS TF32 `CONV_2D` を追加し、RE-USE を `CUDA0` で実行できます（[v1.0.5 リリースノート](release-notes-v1.0.5.md) 参照）。
 - **対応モデル**: 標準 v5（**F16** / Q8_0 / Q5_K・40ステップ）、公式高速 v5-MF（F16 / Q8_0・4ステップ）、DeNA 蒸留 PDD-4 / PDD-2（F16 / Q8_0・4 / 2ステップ）— **すべての系統で Q8_0 ではなく非量子化のフルサイズ F16（最大精度）を選択可能**
 - **動作環境**: Windows 10 / 11（64bit x64）、Vulkan 対応 GPU（NVIDIA / AMD / Intel）または CPU。GPU は自動選択（外付け GPU 優先）
 - **ネットワーク**: TTS モデルの初回ダウンロード時、および人声抽出（BGM 除去）機能を初めて使うときの人声分離モデルと ONNX Runtime の取得時に必要。それ以外はオフラインで動作します
 - **FFmpeg**: 話速変更（`atempo`）・高さ変更（`rubberband`）・WAV 以外の音声と動画の音声トラック読み込み・人声分離の前処理・**MP3 出力（`libmp3lame`）**で使用。`PATH` 上の `ffmpeg.exe`、`runtime/ffmpeg/bin/ffmpeg.exe`、または環境変数 `IRODORI_FFMPEG` で指定したパスを探します（WAV 出力で話速 1.0・高さ 1.0・WAV 入力なら不要ですが、MP3 出力には常に FFmpeg が必要です）
-- **MCP サーバー**: AI エージェント操作向けの組み込み stdio MCP サーバー（`--mcp`・25 ツール、13.3 参照）
+- **MCP サーバー**: AI エージェント操作向けの組み込み stdio MCP サーバー（`--mcp`・25 ツール、14.3 参照）
 - **v1.0.4 の追加**: セリフごとの**話者ソース**（`登録済み話者` / `話者なし（自動）` / `声の説明から作成`）とモデル選択・Voice Caption、`num_candidates`（1〜32）、`t_schedule_mode`（既定 `linear`／`sway`）と `duration_scale` 0.5〜2.0、7 つの `speech.dll` オプション（`speaker_uncond_mode`・`speaker_kv_min_t`・`speaker_kv_max_layers`・`trim_tail`・`tail_window_size`・`tail_std_threshold`・`tail_mean_threshold`）、公式 `normalize_text` と引用符・スコープ考慮の長文分割＋品質優先の話者アンキング＋`chunk_pause_seconds`、複数ファイル参照の登録（長さ上限なし・`.gguf`・`.speaker.safetensors`・ラウドネス指定・15 秒 `preview.wav`）、ローカル `.gguf` チェックポイント（`ローカル .gguf…`／`--checkpoint`）、`max_ref_seconds`・`max_seconds`・トークン上限（`max_text_len`／`max_voice_len`／`max_style_len`）、ステージ別タイミング（`[timings]`・`X-Irodori-Timings`・`timings_ms`・GUI ホバー）
+- **v1.0.5 の追加**: ネイティブ Rust の Speaker Inversion 学習（`trainer/` → `irodori-trainer.exe`・candle 0.11・CUDA/CPU）を行う `学習` タブと、ローカルのデータセット作成パイプライン（任意の Mel-Band-RoFormer 人声抽出 → Silero VAD で 1〜25 秒クリップへ分割 → 任意の VAD 後 RE-USE 強化 → ReazonSpeech v2 日本語文字起こし）、右パネルのクリップ＆文字起こしエディタ、`.speaker.safetensors` 出力と `.gguf` 声としての自動登録、`runtime/speech-cuda/` の CUDA `GGML_OP_MAMBA1` ＋チャンク化 FP32 `CONV_2D` 高速化（7 章参照）
 
 ### 1.1 最短の使い方
 
@@ -73,8 +74,8 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 | # | 領域名 | 図に映っている部分 | 役割 |
 |---|---|---|---|
-| 1 | **上部バー** | ウサギロゴ・`Irodori-Rust v1.0.4`・`実行機器: [自動（GPU優先）▼]`・`待機中` | どのタブでも常に最上部に表示。生成・ダウンロード・声の候補生成などの処理中はスピナー・進捗バー（％）・「停止」ボタンに変わります。直下には完了メッセージ（灰）やエラーメッセージ（赤）が出ます。 |
-| 2 | **左メニュー（ナビゲーション）** | `音声作成`・`声の登録・管理`・`モデル`・`読み辞書`・`オプション設定`・`クレジット` の 6 ボタン、`出力フォルダを開く`、`話者: 3 件`、`モデル: 1 / 9 種`、左下のウサギロゴ | 各機能タブの切り替え。選択中のタブは水色になります。登録話者数と `モデル: X / 9 種`（取得済み数 / 総数）を表示し、GUI・MCP・CLI・エクスプローラーでの追加/削除を 0.5 秒ごとに反映します。「出力フォルダを開く」で書き出し先（初期値 `outputs/exports`）を開きます。左下のウサギロゴは表示の高さに余裕があるときに表示されます。 |
+| 1 | **上部バー** | ウサギロゴ・`Irodori-Rust v1.0.5`・`実行機器: [自動（GPU優先）▼]`・`待機中` | どのタブでも常に最上部に表示。生成・ダウンロード・声の候補生成などの処理中はスピナー・進捗バー（％）・「停止」ボタンに変わります。直下には完了メッセージ（灰）やエラーメッセージ（赤）が出ます。 |
+| 2 | **左メニュー（ナビゲーション）** | `音声作成`・`声の登録・管理`・`学習`・`モデル`・`読み辞書`・`オプション設定`・`クレジット` の 7 ボタン、`出力フォルダを開く`、`話者: 3 件`、`モデル: 1 / 9 種`、左下のウサギロゴ | 各機能タブの切り替え。選択中のタブは水色になります。登録話者数と `モデル: X / 9 種`（取得済み数 / 総数）を表示し、GUI・MCP・CLI・エクスプローラーでの追加/削除を 0.5 秒ごとに反映します。「出力フォルダを開く」で書き出し先（初期値 `outputs/exports`）を開きます。左下のウサギロゴは表示の高さに余裕があるときに表示されます。 |
 | 3 | **中央ペイン — 台本ツールバー** | `台本名:`・`新規台本`・`保存`・`↶ 元に戻す`・`↷ やり直し`／`入力データを保存…`・`入力データを読み込む…`・`まとめWAV保存…`・`まとめMP3保存…`・`まとめZIP保存…`・`■ 再生停止`／`＋ 追加`・`↑ 上へ`・`↓ 下へ`・`複製`・`削除`・`すべて生成`・チェックの入った `長文を分割・生成・結合` チェックボックス（既定 ON） | 「音声作成」タブの台本操作とカード操作。その下のスクロール領域は折りたたまれた「生成設定（全カード共通）」→セリフカード一覧の順です。 |
 | 4 | **中央ペイン — セリフカード一覧** | `セリフ 1 話者: かわいい女の子（v5 Q5_K） 状態: 未生成`・インライン文章欄・`推定長: 4.7 秒 ／ タグ除外文字数: 21（モデル上限 60 秒）`・`このセリフを生成`／`長文を分割・生成・結合` ボタン。下に `セリフ 2` が続く | すべてのカードが順に並び、その場で文章を編集できます。カードをクリックすると選択（青枠と青い `セリフ N` バッジ）。右パネルとカード操作ボタンは選択カードに対して働きます。詳細は 6.1〜6.3。 |
 | 5 | **右ツールパネル** | `選択中：セリフ 1` の下に `話者ソース:`（`登録済み話者`）・`話者:`・`話速:`・`終了無音:`・`話し方（Style Caption・空なら話者の設定を使用）:`・`公式の Style Caption 例文:`・`前のセリフの続きとして生成`・開いた `音声効果（音量・高さ・抑揚・ポーズ・感情）` の縦スライダー | 選択セリフ用の可変幅パネル（既定 400px・320〜560px）。下へスクロールすると音声効果の残り、`演出タグ`（範囲タグボタン・公式のタグ付き例文・タグ検査・公式解説）、`生成設定（全カード共通）` が現れます。詳細は 6.2〜6.7。 |
@@ -85,6 +86,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 |---|---|---|
 | 音声作成（エディタ） | `音声作成` | `Audio` |
 | 声の登録・管理 | `声の登録・管理` | `Voices` |
+| 学習（Speaker Inversion 学習） | `学習` | `Train` |
 | モデル | `モデル` | `Models` |
 | 読み辞書 | `読み辞書` | `Dictionary` |
 | オプション設定 | `オプション設定` | `Settings` |
@@ -93,6 +95,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 - **言語**: 「オプション設定」の先頭にある言語選択欄（6 言語）で切り替えます。メニュー・ボタン・案内文は即座に変わり、`config/settings.json` に保存されます（登録済みの声の名前やセリフ本文など、ユーザーが入力した文字列は元のままです）。
 - **実行機器の変更**（上部バーまたはオプション設定で変更）は設定に保存され、次にモデルを読み込むタイミング（次回の生成やボイスデザイン）から反映されます。読み込み済みのモデルを即座に解放して切り替えたい場合は「オプション設定」の「モデルをメモリから解放」を使います。
+- **学習タブの構成**: `学習` は 2 ペイン構成です（中央: Step 1 と Step 3、右パネル `train_clips_panel`（既定 480px・340〜760px）: Step 2）。7 章を参照。
 
 ---
 
@@ -116,6 +119,8 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 - v5-MF / PDD-4 / PDD-2 は guidance が蒸留済みのため、CFG 関連の設定値は無視されます。
 - v5-MF は参照音声からのみ声を作れます（言葉からのボイスデザイン不可）。
 - **F16（量子化タイプ `F16`）は非量子化 FP16 のフルサイズ GGUF** です。各系統の最高精度（最大）の選択肢で、以前最大だった Q8_0 はその下位の選択肢として残っています。F16 はファイルサイズが約 2.73〜2.85 GB と大きく VRAM 消費も増えるので、GPU のメモリ容量に余裕があるときに選んでください（4 ファミリーすべてで実ダウンロード・SHA-256 検証・実音声合成を確認済みです）。
+
+- `学習` タブは 9 種の TTS モデルとは別に、`models/` 配下の Silero VAD・ReazonSpeech v2・（任意で）RE-USE の GGUF を使います（7 章を参照）。
 
 ### 4.2 ダウンロードと削除（モデルタブ）
 
@@ -424,7 +429,128 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 ---
 
-## 7. 読み辞書
+## 7. 学習（Speaker Inversion 学習）
+
+**`学習`** タブ（英語 UI では `Train`）は、手元の音声・動画からデータセットを作り、クリップと文字起こしを確認・編集したうえで、単体のネイティブ Rust 学習器 `irodori-trainer.exe`（candle 0.11・safetensors・ベースモデルの重みは変更しません・Python 不要）で **Speaker Inversion** の `.speaker.safetensors` 話者埋め込みを学習します。学習は **GUI からのみ** 利用できます — データセット作成・学習用の CLI・HTTP API・MCP のコマンド／ツールはありません。
+
+<img src="images/ja/07-train.png" alt="学習タブ（日本語 UI）" width="500">
+
+タブは上部バー下の 2 ペイン構成です。中央ペインに **Step 1**（データセット自動作成）と **Step 3**（学習）を縦に並べ、右パネル（`train_clips_panel`・既定 480px・340〜760px・可変）に **Step 2**（クリップ＆文字起こし確認・編集）を表示します。
+
+### 7.1 Step 1 — 学習素材（音声・動画）→ データセット自動作成
+
+- **名前**: 話者名（必須）。`training/<スラッグ>/` のフォルダ名にも使われます（英数字・`_`・`-` 以外の記号は除去、空白は `_` に、48 文字に切り詰め、空になった場合は `spk_<8 hex>`）。
+- **`＋ ファイルを追加…`**: 音声・動画ファイルを複数選択できます。タブへのドラッグ＆ドロップでも追加できます。対応形式は 5.3 の参照音声・動画と同じです（音声: WAV/MP3/FLAC/OGG/M4A/AAC/Opus/WMA 等、動画: MP4/MKV/MOV/AVI/WebM/M4V/WMV/FLV/TS/MPG/MPEG 等）。一覧に既にあるパスは重複追加されません（Windows では大文字小文字を区別しない）。各行の `↑`／`↓`／`×` で並べ替え・削除、**`すべてクリア`** で一覧を空にします。
+- **`既存データセットを開く…`**: 保存済みの `dataset.json` を読み込み（初期フォルダ `training/`）、名前・モデル・話し方・クリップ・最後の出力先を復元します。
+- **`人声のみ抽出（BGM・音楽を除去）`**（既定 **ON**）: 各素材に 5.3 の人声抽出（Mel-Band-RoFormer）を実行します（OFF なら FFmpeg で WAV に正規化するだけ）。
+- **`残ノイズ・残響除去（RE-USE）`**（既定 **OFF**）: VAD 分割のあとで有効クリップだけを 32 本ずつの `-o <dir>` バッチにまとめ、`speech.exe enhance --device <最初の GPU> --chunk-size-in-seconds 30` で強化します（使用ランタイムは `models::speech_exe`＝CUDA 選択時は `runtime/speech-cuda/`。未対応 op のエラー時は `runtime/speech/speech.exe` の Vulkan → CPU にフォールバック）。
+- **`VAD（発話分割）詳細設定`**（折りたたみ・Silero VAD を `speech.exe vad --split` で実行）:
+
+| 項目 | 既定値 | GUI の範囲 |
+|---|---:|---|
+| `最小発話 ms` | 250 | 100〜5000 |
+| `最大発話 秒` | 15.0 | 2.0〜25.0 |
+| `無音区切り ms` | 300 | 100〜3000 |
+| `前後の余白 ms` | 150 | 0〜1000 |
+
+- **`データセットを自動作成（分離 → 分割 → 文字起こし）`** は、名前が入り・ファイルが 1 件以上あり・実行中のジョブがないときに押せます。上部バーに進捗と **停止** ボタンが出ます。処理の流れ:
+  1. `training/<スラッグ>/clips/` と `work/` を作成（同じフォルダの既存 `clips/` のファイルは削除し、`work/` は作り直し）。
+  2. 人声抽出（ON）または FFmpeg 正規化（OFF）→ `work/clean_<n>.wav`。
+  3. Silero VAD で発話区間に分割し、**1.0〜25.0 秒** のクリップだけを `clips/clip_0001.wav`、`clip_0002.wav`… として保存（長さは WAV ヘッダから測定）。
+  4. RE-USE（ON）でクリップを強化して置き換え。
+  5. ReazonSpeech v2 で 16 本ずつ文字起こし（`speech.exe asr <モデル> --format json --device auto`・`runtime/speech-cuda/speech.exe` があれば優先）し、各クリップの `text` を埋めます（テキストが入ったクリップは有効になります）。
+  6. `work/` を削除して `training/<スラッグ>/dataset.json` を保存。
+- Silero VAD・ReazonSpeech v2・RE-USE の GGUF は `models/` 配下を再帰探索します（`models/sakasegawa--silero-vad-GGUF*`・`models/sakasegawa--reazonspeech-nemo-v2-GGUF*`・`models/sakasegawa--NVIDIA-NemotronLabs-RE-USE-GGUF*`）。見つからない場合は `speech.exe` にフォールバック名 `silero-vad`／`reazonspeech-v2`／`re-use` を渡します（`SPEECH_MODEL_DIR=<root>/models`）。アプリによる自動ダウンロードはありません。
+- **停止** を押すと実行中の `speech.exe` を直ちに終了し `work/` を削除します。
+- 1.0〜25.0 秒のクリップが 1 つもできない場合は `有効な発話クリップが見つかりませんでした（1～25秒）。` で失敗します。
+
+### 7.2 Step 2 — クリップ＆文字起こし確認・編集（右パネル）
+
+- 見出し `2. クリップ＆文字起こし確認・編集`、`クリップ数: N 件（有効 M 件 / 合計 S 秒）` — 有効合計が **120 秒以上で緑**、**60 秒未満で橙**、それ以外は通常色。
+- ボタン: **`データセット保存`**（現在の名前・モデル・話し方・クリップで `training/<スラッグ>/dataset.json` を書き出し）、**`全選択`**（文字起こしのあるクリップをすべて有効化）、**`全解除`**、小さい `■`（試聴再生の停止）。
+- 各クリップカード: 有効チェックボックス・`#番号`・`▶`（試聴）・秒数・右寄せの `×`（削除）・2 行折り返しの複数行 `TextEdit`（文字起こし）。空の文字起こしや誤りはここで直すと学習精度が上がります（有効合計 1〜2 分以上が推奨）。
+- パネルでの編集はメモリ上のデータセットに即時反映されます。`dataset.json` への書き出しは **`データセット保存`**、学習完了時、`データセットを自動作成` 完了時に行われます。
+
+### 7.3 Step 3 — Speaker Inversion 学習（.speaker.safetensors 生成）
+
+- **モデル**: ベースモデルの選択（9 モデル＋ **`ローカル .gguf…`**）。既定は既定モデル（`irodori-tts-v5:q5_k`）を取得済みならそれ、未取得なら取得済みのうちカタログ順で先頭のモデル（F16 だけ取得済みなら F16）。
+- **話し方（Style Caption・任意）**: 自由記述。`dataset.json` に保存されます。
+- 学習ハイパーパラメータ（GUI の範囲）:
+
+| 項目 | 既定値 | GUI の範囲 |
+|---|---:|---|
+| `トークン数` | 16 | 4〜64 |
+| `学習ステップ数` | 600 | 50〜10000 |
+| `学習率 (lr)` | 0.01 | 0.0001〜0.1 |
+| `バッチサイズ` | 4 | 1〜16 |
+| `シード` | 0 | 0〜999999 |
+
+  （`irodori-trainer.exe` 側でもトークン数は 1〜128、バッチサイズは 1〜32 に clamp されます。）
+- **`継続学習用の初期 .speaker.safetensors（任意）`**: 継続学習のチェックポイント。形状が一致する必要があります（同じ `トークン数` にすると同じ `[tokens, speaker_dim]` 形状になります）。
+- **`学習完了後に自動で話者登録する`**（既定 **ON**）: 学習後、`.speaker.safetensors` を CPU 上で `.gguf` 声にコンパイルして `voices/index.json` に追加します（登録済みの声一覧と音声作成の話者一覧に現れます）。
+- **`学習を開始する`** は、有効かつ文字起こしのあるクリップが 1 件以上あり、実行中のジョブがないときに押せます。実行中は隣に `中止` ボタンが表示されます（ラベルは翻訳されず、どの UI 言語でも `中止` と表示されます）。上部バーの **停止** も同じ停止要求になります。
+- 進捗表示: `実行機器: <device> / Step n/N / Loss: … / Avg: … / … it/s`（学習器の stdout 行 `train-device:`・`train-stage:`・`train-step:` から更新）。
+- 流れ: 有効かつ文字起こしのあるクリップ → CPU の `speech.exe voice` で DACVAE latent を `training/<スラッグ>/latents/<クリップ id>_<hash12>.gguf` に事前変換（クリップ／モデルの内容ハッシュが一致すれば再利用）→ GPU VRAM を空けるため読み込み済みの TTS モデルをメモリから解放 → `training/<スラッグ>/train_job.json` を書き出して `irodori-trainer.exe --job <train_job.json>` を起動 → 成功時は `output_safetensors` を `dataset.json` に記録。
+- 出力: `training/<スラッグ>/<スラッグ>.speaker.safetensors` — safetensors・dtype `F32`・テンソルは **`speaker_embedding`** 1 本・形状 `[tokens, speaker_dim]`。250 ステップごと、最終ステップ、および途中停止時に保存されます。
+- **`中止`／停止**: `training/<スラッグ>/train_job.stop` を書き出し、学習器が現在の埋め込みを保存して `train-stopped:saved` で終了します（`学習を途中保存しました` と表示）。15 秒待っても終了しない場合はプロセスを終了します。
+- 学習後は `学習結果:` に出力パスが表示され、`フォルダを開く` ボタンが使えます。
+- **`irodori-trainer.exe`** はリポジトリに同梱されていません: `trainer/` からビルドし（`cd trainer && cargo build --release --features cuda`。`--features cuda` を付けないと CPU のみの学習器になります）、`irodori-rust.exe` と同じフォルダに置きます（探索順: `<root>/irodori-trainer.exe` → 実行中 `irodori-rust.exe` のフォルダ → `trainer/target/release/irodori-trainer.exe`）。無い場合は `irodori-trainer.exe が見つかりません（アプリと同じフォルダに配置してください）。` で失敗します。
+- 学習器は別クレート（`candle-core` / `candle-nn` 0.11・`safetensors` 0.5）です。GGUF の重みを凍結して読み込み、`speech.exe voice` が書いた latent GGUF を読み、`[tokens, speaker_dim]` の話者変数（`speaker_embedding`）だけを AdamW とフローマッチング損失で最適化して safetensors を書き出します。ベースモデルのファインチューニングではありません。
+
+### 7.4 データセットのファイル（`training/<スラッグ>/`）
+
+```text
+training/<スラッグ>/
+├── dataset.json          データセット（下記スキーマ）
+├── clips/clip_0001.wav…  分割されたクリップ（1.0〜25.0 秒）
+├── latents/              学習用にキャッシュされた DACVAE latent GGUF
+├── train_job.json        学習器起動前に書き出されるジョブファイル
+├── train_job.stop        途中停止要求ファイル
+└── <スラッグ>.speaker.safetensors   学習の出力
+```
+
+`dataset.json`:
+
+```json
+{
+  "name": "話者A",
+  "dataset_dir": "training/話者A",
+  "model_id": "irodori-tts-v5:f16",
+  "style_caption": "",
+  "clips": [
+    {
+      "id": "clip_0001",
+      "wav_path": "training/話者A/clips/clip_0001.wav",
+      "duration": 4.2,
+      "text": "おはようございます。今日はいい天気ですね。",
+      "enabled": true
+    }
+  ],
+  "output_safetensors": null
+}
+```
+
+- 学習後は `output_safetensors` に最後に学習した `.speaker.safetensors` のパスが入ります。
+
+---
+
+### 7.5 LoRA 学習（`LoRA学習` タブ）
+
+**`LoRA学習`** タブは、同じ単一話者データセット（学習タブで作った `dataset.json` を **「既存データセットを開く…」** で開く）で凍結した v5 モデルをファインチューニングし、すぐに合成に使える**マージ済み GGUF** を出力します。
+
+**設定項目:** データセット（`既存データセットを開く…`）・ベースモデル（`モデル`、通常モデルのみ — LoRA 出力をベースに指定する使い方は非対応）・出力名（空ならデータセット名）・**LoRA プリセット**（`diffusion_attn` = 12 ブロック × 15 attention テンソル = 180 対象 / `diffusion_attn_mlp` = 216 / `diffusion_full` = 365（AdaLN + タイムステップ MLP + in/out 投影）/ `all_attn` = DiT + 両潜在エンコーダ）・`r`（既定 16）・`alpha`（既定 32）・学習率（既定 0.0001）・ステップ数・バッチサイズ・勾配累積（実効バッチ = バッチ × 累積）・warmup/stable ステップ数と最小 LR 倍率（WSD スケジュール）・シード・検証比率（ホールドアウト、最低 1 クリップ）・検証間隔・**Duration Predictor** チェック（既定 ON — `duration.*` 36 テンソルを全学習）。
+
+**学習の内容:** 同一話者参照の動的サンプリング（他クリップの 25〜3000 フレーム連結 → スピーカーエンコーダ + 先頭に masked-mean サマリートークン）、公式の条件ドロップアウト（text/tag/speaker/style 0.1、タグ付き行の style は 0.3、タグ剥がし 0.1）、公式の窓サンプリング（クリップ全体 90% / 任意窓 10%、1500 フレーム上限、750 フレーム超クリップの `length_repeat`）、RF loss（発話平均 masked MSE）+ Duration Huber（δ = 0.1、重み 1.0、`log1p(frames)`）、AdamW（lr 1e-4・weight decay 0.01・全体勾配ノルムクリップ 1.0）と FP32 マスター重み、N ステップごとのホールドアウト検証プローブ（RF + Duration）と最良チェックポイント復元。実行中は実行機器・ステップ・RF loss/平均・Duration Huber/MAE・検証値・best ステップ・速度を表示します。
+
+**出力（完了時）:**
+- `models/lora/<名前>_lora.gguf` — 対象テンソルをすべて `W + (α/r)·B·A` で書き換え（FP32 で計算し元の dtype に書き戻し）、学習済み `duration.*` テンソルを差し替えたベース GGUF。メタデータ・トークナイザ・コーデックは無変更のため、マージ済みモデルは通常のモデルと同じように読み込まれ、すべてのモデル選択欄に `LoRA: <名前>` として現れます。
+- `training/<スラッグ>/lora_adapter/` — PEFT 形式の書き出し: `adapter_model.safetensors`（公式モジュール名の `lora_A`/`lora_B` ペア全部 + 全学習した `duration_predictor` テンソル）と `adapter_config.json`（`LORA`・r・alpha・プリセット・modules_to_save）。
+
+LoRA 学習は学習タブと同じ `irodori-trainer.exe` を使い、**GUI 専用**です（CLI・HTTP API・MCP のコマンドはありません）。**中止** ボタンで正常停止できます（ストップファイル + 15 秒後に kill）。品質ゲート（クリップごとの F0・話者類似度表示とワンクリック除外）は未実装です。
+
+---
+
+## 8. 読み辞書
 
 「読み辞書」タブでは、ローカルな表記 → 読み方の置換を登録できます。左メニューの「読み辞書」を押すと下の画面が出ます。
 
@@ -449,15 +575,15 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 - 長い表記から優先して一致します（最長一致）。
 - 元のカードの文章は変更されません（生成時にのみ適用されます）。
 - 「このセリフを生成」・「すべて生成」・「長文を分割・生成・結合」・生成シグネチャ検証のすべてで同じ適用結果が使われます。
-- 辞書の有効/無効は台本 JSON の `dictionary_enabled`（既定 `true`＝有効）で保持されます。**GUI 画面内にこの切り替えのチェックボックスはありません**。既定では有効に働き、入力済みデータ（§8）を読み込むとその JSON に書かれた値が反映されます（MCP の `create_script` / `update_script` でも設定できます）。
+- 辞書の有効/無効は台本 JSON の `dictionary_enabled`（既定 `true`＝有効）で保持されます。**GUI 画面内にこの切り替えのチェックボックスはありません**。既定では有効に働き、入力済みデータ（§9）を読み込むとその JSON に書かれた値が反映されます（MCP の `create_script` / `update_script` でも設定できます）。
 
 ---
 
-## 8. 入力データの保存・呼び出し
+## 9. 入力データの保存・呼び出し
 
 台本の **入力内容だけ** を JSON として保存・読み込みできます（生成結果や音声パスは含みません）。
 
-### 8.1 保存
+### 9.1 保存
 
 エディタ上部の **入力データを保存…** を押し、保存先を選びます（既定ファイル名 `入力データ_YYYYMMDD.json`）。ダイアログの初期フォルダはワークスペース相対の `outputs/text`（存在しなければ自動作成）です。
 
@@ -512,7 +638,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 }
 ```
 
-### 8.2 読み込み
+### 9.2 読み込み
 
 エディタ上部の **入力データを読み込む…** から JSON を選びます（生成中は実行不可。ダイアログの初期フォルダは `outputs/text` です）。
 
@@ -523,11 +649,11 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 ---
 
-## 9. まとめ音声（WAV / MP3 / ZIP）
+## 10. まとめ音声（WAV / MP3 / ZIP）
 
 エディタ上部の **まとめWAV保存…**・**まとめMP3保存…**・**まとめZIP保存…** は、生成済みのセリフをまとめて保存します（WAV と MP3 は 1 本の音声ファイル、ZIP はセリフごとの WAV を格納したファイルです）。
 
-### 9.1 保存できる条件
+### 10.1 保存できる条件
 
 文章が空でないすべてのカードについて、以下を満たす必要があります。
 
@@ -538,7 +664,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 条件を満たさないカードがある場合は「セリフ N に、現在の入力内容に対応する音声がありません。…」とエラーになり、保存されません（未生成・入力変更後は再生成が必要です。旧バージョンで生成したシグネチャなしの結果も対象外です）。
 
-### 9.2 WAV まとめ保存
+### 10.2 WAV まとめ保存
 
 - 保存ダイアログで保存先を指定します（既定名 `まとめ音声.wav`、拡張子省略時は `.wav` を付加）。
 - 各カードの WAV をモノラル f32 として読み込み、順番に連結します。サンプルレートが異なる場合は先頭カードのレートに線形リサンプリングします。
@@ -546,14 +672,14 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 - `.txt` 書き出し設定は WAV まとめには適用されません（ZIP のみ）。
 - オプション設定の「まとめWAVのセリフ間の無音」（`bundle_gap_seconds`・既定 0.00 秒）が 0 より大きい場合は、各セリフの間にその秒数の無音を挿入して結合します（0.0 秒のときは従来どおり各カードの終了無音のみで結合）。
 
-### 9.3 MP3 まとめ保存
+### 10.3 MP3 まとめ保存
 
 - 保存ダイアログで保存先を指定します（既定名 `まとめ音声.mp3`・拡張子は `.mp3` に揃えて出力します）。
 - 各カードの読み込み・先頭カードのサンプリングレートへの線形リサンプリング・セリフ順の連結は WAV まとめ保存と同じです。「まとめWAVのセリフ間の無音」（`bundle_gap_seconds`・0〜5 秒）の無音も同じようにカード間へ挿入されます。
 - 連結後の音声を FFmpeg `libmp3lame` で **1 本の MP3 ファイル**にエンコードします（`output_format` が `wav` のときでもこのボタンは常に MP3 を出力します。音質は下の MP3 音質設定に従います）。
 - 同名 `.txt` のサイドカーは出力されません。
 
-### 9.4 ZIP まとめ保存
+### 10.4 ZIP まとめ保存
 
 - 保存ダイアログで保存先を指定します（既定名 `まとめ音声.zip`）。
 - ZIP は無圧縮（Stored）で、各カードの WAV をファイル名パターンに従って格納します。
@@ -562,7 +688,7 @@ copy target\release\irodori-rust.exe .\irodori-rust.exe
 
 ---
 
-## 10. 書き出しとファイル名
+## 11. 書き出しとファイル名
 
 - **自動書き出し**: オプション設定の「自動書き出し」が ON（既定）の場合、生成完了ごとに `outputs/exports/`（カスタム保存先を設定した場合はそのフォルダ）へ設定された **出力形式**（`config/settings.json` の `output_format`・既定 `wav`）で書き出します。`wav` は 24bit PCM WAV をそのままコピーし、`mp3` は FFmpeg `libmp3lame` で下記の MP3 音質設定を使って MP3 に変換して保存します。
 - **ファイル名パターン**（既定 `$連番$_$話者名$_$日付$`）:
@@ -600,10 +726,10 @@ CBR のビットレート段階と ABR の指定範囲は実際の出力サン�
 | `12000`, `11025`, `8000` | `8, 16, 24, 32, 40, 48, 56, 64` | `8`〜`64` |
 
 - MP3 には Xing / LAME ヘッダを付けて出力するため（`write_xing` 有効）、**デコード後の MP3 の長さはエンコード前の音声の長さと一致します**（エンコーダ遅延・末尾パディングがデコード時に除去されます。実測確認済み）。
-- CLI・HTTP・MCP それぞれの引数名は §13.1・§12.3・§13.3 に記載しています。
+- CLI・HTTP・MCP それぞれの引数名は §14.1・§13.3・§14.3 に記載しています。
 
 
-## 11. オプション設定
+## 12. オプション設定
 
 左メニューの「オプション設定」を押した画面が下の図です。
 
@@ -643,7 +769,7 @@ CBR のビットレート段階と ABR の指定範囲は実際の出力サン�
 
 ---
 
-## 12. ローカル HTTP API
+## 13. ローカル HTTP API
 
 GUI の「オプション設定」→「ローカル HTTP API」から開始/停止できます。または CLI で起動します。
 
@@ -657,7 +783,7 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 - リクエストは GUI の生成とエンジン（モデル）を共有し、直列に処理されます。混雑時は待機します。
 - API 経由の生成は台本・自動書き出し・読み辞書適用を行わず、音声バイト列を直接返します（モデルが未取得の場合は自動ダウンロードを試みます）。
 
-### 12.1 エンドポイント一覧
+### 13.1 エンドポイント一覧
 
 | メソッド | パス | 内容 |
 |---|---|---|
@@ -670,7 +796,7 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 | POST | `/v1/audio/speech` | OpenAI 互換 JSON（`input`・`instructions`・`speed` など） |
 | POST | `/` | 合成（`/v1/irodori/synthesize` と同じパーサ） |
 
-### 12.2 GET レスポンス例
+### 13.2 GET レスポンス例
 
 `GET /healthz`
 
@@ -689,7 +815,7 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 
 `GET /v1/voices` は `{"object":"list","data":[{"id","name","model","style_caption","audio"}, ...]}` を返します。
 
-### 12.3 POST リクエスト（JSON）
+### 13.3 POST リクエスト（JSON）
 
 - ボディは JSON オブジェクト、最大 1 MiB。`text` / `input` は 1〜200,000 文字。
 - `/v1/audio/speech` では `input` を `text` の別名、`instructions` を `style_caption` の別名として受理します。
@@ -748,12 +874,12 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 
  条件が空の CFG オプションはリクエストから省略されます（話者参照なし → `cfg_scale_speaker` / `speaker_*`、`voice_caption` が空 → `cfg_scale_voice_caption` / `cfg_min_t_voice_caption`、Style Caption が空 → `cfg_scale_instructions` / `cfg_min_t_instructions`）。そのため条件が空でも speech.cpp の `nothing for ... to guide by` エラーは起きなくなりました。
 
-### 12.4 非ストリーミングレスポンス
+### 13.4 非ストリーミングレスポンス
 
 - 成功時: HTTP 200、`Content-Type` は `response_format` に応じて `audio/wav`（`wav`）・`audio/pcm`（`pcm`）・`audio/mpeg`（`mp3`）、`X-Sample-Rate` は出力のサンプリングレート（MP3 で `mp3_sample_rate` が 0 以外なら変換後の値、0 なら元のレート）、`X-TTS-Seed: <使用seed>`、`X-Irodori-Timings`（`stage=ms,...`。`model_load`・`reference_prepare`・`synthesize`・`chunk_XX`・`anchor_voice`・`join_chunks`・`post_process`・`total`）、`Cache-Control: no-store`。
 - エラー時: JSON `{"error": "..."}`。ステータスは 400（入力エラー）・413（ボディ過大）・404（不明パス）・500（合成失敗など）。
 
-### 12.5 ストリーミング
+### 13.5 ストリーミング
 
 `"stream": true` で、文章を句に分割し、1 句ずつ合成して逐次返します。
 
@@ -768,7 +894,7 @@ GUI の「オプション設定」→「ローカル HTTP API」から開始/停
 - 初句の合成に失敗した場合はヘッダ送信前に JSON エラーを返します。2 句目以降の失敗はストリームをそこで終了します。
 - `"response_format": "mp3"` はストリーミング（`"stream": true`）では使えません（合成前に HTTP 400 `response_format 'mp3' is not supported with stream=true.` を返します）。MP3 は非ストリーミング（`stream: false`）で指定してください。`response_format` が `wav`・`pcm`・`mp3` 以外のときも HTTP 400 `response_format must be 'wav', 'pcm' or 'mp3'.` になります。
 
-### 12.6 使用例
+### 13.6 使用例
 
 ```powershell
 # ネイティブ API（参照音声・WAV）
@@ -795,7 +921,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 
 ---
 
-## 13. CLI リファレンス
+## 14. CLI リファレンス
 
 ```text
 irodori-rust                        GUI を起動（引数なし）
@@ -810,7 +936,7 @@ irodori-rust --mcp                  組み込み MCP サーバー（stdio）を�
 irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒待って停止）
 ```
 
-### 13.1 `synth` のオプション
+### 14.1 `synth` のオプション
 
 | オプション | 既定 | 説明 |
 |---|---|---|
@@ -869,7 +995,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 - 軽量デコーダは `config/settings.json` の `codec_decoder` を読みます。
 - モデル未取得の場合、自動ダウンロードを試みます（進捗は表示されません。事前に `pull` するのが確実です）。
 
-### 13.2 使用例
+### 14.2 使用例
 
 ```powershell
 .\irodori-rust.exe devices
@@ -881,7 +1007,7 @@ irodori-rust play <wav>             WASAPI/MCI で試聴再生（最長 10 秒�
 .\irodori-rust.exe play outputs\hello.wav
 ```
 
-### 13.3 MCP サーバー
+### 14.3 MCP サーバー
 
 `irodori-rust.exe` には、AI エージェントがこのアプリをプログラムから操作・確認するための **Model Context Protocol (MCP)** サーバーが組み込まれています（実装: `src/mcp.rs`）。ツールを公開する **25 個のツール**を持ち、モデル管理、声の登録・編集・削除、ボイスデザイン、音声合成（1 行単位・台本全体）、まとめ音声（WAV / ZIP）書き出し、読み辞書、オプション設定をカバーします。
 
@@ -1719,13 +1845,15 @@ MCP サーバーは GUI とは独立したプロセスで、**メモリ上の GU
 
 ---
 
-## 14. データの保存場所と環境変数
+## 15. データの保存場所と環境変数
 
-### 14.1 フォルダ構成
+### 15.1 フォルダ構成
 
 ```text
 Irodori-Rust-GUI/
 ├── irodori-rust.exe          実行ファイル（同梱）
+├── irodori-trainer.exe       Speaker Inversion 学習器（trainer/ からビルド・リポジトリには非同梱）
+├── trainer/                  単体の学習クレート（cargo build --release --features cuda）
 ├── md/                       ドキュメント（使用解説書・画像・changelog・リリースノート・ベンチマークレポート）
 ├── runtime/speech/           speech.cpp バイナリ（speech.exe / speech.dll / ggml*.dll・Vulkan/CPU）
 ├── runtime/speech-cuda/      speech.cpp バイナリ（CUDA・CUDA 13 ランタイム DLL を使用）
@@ -1735,6 +1863,7 @@ Irodori-Rust-GUI/
 ├── licenses/                 サードパーティライセンス
 ├── models/                   GGUF モデル（ダウンロード先）
 │   └── vocal-extract/        人声分離モデル（melband_roformer_vocals_fp16_fused.onnx）と ONNX Runtime（ort/）・初回の人声抽出時に自動取得
+├── training/<スラッグ>/      学習データセット（dataset.json・clips/・latents/）と .speaker.safetensors（gitignore）
 ├── voices/
 │   ├── index.json            登録話者一覧
 │   └── <voice_id>/           参照 WAV／.gguf 声／preview.wav／アバター PNG
@@ -1755,7 +1884,7 @@ Irodori-Rust-GUI/
 - モデル・出力・台本は `.gitignore` で Git 管理外です。
 - 話者を削除しても `voices/<id>/` の参照音声・アバターは残ります（不要なら手動で削除してください）。
 
-### 14.2 環境変数
+### 15.2 環境変数
 
 | 変数 | 効果 |
 |---|---|
@@ -1767,7 +1896,7 @@ Irodori-Rust-GUI/
 
 ---
 
-## 15. トラブルシューティング
+## 16. トラブルシューティング
 
 | 症状 | 確認・対処 |
 |---|---|
@@ -1794,12 +1923,15 @@ Irodori-Rust-GUI/
 | 古い結果がまとめ対象外・再生成が必要 | 仕様です（生成時入力のシグネチャが一致しないため）。再生成してください |
 | 文字やUIが大きすぎてはみ出す | 「オプション設定」→「UIの表示倍率」を下げてください（100% / 110% / 125% / 150%）。モデルパスや書き出しパスは省略表示（ホバーで全体）になります |
 | 中国語の文字が □ になる・欠ける | 中国語 UI には Windows の CJK フォントが必要です（簡体: Microsoft YaHei `msyh.ttc`、繁体: Microsoft JhengHei `msjh.ttc`）。無い場合は Zen Maru Gothic にフォールバックし、一部の文字が表示されないことがあります |
-| MCP で応答が返らない・`Content-Length` を付けて `Parse error` になる | 本サーバーは **改行区切り JSON（1 行 1 JSON）** で、`Content-Length` フレーミングではありません。`id` のないリクエストは通知扱いとなり実行・応答ともに行いません。各行の送信後に flush が必要です（**13.3 の 4 節・7.2 節（Python サンプル）** を参照） |
-| MCP が `isError: true` を返す・`synthesize_script` が `ok: false`・`export_bundle` がまとめを拒否する | スキーマ・実行エラーは `isError: true`、一部カードの失敗は `isError: false` のまま `ok: false`（`failed[]` に理由）。`export_bundle` はシグネチャ不一致のカードを拒否します。また GUI 起動中の MCP 設定・声・開いている台本の変更は GUI の自動保存で上書きされることがあります（**13.3 の 4.4・6.7・7.3・7.5 節** を参照） |
+| MCP で応答が返らない・`Content-Length` を付けて `Parse error` になる | 本サーバーは **改行区切り JSON（1 行 1 JSON）** で、`Content-Length` フレーミングではありません。`id` のないリクエストは通知扱いとなり実行・応答ともに行いません。各行の送信後に flush が必要です（**14.3 の 4 節・7.2 節（Python サンプル）** を参照） |
+| MCP が `isError: true` を返す・`synthesize_script` が `ok: false`・`export_bundle` がまとめを拒否する | スキーマ・実行エラーは `isError: true`、一部カードの失敗は `isError: false` のまま `ok: false`（`failed[]` に理由）。`export_bundle` はシグネチャ不一致のカードを拒否します。また GUI 起動中の MCP 設定・声・開いている台本の変更は GUI の自動保存で上書きされることがあります（**14.3 の 4.4・6.7・7.3・7.5 節** を参照） |
+| `irodori-trainer.exe が見つかりません（アプリと同じフォルダに配置してください）。` | `irodori-trainer.exe` はリポジトリに同梱されていません。`trainer/` からビルドし（`cd trainer && cargo build --release --features cuda`）、`irodori-rust.exe` と同じフォルダ（または `trainer/target/release/`）に置いてください |
+| データセット作成が VAD／ASR／ノイズ除去のエラーで止まる | Silero VAD／ReazonSpeech v2／RE-USE の GGUF が `models/` にあるか、`runtime/speech-cuda/` か `runtime/speech/` に `speech.exe` があるかを確認してください。RE-USE は未対応 op のとき `runtime/speech/speech.exe`（Vulkan）→ CPU へフォールバックします |
+| 学習が途中で止まる・進捗が出ない | `中止`／上部バーの停止は途中保存の要求です。`学習を途中保存しました` で終了します（部分的な埋め込みは保存済み）。学習開始前に読み込み済み TTS モデルを解放します。VRAM と空きメモリを確認してください |
 
 ---
 
-## 16. 制限・未実装（v1.0.4）
+## 17. 制限・未実装（v1.0.5）
 
 - HTTP API の `response_format` は `wav`・`pcm`・非ストリーミングの `mp3` に対応します（FLAC / OGG 出力は非対応・`mp3` は `stream: true` と併用不可）。すべての MP3 出力には `libmp3lame` 搭載の FFmpeg が必要です。GUI の「まとめZIP保存…」は常に WAV を格納します（まとめ MP3 は `.mp3` として直接保存）。
 - WebSocket ストリーミングはありません（HTTP chunked のみ）。
@@ -1815,10 +1947,13 @@ Irodori-Rust-GUI/
 - CLI のヘルプ・CLI 固有メッセージは日本語のみです（GUI は 6 言語対応）。
 - 中国語 UI は Windows の CJK フォント（Microsoft YaHei / Microsoft JhengHei）に依存します。無い環境では Zen Maru Gothic にフォールバックし、一部の中国語文字が表示されない場合があります。
 - エンジン側（`speech.cpp` v0.19.0）に残る差異は `speech.cpp` の拡張または公式 PyTorch ランタイムが必要です（Rust 側の差異はすべて解消済み）: 動的 PEFT LoRA アダプタ読み込み（`--lora-adapter`）、標準 v5 / v5-MF 向け公式 24 kHz LFM Fast Decoder への差し替え、24 ステップの区分 `t_schedule_mode = "nonuniform"` グリッド、単体の Duration Predictor 問い合わせ、ゼロラウンドトリップの生 latent テンソル入出力、Unigram の稀トークン分割、GPU バッチ推論、SilentCipher 音声ウォーターマーク。静的にマージした LoRA モデルを `.gguf` に変換したものは `--checkpoint`／`Local .gguf…` で読み込めます。
+- Speaker Inversion 学習とデータセット作成は GUI の `学習` タブからのみ利用できます（CLI・HTTP API・MCP のツールやコマンドはありません）。学習には `trainer/` からビルドした `irodori-trainer.exe`（リポジトリには同梱せず）と、`models/` 配下の Silero VAD・ReazonSpeech v2・（RE-USE を有効にする場合は）RE-USE の GGUF が必要です。7 章を参照。
+- 学習が最適化するのは話者埋め込み（`speaker_embedding`・形状 `[tokens, speaker_dim]`）のみで、ベースモデルの重みは変更しません。継続学習（初期 `.speaker.safetensors`）では同じ `tokens` 値を指定する必要があります。
+- 学習を開始すると、GPU VRAM を空けるために読み込み済みの TTS モデルをメモリから解放します。
 
 ---
 
-## 17. ライセンス・クレジット
+## 18. ライセンス・クレジット
 
 - 本プロジェクト: **MIT License**（[LICENSE](../LICENSE)）
 - 推論エンジン: **nyosegawa / speech.cpp v0.19.0**（MIT・GGML / Vulkan / CUDA / CPU）
@@ -1827,6 +1962,7 @@ Irodori-Rust-GUI/
 - 音声処理: **FFmpeg**（LGPL ビルドをシステムから利用）
 - 人声分離: **Mel-Band-RoFormer vocals ONNX モデル**（`nyatori/mel-band-roformer-vocals-onnx`・`smank/mel-band-roformer-vocals-onnx`／`KimberleyJSN/melbandroformer` の FP16 fused-Attention 変換・MIT）を **ONNX Runtime GPU 1.32.0**（`Microsoft.ML.OnnxRuntime.Gpu.Windows`・MIT・CUDA Execution Provider と自動 CPU フォールバック）で実行（初回の人声抽出時に自動取得）
 - タグ候補: **Aratako / Irodori-TTS** の `docs/tags.csv`（MIT）
+- Speaker Inversion 学習（`trainer/` → `irodori-trainer.exe`）: **candle-core / candle-nn 0.11**（MIT OR Apache-2.0）・**safetensors 0.5**（Apache-2.0・Hugging Face）。データセット作成で `speech.exe` 経由で使うモデル: **Silero VAD**（MIT）・**ReazonSpeech NeMo v2**（Apache-2.0）・**NVIDIA NemotronLabs RE-USE**（CC-BY-4.0 / NVIDIA Open Model License）
 - 依存クレート: `Cargo.lock` を参照
 
 詳細は [licenses/THIRD-PARTY-NOTICES.md](../licenses/THIRD-PARTY-NOTICES.md) を参照してください。

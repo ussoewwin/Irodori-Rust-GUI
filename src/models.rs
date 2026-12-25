@@ -798,3 +798,24 @@ pub fn remove_model(root: &Path, spec: &ModelSpec) -> Result<bool, String> {
     }
     Ok(removed)
 }
+
+/// LoRA-merged custom GGUF models stored under `models/lora/`.
+pub fn list_lora_models(root: &Path) -> Vec<PathBuf> {
+    let dir = root.join("models").join("lora");
+    let mut out: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.is_file()
+                        && p.extension()
+                            .and_then(|x| x.to_str())
+                            .map(|x| x.eq_ignore_ascii_case("gguf"))
+                            .unwrap_or(false)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort();
+    out
+}

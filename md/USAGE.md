@@ -2,7 +2,7 @@
 
 [日本語版](USAGE.ja.md) ｜ [README (English)](../README.md) ｜ [README (日本語)](../ja/README.md)
 
-This manual covers every feature, setting, data format, HTTP API endpoint, CLI command, and troubleshooting step of Irodori-Rust-GUI v1.0.4.
+This manual covers every feature, setting, data format, HTTP API endpoint, CLI command, and troubleshooting step of Irodori-Rust-GUI v1.0.5.
 
 ---
 
@@ -12,13 +12,14 @@ Irodori-Rust-GUI is a native Windows desktop app for running **Irodori-TTS v5** 
 
 - **UI**: Rust + egui (6 UI languages: Japanese / English / Simplified Chinese / Traditional Chinese / French / Spanish; Zen Maru Gothic font bundled, Windows CJK fonts used for Chinese)
 - **Inference engine**: speech.cpp v0.19.0 (GGML / Vulkan / CUDA / CPU, MIT License). On NVIDIA GPUs with the CUDA 13 runtime DLLs, `runtime/speech-cuda/` (`CUDA0`, `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16`, FlashAttention enabled on CUDA) is selected automatically; otherwise `runtime/speech/` (Vulkan/CPU) is used.
-- **Bundled**: `runtime/speech/` (Vulkan/CPU) and `runtime/speech-cuda/` (CUDA) — each with `speech.dll`, `speech.exe`, `ggml*.dll` — fonts, `assets/tags.csv` (official tag list for autocomplete), license notices. On an NVIDIA GPU the app selects `runtime/speech-cuda/` (`CUDA0`, `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16`, CUDA FlashAttention enabled) when CUDA 13 runtime DLLs are found via `CUDA_PATH` or `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64` (measured 6–29% faster and ~698 MiB (~17%) less peak VRAM on a 60 s input than the previous matrix-product CUDA path — see [vulkan-vs-cuda.md](vulkan-vs-cuda.md) §11); AMD/Intel and machines without those DLLs keep using `runtime/speech/` (Vulkan/CPU).
+- **Bundled**: `runtime/speech/` (Vulkan/CPU) and `runtime/speech-cuda/` (CUDA) — each with `speech.dll`, `speech.exe`, `ggml*.dll` — fonts, `assets/tags.csv` (official tag list for autocomplete), license notices. On an NVIDIA GPU the app selects `runtime/speech-cuda/` (`CUDA0`, `GGML_CUDA_CUBLAS_COMPUTE_TYPE=bf16`, CUDA FlashAttention enabled) when CUDA 13 runtime DLLs are found via `CUDA_PATH` or `%ProgramFiles%\NVIDIA GPU Computing Toolkit\CUDA\v*\bin\x64` (measured 6–29% faster and ~698 MiB (~17%) less peak VRAM on a 60 s input than the previous matrix-product CUDA path — see [vulkan-vs-cuda.md](vulkan-vs-cuda.md) §11); AMD/Intel and machines without those DLLs keep using `runtime/speech/` (Vulkan/CPU). The v1.0.5 CUDA runtime additionally adds a native CUDA `GGML_OP_MAMBA1` kernel and chunked FP32 `im2col` + cuBLAS TF32 `CONV_2D`, so RE-USE runs on `CUDA0` (see [v1.0.5 Release Notes](release-notes-v1.0.5.md)).
 - **Models**: standard v5 (**F16** / Q8_0 / Q5_K, 40 steps), official fast v5-MF (F16 / Q8_0, 4 steps), DeNA distilled PDD-4 / PDD-2 (F16 / Q8_0, 4 / 2 steps) — every family offers full-size non-quantized **F16** as its maximum-quality selection (not capped at Q8_0)
 - **Requirements**: Windows 10 / 11 (64-bit x64), Vulkan-capable GPU (NVIDIA / AMD / Intel) or CPU. Discrete GPUs are preferred automatically
 - **Network**: needed for the initial TTS model download, and on first use of vocal extraction to fetch the vocal-separation model and ONNX Runtime; otherwise works offline
 - **FFmpeg**: used for speed changes (`atempo`), pitch shifting (`rubberband`), non-WAV audio and video audio-track input, vocal-extraction preprocessing and **MP3 export (`libmp3lame`)**. Searched on `PATH`, at `runtime/ffmpeg/bin/ffmpeg.exe`, or via `IRODORI_FFMPEG` (not needed for WAV output when speed is 1.0 and pitch is 1.0; MP3 output always requires FFmpeg with libmp3lame)
-- **MCP server**: built-in stdio MCP server (`--mcp`) with 25 tools for AI-agent control (see 13.3)
+- **MCP server**: built-in stdio MCP server (`--mcp`) with 25 tools for AI-agent control (see 14.3)
 - **v1.0.4 additions**: per-card **Speaker source** (`Registered voice` / `None (auto)` / `Voice caption`) with a per-card model selector and Voice Caption; `num_candidates` (1–32); `t_schedule_mode` (`linear` default / `sway`) and `duration_scale` 0.5–2.0; 7 more `speech.dll` options (`speaker_uncond_mode`, `speaker_kv_min_t`, `speaker_kv_max_layers`, `trim_tail`, `tail_window_size`, `tail_std_threshold`, `tail_mean_threshold`); official `normalize_text` and quote/scope-aware long-text splitting with quality-first speaker anchoring and `chunk_pause_seconds`; multi-file voice cloning (no upper duration limit; `.gguf`, `.speaker.safetensors`, loudness options, 15 s `preview.wav`); arbitrary local `.gguf` checkpoints (`Local .gguf…` / `--checkpoint`); `max_ref_seconds`, `max_seconds` and token limits (`max_text_len` / `max_voice_len` / `max_style_len`); per-stage timings (`[timings]`, `X-Irodori-Timings`, `timings_ms`, GUI hover)
+- **v1.0.5 additions**: `Train` tab (`学習`) for native Rust Speaker Inversion training (`trainer/` → `irodori-trainer.exe`, candle 0.11, CUDA/CPU) with a local dataset pipeline (optional Mel-Band-RoFormer vocal extraction → Silero VAD slicing to 1–25 s clips → optional post-VAD RE-USE enhancement → ReazonSpeech v2 Japanese transcription), a right-panel clip & transcript editor, `.speaker.safetensors` output with optional auto-registration as a `.gguf` voice, and CUDA `GGML_OP_MAMBA1` + chunked FP32 `CONV_2D` acceleration in `runtime/speech-cuda/` (see 7)
 
 ### 1.1 Quick start
 
@@ -73,8 +74,8 @@ The window uses a **three-pane studio layout** under the top bar: left navigatio
 
 | # | Region | What is shown in the screenshot above | Role |
 |---|---|---|---|
-| 1 | **Top bar** | Rabbit icon, `Irodori-Rust v1.0.4`, `Device: [Auto (GPU first) ▼]`, `Idle` | Always visible on every tab. While a job (generation, download, voice design) is running it shows a spinner, the task label, a **Stop** button and a progress bar with %. Errors and completion messages appear directly under this bar (red for errors, gray otherwise). |
-| 2 | **Left navigation menu** | Six tab buttons, `Open output folder`, `Voices: 3`, `Models: 1 / 9`, and the rabbit logo at the bottom | Switches the main panel. Shows the registered voice count and `Models: X / 9` (`X` = currently downloaded models, `9` = total supported models). `X` updates in real time (checked every 0.5 s without launching external tools) when models are added or removed via the GUI, MCP, CLI, or file explorer. Opens the export folder (`outputs/exports` by default) in Windows Explorer. The rabbit logo appears when enough vertical space remains. |
+| 1 | **Top bar** | Rabbit icon, `Irodori-Rust v1.0.5`, `Device: [Auto (GPU first) ▼]`, `Idle` | Always visible on every tab. While a job (generation, download, voice design) is running it shows a spinner, the task label, a **Stop** button and a progress bar with %. Errors and completion messages appear directly under this bar (red for errors, gray otherwise). |
+| 2 | **Left navigation menu** | Seven tab buttons (`Audio`, `Voices`, `Train`, `Models`, `Dictionary`, `Settings`, `Credits`), `Open output folder`, `Voices: 3`, `Models: 1 / 9`, and the rabbit logo at the bottom | Switches the main panel. Shows the registered voice count and `Models: X / 9` (`X` = currently downloaded models, `9` = total supported models). `X` updates in real time (checked every 0.5 s without launching external tools) when models are added or removed via the GUI, MCP, CLI, or file explorer. Opens the export folder (`outputs/exports` by default) in Windows Explorer. The rabbit logo appears when enough vertical space remains. |
 | 3 | **Center pane — script toolbar** | `Script name: [ 3-speaker demo ]`, `New script`, `Save`, `↶ Undo`, `↷ Redo` / `Save input data…`, `Load input data…`, `Save combined WAV…`, `Save combined MP3…`, `Save combined ZIP…`, `■ Stop playback` / `+ Add`, `↑ Up`, `↓ Down`, `Duplicate`, `Delete`, `Generate all`, and the checked `Split, generate & join` checkbox (default ON) | Script and card operations for the Audio tab. Below it, the scroll area starts with the collapsed `Generation settings (all lines)` header and then all script cards. |
 | 4 | **Center pane — script cards** | `Line 1  Voice: Bright assistant (v5 Q5_K)  Status: Not generated`, its inline text box, `Est. length: 4.5 s / chars excl. tags: 40 (model limit 60 s)`, and `Generate this line` / `Split, generate & join`; `Line 2` follows below | Every card is listed and edited inline. Click a card to select it (blue outline and blue `Line N` badge); the right tools panel and the card-operation buttons target the selected card. Detailed in 6.1–6.3. |
 | 5 | **Right tools panel** | `Selected: line 1` with `Speaker source:` (`Registered voice`), `Voice:`, `Speed:`, `Trailing silence:`, `Style Caption (empty = voice style):`, `Official Style Caption examples:`, `Continue from previous line`, and the open `Voice effects (volume, pitch, intonation, pauses, emotion)` sliders | Resizable panel (default 400 px, 320–560 px) for the selected line. Scrolling down reveals the rest of Voice effects, the `Performance tags` section (scoped tag buttons, official tagged examples, tag checks, official guide) and the shared `Generation settings (all lines)`. Detailed in 6.2–6.7. |
@@ -85,6 +86,7 @@ The window uses a **three-pane studio layout** under the top bar: left navigatio
 |---|---|---|
 | Editor (Audio creation) | `音声作成` | `Audio` |
 | Voices | `声の登録・管理` | `Voices` |
+| Train (Speaker Inversion training) | `学習` | `Train` |
 | Models | `モデル` | `Models` |
 | Reading dictionary | `読み辞書` | `Dictionary` |
 | Settings | `オプション設定` | `Settings` |
@@ -93,6 +95,7 @@ The window uses a **three-pane studio layout** under the top bar: left navigatio
 
 - **Language**: the UI language selector is at the top of **Settings** (`Language`). Switching applies immediately to every label, menu and message (excluding stored voice names and script text, which stay as entered) and is saved to `config/settings.json`.
 - **Device changes** in the top bar (or in Settings) are saved to `config/settings.json` and take effect the next time a model is loaded (next generation or voice design). To switch an already loaded model immediately, press **Unload model from memory** in Settings (or close and reopen the app).
+- **Train tab layout**: `Train` uses a two-pane layout (center: Step 1 and Step 3; right panel `train_clips_panel`, default 480 px / 340–760 px: Step 2). See 7.
 
 ---
 
@@ -116,6 +119,7 @@ The window uses a **three-pane studio layout** under the top bar: left navigatio
 - v5-MF / PDD-4 / PDD-2 have guidance distilled into the weights; CFG settings are ignored.
 - v5-MF only works from reference audio (no caption-based voice design).
 - **F16 (`quant: "F16"`) is non-quantized FP16 full-size GGUF** — the maximum-quality option in each family (taking over the top position from Q8_0, while Q8_0 and Q5_K remain selectable). F16 files are larger (2.73–2.85 GB) and use more VRAM. All 4 F16 variants were verified by actual download, SHA-256 verification and real speech synthesis.
+- The `Train` tab additionally uses Silero VAD, ReazonSpeech v2 and (optionally) RE-USE GGUFs placed under `models/` (separate from the 9 TTS models); see 7.
 
 ### 4.2 Download and delete (Models tab)
 
@@ -418,7 +422,128 @@ A per-card voice effects panel is available in the **right tools panel** under *
 
 ---
 
-## 7. Reading Dictionary
+## 7. Train (Speaker Inversion Training)
+
+The **`Train`** tab (`学習`) builds a dataset from local audio/video, lets you review clips and transcripts, and trains a **Speaker Inversion** `.speaker.safetensors` speaker embedding with the standalone native Rust trainer `irodori-trainer.exe` (candle 0.11, safetensors; the base-model weights are not modified; no Python). Training is available **only from the GUI** — there is no CLI, HTTP API or MCP command/tool for dataset building or training.
+
+<img src="images/en/07-train.png" alt="Train tab in English UI" width="500">
+
+The tab is a two-pane layout under the top bar: the center pane stacks **Step 1** (dataset creation) and **Step 3** (training), and the right panel (`train_clips_panel`, default `480 px`, resizable `340–760 px`) holds **Step 2** (clip & transcript review).
+
+### 7.1 Step 1 — Source audio/video → Auto-build dataset
+
+- **Name**: speaker name, required. Also used as the folder name `training/<slug>/` (characters other than letters/digits/`_`/`-` are dropped, whitespace becomes `_`, the result is trimmed to 48 characters and an empty result becomes `spk_<8 hex>`).
+- **`+ Add files…`**: choose one or more audio/video files; dropping files onto the tab also adds them. Supported formats are the same as reference audio/video in 5.3 (audio: WAV/MP3/FLAC/OGG/M4A/AAC/Opus/WMA etc.; video: MP4/MKV/MOV/AVI/WebM/M4V/WMV/FLV/TS/MPG/MPEG etc.). Paths already in the list are not added again (case-insensitive on Windows). Each row has `↑` / `↓` / `×`; **`Clear all`** empties the list.
+- **`Open existing dataset…`**: loads a saved `dataset.json` (initial folder `training/`) and restores the name, model, Style Caption, clips and the last output path.
+- **`Extract vocals only (remove music/BGM)`** (default **ON**): runs the Mel-Band-RoFormer vocal-extraction circuit (5.3) for each source file instead of plain FFmpeg normalization.
+- **`Remove residual noise/reverb (RE-USE)`** (default **OFF**): after VAD slicing, enhances the valid clips in 32-clip `-o <dir>` batches with `speech.exe enhance --device <first GPU> --chunk-size-in-seconds 30` (on the active runtime — `runtime/speech-cuda/` when CUDA is selected; falls back to `runtime/speech/speech.exe` on Vulkan and then CPU if the runtime reports an unsupported op).
+- **`VAD slicing options`** (collapsible, Silero VAD via `speech.exe vad --split`):
+
+| Option | Default | GUI range |
+|---|---:|---|
+| `Minimum speech (ms)` | 250 | 100–5000 |
+| `Maximum speech (s)` | 15.0 | 2.0–25.0 |
+| `Minimum silence (ms)` | 300 | 100–3000 |
+| `Padding before/after (ms)` | 150 | 0–1000 |
+
+- **`Auto-build dataset (isolate → slice → transcribe)`** is enabled when a name is set, at least one file is added and no job is running. The top bar shows progress and a **Stop** button. The pipeline:
+  1. Creates `training/<slug>/clips/` and `work/` (existing files in `clips/` for the same folder are removed) and clears `work/`.
+  2. Vocal extraction (if ON) or FFmpeg normalization (if OFF) → `work/clean_<n>.wav`.
+  3. Silero VAD splits each clean file into speech clips; only clips of **1.0–25.0 s** are kept and copied to `clips/clip_0001.wav`, `clip_0002.wav`, … (duration measured from the WAV header).
+  4. RE-USE enhancement (if ON) replaces those clip files with the enhanced ones.
+  5. ReazonSpeech v2 transcribes the clips in batches of 16 (`speech.exe asr <model> --format json --device auto`; `runtime/speech-cuda/speech.exe` is preferred when present) and fills each clip's `text`; clips with non-empty text are enabled.
+  6. Removes `work/` and writes `training/<slug>/dataset.json`.
+- The pipeline looks for the Silero VAD, ReazonSpeech v2 and RE-USE GGUFs recursively under `models/` (`models/sakasegawa--silero-vad-GGUF*`, `models/sakasegawa--reazonspeech-nemo-v2-GGUF*`, `models/sakasegawa--NVIDIA-NemotronLabs-RE-USE-GGUF*`); if not found it passes the fallback names `silero-vad` / `reazonspeech-v2` / `re-use` to `speech.exe` with `SPEECH_MODEL_DIR=<root>/models`. They are not downloaded by the app.
+- **Stop** terminates the running `speech.exe` immediately and removes `work/`.
+- If no clip of 1.0–25.0 s is produced, the pipeline fails with `有効な発話クリップが見つかりませんでした（1～25秒）。`.
+
+### 7.2 Step 2 — Review & edit clips and transcripts (right panel)
+
+- Header `2. Review & edit clips and transcripts`, then `Clips: N (M enabled / S s total)` — **green** at ≥ 120 s enabled, **orange** below 60 s, normal color otherwise.
+- Buttons: **`Save dataset`** (writes `training/<slug>/dataset.json` with the current Name, model, Style Caption and clips), **`Select all`** (enables every clip that has text), **`Clear selection`** (disables all), and the small `■` button (stops audio preview playback).
+- Each clip card: enable checkbox, `#index`, `▶` (preview), duration in seconds, right-aligned `×` (delete), and a 2-row wrapping multiline `TextEdit` for the transcript. Fixing empty or wrong transcripts here improves training quality (1–2 minutes of enabled speech or more recommended).
+- Edits in the panel apply to the in-memory dataset immediately; `dataset.json` is written by **`Save dataset`**, when training completes, and when `Auto-build dataset` completes.
+
+### 7.3 Step 3 — Speaker Inversion training
+
+- **Models**: base model selector (the 9 catalog models, plus **`Local .gguf…`**). Defaults to the default model (`irodori-tts-v5:q5_k`) when it is downloaded, otherwise to the first downloaded model in catalog order (F16 when only F16 is downloaded).
+- **Style Caption (optional)**: free text stored in `dataset.json`.
+- Hyperparameters (GUI ranges):
+
+| Setting | Default | GUI range |
+|---|---:|---|
+| `Tokens` | 16 | 4–64 |
+| `Training steps` | 600 | 50–10000 |
+| `Learning rate (lr)` | 0.01 | 0.0001–0.1 |
+| `Batch size` | 4 | 1–16 |
+| `Seed` | 0 | 0–999999 |
+
+  (`irodori-trainer.exe` also clamps tokens to 1–128 and batch size to 1–32 internally.)
+- **Initial `.speaker.safetensors` to resume from (optional)**: continued-training checkpoint; its shape must match (the same `Tokens` value gives the same `[tokens, speaker_dim]` shape).
+- **`Auto-register as a voice when finished`** (default **ON**): after training, compiles the `.speaker.safetensors` into a `.gguf` voice on CPU and adds it to `voices/index.json` (it then appears in the Voices tab and the Audio voice list).
+- **`Start training`** is enabled when at least one clip is enabled with non-empty text and no job is running. While running, a `中止` button is shown next to it (the label is not translated and reads `中止` in every UI language); the top-bar **Stop** button also requests the same stop.
+- Progress line: `Device / Step n/N / Loss / Avg / it/s` (from the trainer's stdout lines `train-device:`, `train-stage:`, `train-step:`).
+- Flow: enabled clips with text → CPU `speech.exe voice` pre-encodes DACVAE latents into `training/<slug>/latents/<clip id>_<hash12>.gguf` (reused when the clip/model content hash matches) → the loaded TTS model is unloaded to free GPU VRAM → `training/<slug>/train_job.json` is written and `irodori-trainer.exe --job <train_job.json>` is started → on success `output_safetensors` is stored in `dataset.json`.
+- Output: `training/<slug>/<slug>.speaker.safetensors` — safetensors, dtype `F32`, a single tensor **`speaker_embedding`** of shape `[tokens, speaker_dim]`. It is saved every 250 steps, at the end, and on a graceful stop.
+- **`中止` / Stop**: the app writes `training/<slug>/train_job.stop`; the trainer saves the current embedding and exits with `train-stopped:saved` (shown as `学習を途中保存しました`). If it has not exited after 15 s, the process is killed.
+- After training the result path is shown next to `学習結果:` with a `フォルダを開く` button.
+- **`irodori-trainer.exe`** is not shipped in the repository: build it from `trainer/` (`cd trainer && cargo build --release --features cuda`; without `--features cuda` it is a CPU-only trainer) and place `irodori-trainer.exe` next to `irodori-rust.exe` (search order: `<root>/irodori-trainer.exe`, the folder of the running `irodori-rust.exe`, `trainer/target/release/irodori-trainer.exe`). Missing → `irodori-trainer.exe が見つかりません（アプリと同じフォルダに配置してください）。`.
+- The trainer is a separate crate (`candle-core` / `candle-nn` 0.11, `safetensors` 0.5): it loads the GGUF weights frozen, reads the latent GGUF files written by `speech.exe voice`, optimizes only a `[tokens, speaker_dim]` speaker variable (`speaker_embedding`) with AdamW and a flow-matching loss, and writes the safetensors file. It does not fine-tune the base model.
+
+### 7.4 Dataset files (`training/<slug>/`)
+
+```text
+training/<slug>/
+├── dataset.json          Dataset (schema below)
+├── clips/clip_0001.wav…  Sliced clips (1.0–25.0 s)
+├── latents/              Cached DACVAE latent GGUFs for training
+├── train_job.json        Job file written before the trainer starts
+├── train_job.stop        Graceful-stop request file
+└── <slug>.speaker.safetensors   Training output
+```
+
+`dataset.json`:
+
+```json
+{
+  "name": "話者A",
+  "dataset_dir": "training/話者A",
+  "model_id": "irodori-tts-v5:f16",
+  "style_caption": "",
+  "clips": [
+    {
+      "id": "clip_0001",
+      "wav_path": "training/話者A/clips/clip_0001.wav",
+      "duration": 4.2,
+      "text": "おはようございます。今日はいい天気ですね。",
+      "enabled": true
+    }
+  ],
+  "output_safetensors": null
+}
+```
+
+- After training, `output_safetensors` holds the path of the last trained `.speaker.safetensors`.
+
+---
+
+### 7.5 LoRA training (`LoRA training` tab)
+
+The **`LoRA training`** tab (`LoRA学習`) fine-tunes the frozen v5 model on the same single-speaker dataset (open the `dataset.json` built in the Train tab with **Open existing dataset…**) and writes a **merged GGUF** you can synthesize with immediately.
+
+**Fields:** dataset (`Open existing dataset…`), base model (`Models`, standard models only — selecting a LoRA output as the base is not supported), output name (empty = dataset name), **LoRA preset** (`diffusion_attn` = 12 blocks × 15 attention tensors = 180 targets / `diffusion_attn_mlp` = 216 / `diffusion_full` = 365 (AdaLN + timestep MLP + in/out projections) / `all_attn` = DiT + both latent encoders), rank `r` (default 16), `alpha` (default 32), learning rate (default 0.0001), steps, batch size, gradient accumulation (effective batch = batch × accumulation), warmup/stable steps and min LR scale (WSD schedule), seed, validation ratio (hold-out clips, ≥ 1) and validation interval, and a **Duration Predictor** checkbox (default on — trains all 36 `duration.*` tensors in full).
+
+**What the trainer does:** dynamic same-speaker reference sampling (25–3000-frame concatenation of other clips → speaker encoder + masked-mean summary token, with `voice_probability_with_reference`-style voice/reference choice), official condition dropout (text/tag/speaker/style 0.1; 0.3 for style on tag-tagged lines; tag stripping 0.1), official window sampling (whole clip 90% / random window 10%, 1500-frame ceiling, `length_repeat` re-reads for clips > 750 frames), RF loss (utterance-mean masked MSE) + Duration Huber (δ = 0.1, weight 1.0) on `log1p(frames)`, AdamW (lr 1e-4, weight decay 0.01, global grad-norm clip 1.0) with FP32 master weights, and a hold-out validation probe (RF + Duration) every N steps with best-checkpoint restore. The live view shows device, step, RF loss/avg, Duration Huber/MAE, validation value, best step and speed.
+
+**Outputs (on finish):**
+- `models/lora/<name>_lora.gguf` — the base GGUF with every targeted tensor rewritten as `W + (α/r)·B·A` (computed in FP32, written back in the original dtype) and the trained `duration.*` tensors swapped in; metadata, tokenizer and codec tensors are untouched, so the merged model loads like any other model and appears in every model picker as `LoRA: <name>`.
+- `training/<slug>/lora_adapter/` — a PEFT-format export: `adapter_model.safetensors` (all `lora_A`/`lora_B` pairs under the official module names, plus the full-trained `duration_predictor` tensors) and `adapter_config.json` (`LORA`, r, alpha, preset, modules_to_save).
+
+LoRA training uses the same `irodori-trainer.exe` as the Train tab and is **GUI only** — there is no CLI, HTTP API or MCP command for it. Progress can be stopped gracefully with **中止** (stop file + kill after 15 s). A quality gate (per-clip F0 / speaker-similarity display with one-click exclusion) is not implemented.
+
+---
+
+## 8. Reading Dictionary
 
 The **Dictionary** tab manages local text → reading replacements.
 
@@ -444,11 +569,11 @@ The **Dictionary** tab manages local text → reading replacements.
 
 ---
 
-## 8. Input Data Save / Load
+## 9. Input Data Save / Load
 
 You can save and load **only the script inputs** as JSON (no generated results or audio paths).
 
-### 8.1 Save
+### 9.1 Save
 
 Press **Save input data…** in the Editor toolbar and choose a file (default name `入力データ_YYYYMMDD.json`). The dialog opens in the workspace-relative `outputs/text` folder (created automatically if missing).
 
@@ -503,7 +628,7 @@ Press **Save input data…** in the Editor toolbar and choose a file (default na
 }
 ```
 
-### 8.2 Load
+### 9.2 Load
 
 Press **Load input data…** and choose a JSON file (not allowed while a job is running; the dialog opens in `outputs/text` by default).
 
@@ -514,11 +639,11 @@ Press **Load input data…** and choose a JSON file (not allowed while a job is 
 
 ---
 
-## 9. Bundles (WAV / MP3 / ZIP)
+## 10. Bundles (WAV / MP3 / ZIP)
 
 The **Save combined WAV…** (`まとめWAV保存…`), **Save combined MP3…** (`まとめMP3保存…`) and **Save combined ZIP…** (`まとめZIP保存…`) buttons on row 2 of the Editor toolbar export all rendered lines together. WAV and MP3 produce one combined file; ZIP produces one WAV per card.
 
-### 9.1 Requirements
+### 10.1 Requirements
 
 Every non-empty card must satisfy all of the following:
 
@@ -529,7 +654,7 @@ Every non-empty card must satisfy all of the following:
 
 If any card fails, the app reports "Line N has no audio for the current inputs…" and does not save (regenerate ungenerated or modified lines; results produced by older builds without a signature are also excluded).
 
-### 9.2 Bundle WAV
+### 10.2 Bundle WAV
 
 - Choose the destination in the save dialog (default name `まとめ音声.wav`; `.wav` is appended when missing).
 - Reads each card's WAV as mono f32 and concatenates in order. Different sample rates are linearly resampled to the first card's rate.
@@ -537,14 +662,14 @@ If any card fails, the app reports "Line N has no audio for the current inputs�
 - The `.txt` sidecar setting does not apply to bundle WAV (ZIP only).
 - **Gap between lines in bundle WAV** (`bundle_gap_seconds`, default 0.00 s) inserts the specified silence between lines; at 0.0 s lines are concatenated with only their own trailing silence.
 
-### 9.3 Bundle MP3
+### 10.3 Bundle MP3
 
 - Choose the destination in the save dialog (default name `まとめ音声.mp3`; `.mp3` is appended when missing and normalized to `.mp3`).
 - Cards are concatenated in order with the same linear resampling to the first card's sample rate as bundle WAV. `bundle_gap_seconds` (0–5 s) inserts silence between cards just like bundle WAV.
 - The concatenated audio is then encoded as **one MP3 file** with FFmpeg `libmp3lame` using the MP3 quality settings below (even when `output_format` is `wav`).
 - Sidecar `.txt` is not written for a combined MP3.
 
-### 9.4 Bundle ZIP
+### 10.4 Bundle ZIP
 
 - Choose the destination (default name `まとめ音声.zip`).
 - The ZIP is uncompressed (Stored) and contains each card's WAV named by the filename pattern.
@@ -553,7 +678,7 @@ If any card fails, the app reports "Line N has no audio for the current inputs�
 
 ---
 
-## 10. Export and File Names
+## 11. Export and File Names
 
 - **Auto export**: when enabled (default), each finished line is copied to `outputs/exports/` (or the custom folder) in the format set by **Output format** (`output_format` in `config/settings.json`): `wav` (default) copies the rendered 24-bit PCM WAV as-is; `mp3` encodes it via FFmpeg `libmp3lame` using the MP3 quality settings below.
 - **Filename pattern** (default `$連番$_$話者名$_$日付$`):
@@ -591,10 +716,10 @@ CBR bitrate steps and ABR bounds depend on the effective output sample rate (inv
 | `12000`, `11025`, `8000` | `8, 16, 24, 32, 40, 48, 56, 64` | `8`–`64` |
 
 - MP3 files are written with the Xing/LAME header (`write_xing` enabled), so decoded MP3 length equals the pre-encode audio duration (encoder delay and padding are trimmed by the decoder).
-- Format-specific CLI / HTTP / MCP parameter names are listed in §13.1, §12.3 and §13.3 respectively.
+- Format-specific CLI / HTTP / MCP parameter names are listed in §14.1, §13.3 and §14.3 respectively.
 
 
-## 11. Settings
+## 12. Settings
 
 Open **`Settings`** (`オプション設定`) in the left menu.
 
@@ -633,7 +758,7 @@ Open **`Settings`** (`オプション設定`) in the left menu.
 
 ---
 
-## 12. Local HTTP API
+## 13. Local HTTP API
 
 Start/stop from **Settings → Local HTTP API** in the GUI, or run:
 
@@ -647,7 +772,7 @@ Start/stop from **Settings → Local HTTP API** in the GUI, or run:
 - Requests share the model engine with GUI generation and are processed serially (concurrent requests wait).
 - API synthesis does not use scripts, auto-export, or the reading dictionary; it returns audio bytes directly. If a model is missing, the first request attempts an automatic download.
 
-### 12.1 Endpoints
+### 13.1 Endpoints
 
 | Method | Path | Description |
 |---|---|---|
@@ -660,7 +785,7 @@ Start/stop from **Settings → Local HTTP API** in the GUI, or run:
 | POST | `/v1/audio/speech` | OpenAI-style JSON (`input`, `instructions`, `speed`, …) |
 | POST | `/` | Synthesis (same parser as `/v1/irodori/synthesize`) |
 
-### 12.2 GET responses
+### 13.2 GET responses
 
 `GET /healthz`
 
@@ -679,7 +804,7 @@ Start/stop from **Settings → Local HTTP API** in the GUI, or run:
 
 `GET /v1/voices` returns `{"object":"list","data":[{"id","name","model","style_caption","audio"}, ...]}`.
 
-### 12.3 POST request (JSON)
+### 13.3 POST request (JSON)
 
 - Body is a JSON object up to 1 MiB; `text` / `input` is 1–200,000 characters.
 - `/v1/audio/speech` accepts `input` as an alias of `text` and `instructions` as an alias of `style_caption`.
@@ -738,12 +863,12 @@ Start/stop from **Settings → Local HTTP API** in the GUI, or run:
 
 Condition-specific CFG options are emitted only when their condition exists: `cfg_scale_speaker` / `speaker_*` are omitted without a speaker reference, `cfg_scale_voice_caption` / `cfg_min_t_voice_caption` when `voice_caption` is empty, and `cfg_scale_instructions` / `cfg_min_t_instructions` when the Style Caption is empty (so they no longer cause a speech.cpp `nothing for ... to guide by` error).
 
-### 12.4 Non-streaming response
+### 13.4 Non-streaming response
 
 - Success: HTTP 200, `Content-Type: audio/wav` (when `response_format` is `wav`), `audio/pcm` (`pcm`) or `audio/mpeg` (`mp3`), `X-Sample-Rate` (output sample rate; for MP3 with `mp3_sample_rate != 0` this is the resampled rate, otherwise the source rate), `X-TTS-Seed: <seed used>`, `X-Irodori-Timings` (`stage=ms,...` for `model_load`, `reference_prepare`, `synthesize`, `chunk_XX`, `anchor_voice`, `join_chunks`, `post_process`, `total`), `Cache-Control: no-store`.
 - Error: JSON `{"error": "..."}` with status 400 (invalid input), 413 (body too large), 404 (unknown path), or 500 (synthesis failure, etc.).
 
-### 12.5 Streaming
+### 13.5 Streaming
 
 With `"stream": true`, the text is split into phrases and synthesized/sent one phrase at a time.
 
@@ -758,7 +883,7 @@ With `"stream": true`, the text is split into phrases and synthesized/sent one p
 - If the first phrase fails, a JSON error is returned before headers are sent. Later phrase failures terminate the stream.
 - `response_format: "mp3"` is not supported with `stream: true` (returns HTTP 400 before synthesis: `response_format 'mp3' is not supported with stream=true.`). Use non-streaming (`stream: false`) for MP3. Invalid `response_format` values return HTTP 400 `response_format must be 'wav', 'pcm' or 'mp3'.`
 
-### 12.6 Examples
+### 13.6 Examples
 
 ```powershell
 # Native API (reference audio, WAV)
@@ -785,7 +910,7 @@ curl.exe -sS -X POST http://127.0.0.1:9880/v1/irodori/synthesize `
 
 ---
 
-## 13. CLI Reference
+## 14. CLI Reference
 
 ```text
 irodori-rust                       Launch the GUI (no arguments)
@@ -800,7 +925,7 @@ irodori-rust --mcp                  Start the built-in MCP server over stdio
 irodori-rust play <wav>            Preview via WASAPI/MCI (waits up to 10 s, then stops)
 ```
 
-### 13.1 `synth` options
+### 14.1 `synth` options
 
 | Option | Default | Description |
 |---|---|---|
@@ -859,7 +984,7 @@ irodori-rust play <wav>            Preview via WASAPI/MCI (waits up to 10 s, the
 - The lightweight decoder comes from `codec_decoder` in `config/settings.json`.
 - If a model is missing, the CLI attempts an automatic download without progress output; running `pull` beforehand is recommended.
 
-### 13.2 Examples
+### 14.2 Examples
 
 ```powershell
 .\irodori-rust.exe devices
@@ -871,7 +996,7 @@ irodori-rust play <wav>            Preview via WASAPI/MCI (waits up to 10 s, the
 .\irodori-rust.exe play outputs\hello.wav
 ```
 
-### 13.3 MCP server
+### 14.3 MCP server
 
 `irodori-rust.exe` includes a built-in **Model Context Protocol (MCP)** server so AI agents can inspect and operate the app programmatically (implementation: `src/mcp.rs`). It exposes **25 tools** covering model management, voice registration/editing/deletion, voice design, speech synthesis (single lines and whole scripts), bundle export (WAV / ZIP), the reading dictionary, and application settings.
 
@@ -1699,13 +1824,15 @@ The MCP server is a **separate process** that reads and writes workspace files d
 
 ---
 
-## 14. Data Locations and Environment Variables
+## 15. Data Locations and Environment Variables
 
-### 14.1 Folder layout
+### 15.1 Folder layout
 
 ```text
 Irodori-Rust-GUI/
 ├── irodori-rust.exe          Executable (bundled)
+├── irodori-trainer.exe       Speaker Inversion trainer (built from trainer/; not in the repository)
+├── trainer/                  Standalone trainer crate (cargo build --release --features cuda)
 ├── md/                       Documentation (USAGE guides, images, changelog, release notes, benchmark report)
 ├── runtime/speech/           speech.cpp binaries (speech.exe / speech.dll / ggml*.dll; Vulkan/CPU)
 ├── runtime/speech-cuda/      speech.cpp binaries (CUDA; uses CUDA 13 runtime DLLs)
@@ -1715,6 +1842,7 @@ Irodori-Rust-GUI/
 ├── licenses/                 Third-party license notices
 ├── models/                   GGUF models (download destination)
 │   └── vocal-extract/        Vocal-separation model (`melband_roformer_vocals_fp16_fused.onnx`) and ONNX Runtime (`ort/`), fetched on first vocal extraction
+├── training/<slug>/          Train datasets (dataset.json, clips/, latents/) and .speaker.safetensors (gitignored)
 ├── voices/
 │   ├── index.json            Registered voices
 │   └── <voice_id>/           Reference WAVs / .gguf voices, preview.wav, avatar PNGs
@@ -1735,7 +1863,7 @@ Irodori-Rust-GUI/
 - Models, outputs, and scripts are excluded from Git via `.gitignore`.
 - Deleting a voice removes it from `voices/index.json` but leaves `voices/<id>/` files in place; remove them manually if desired.
 
-### 14.2 Environment variables
+### 15.2 Environment variables
 
 | Variable | Effect |
 |---|---|
@@ -1747,7 +1875,7 @@ When unset, the app searches up to five parent folders of the executable for `ru
 
 ---
 
-## 15. Troubleshooting
+## 16. Troubleshooting
 
 | Symptom | Check / action |
 |---|---|
@@ -1774,12 +1902,15 @@ When unset, the app searches up to five parent folders of the executable for `ru
 | Old results excluded from bundles / regeneration needed | Expected: the input signature no longer matches. Regenerate the lines |
 | Text or UI is too large / overflows | Lower **UI scale** in Settings (100% / 110% / 125% / 150%). Model paths and export paths use ellipsis with the full text on hover |
 | Chinese characters show as boxes or are missing | Chinese UI needs Windows CJK fonts: Microsoft YaHei (`msyh.ttc`) for Simplified Chinese and Microsoft JhengHei (`msjh.ttc`) for Traditional Chinese. Without them the app falls back to Zen Maru Gothic and some glyphs may not render |
-| MCP client does not respond, or sends `Content-Length` headers and gets `Parse error` | MCP transport here is **newline-delimited JSON** (1 JSON per line, not `Content-Length` framing), and every request must have an `id` (missing `id` is treated as a notification and never answered). Flush stdin after each line (see **13.3 → 4 and 7.2**) |
-| MCP tool returns `isError: true` or `synthesize_script` returns `ok: false` / `export_bundle` refuses lines | Schema/execution errors come back with `isError: true`; `synthesize_script` partial failures return `isError: false` with `ok: false` (`failed[]` has details); bundles refuse cards whose `signature` no longer matches. Changing settings/voices/scripts via MCP while the GUI is open can be overwritten by GUI autosave (see **13.3 → 4.4, 6.7, 7.3, 7.5**) |
+| MCP client does not respond, or sends `Content-Length` headers and gets `Parse error` | MCP transport here is **newline-delimited JSON** (1 JSON per line, not `Content-Length` framing), and every request must have an `id` (missing `id` is treated as a notification and never answered). Flush stdin after each line (see **14.3 → 4 and 7.2**) |
+| MCP tool returns `isError: true` or `synthesize_script` returns `ok: false` / `export_bundle` refuses lines | Schema/execution errors come back with `isError: true`; `synthesize_script` partial failures return `isError: false` with `ok: false` (`failed[]` has details); bundles refuse cards whose `signature` no longer matches. Changing settings/voices/scripts via MCP while the GUI is open can be overwritten by GUI autosave (see **14.3 → 4.4, 6.7, 7.3, 7.5**) |
+| `irodori-trainer.exe が見つかりません（アプリと同じフォルダに配置してください）。` | `irodori-trainer.exe` is not included in the repository. Build it from `trainer/` (`cd trainer && cargo build --release --features cuda`) and place it next to `irodori-rust.exe` (or in `trainer/target/release/`) |
+| Dataset creation stops with a VAD / ASR / enhance error | Check that the Silero VAD / ReazonSpeech v2 / RE-USE GGUFs are in `models/` and that `speech.exe` exists in `runtime/speech-cuda/` or `runtime/speech/`. RE-USE enhance falls back to `runtime/speech/speech.exe` (Vulkan) and then CPU if the runtime reports an unsupported op |
+| Training stops early or shows no progress | `中止` / top-bar Stop requests a graceful stop; the run ends with `学習を途中保存しました` (partial embedding saved). Training unloads the loaded TTS model before it starts; check VRAM and free memory |
 
 ---
 
-## 16. Limitations (v1.0.4)
+## 17. Limitations (v1.0.5)
 
 - HTTP `response_format` supports `wav`, `pcm` and non-streaming `mp3` (no FLAC / OGG output; `mp3` cannot be used with `stream=true`). All MP3 export requires FFmpeg with `libmp3lame`. GUI `Save combined ZIP…` always stores WAVs (combined MP3 is saved directly as `.mp3`).
 - No WebSocket streaming (HTTP chunked only).
@@ -1795,10 +1926,13 @@ When unset, the app searches up to five parent folders of the executable for `ru
 - CLI help and CLI-only messages are Japanese only (the GUI supports 6 UI languages).
 - Chinese UI relies on Windows CJK fonts (Microsoft YaHei / Microsoft JhengHei); without them, some Chinese glyphs may not render (fallback to Zen Maru Gothic).
 - Remaining engine-side differences require `speech.cpp` v0.19.0 extensions or the official PyTorch runtime (all Rust-side gaps are closed): dynamic PEFT LoRA adapter loading (`--lora-adapter`), the official 24 kHz LFM Fast Decoder swap for standard v5 / v5-MF, a 24-step piecewise `t_schedule_mode = "nonuniform"` grid, standalone Duration Predictor query, zero-roundtrip raw latent tensor I/O, Unigram rare-token splitting, GPU batched inference and SilentCipher audio watermarking. Static merged LoRA models converted to `.gguf` can be loaded via `--checkpoint` / `Local .gguf…`.
+- Speaker Inversion training and dataset building are available only in the GUI `Train` tab (no CLI, HTTP API or MCP tool). Training requires `irodori-trainer.exe` built from `trainer/` (not included in the repository) and the Silero VAD / ReazonSpeech v2 / (when RE-USE is enabled) RE-USE GGUFs under `models/`. See 7.
+- The trainer optimizes only the speaker embedding (`speaker_embedding`, shape `[tokens, speaker_dim]`); the base model weights are not modified. Resuming from an initial `.speaker.safetensors` requires the same `tokens` value.
+- Starting training unloads the loaded TTS model from memory to free GPU VRAM.
 
 ---
 
-## 17. License and Credits## 17. License and Credits
+## 18. License and Credits
 
 - This project: **MIT License** ([LICENSE](../LICENSE))
 - Inference engine: **nyosegawa / speech.cpp v0.19.0** (MIT, GGML / Vulkan / CUDA / CPU)
@@ -1807,6 +1941,7 @@ When unset, the app searches up to five parent folders of the executable for `ru
 - Audio processing: **FFmpeg** (LGPL build used from the system)
 - Vocal separation: **Mel-Band-RoFormer vocals ONNX model** (`nyatori/mel-band-roformer-vocals-onnx`, FP16 fused-Attention conversion of `smank/mel-band-roformer-vocals-onnx` / `KimberleyJSN/melbandroformer`, MIT) on **ONNX Runtime GPU 1.32.0** (`Microsoft.ML.OnnxRuntime.Gpu.Windows`, MIT; CUDA Execution Provider with automatic CPU fallback), downloaded on first use
 - Tag suggestions: **Aratako / Irodori-TTS** `docs/tags.csv` (MIT)
+- Speaker Inversion trainer (`trainer/` → `irodori-trainer.exe`): **candle-core / candle-nn 0.11** (MIT OR Apache-2.0) and **safetensors 0.5** (Apache-2.0, Hugging Face); optional dataset-prep models via `speech.exe`: **Silero VAD** (MIT), **ReazonSpeech NeMo v2** (Apache-2.0), **NVIDIA NemotronLabs RE-USE** (CC-BY-4.0 / NVIDIA Open Model License)
 - Rust crates: see `Cargo.lock`
 
 See [licenses/THIRD-PARTY-NOTICES.md](../licenses/THIRD-PARTY-NOTICES.md) for details.
