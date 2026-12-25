@@ -335,7 +335,12 @@ impl App {
                 JobMsg::VoicesChanged { select_voice_id, clear_clone_input } => {
                     self.voices = store::load_voices(&self.root);
                     if let Some(id) = select_voice_id {
-                        self.selected_voice_id = id;
+                        self.selected_voice_id = id.clone();
+                        if let Some(v) = self.voices.iter().find(|v| v.id == id) {
+                            self.edit_voice_name = v.name.clone();
+                            self.edit_voice_model = v.model.clone();
+                            self.edit_voice_style = v.style().to_string();
+                        }
                     }
                     if clear_clone_input {
                         self.new_voice_audio.clear();
@@ -2135,38 +2140,42 @@ impl App {
             let mut select_id: Option<String> = None;
             for v in &voices_snapshot {
                 let selected = v.id == self.selected_voice_id;
-                ui.horizontal_wrapped(|ui| {
-                    if let Some(tex) = self.avatar_texture(ui.ctx(), &v.avatar) {
-                        ui.add(egui::Image::new(egui::load::SizedTexture::new(
-                            tex.id(),
-                            egui::vec2(36.0, 36.0),
-                        )));
-                    }
-                    let label = trf!("{} 【{}】", v.name, model_short(&v.model));
-                    if ui.selectable_label(selected, label).clicked() {
-                        select_id = Some(v.id.clone());
-                    }
-                    ui.small(shorten(v.style(), 26)).on_hover_text(v.style());
-                    if ui.button(t("▶ 試聴")).clicked() {
-                        let preview_p = if !v.preview_audio.is_empty() {
-                            Some(self.root.join(&v.preview_audio))
-                        } else {
-                            None
-                        };
-                        let p = self.root.join(&v.audio);
-                        let play_target = preview_p.filter(|pp| pp.is_file()).unwrap_or(p);
-                        if engine::is_gguf_file(&play_target) {
-                            self.set_status(t("事前エンコード済み音声（.gguf）は試聴再生できません。"));
-                        } else {
-                            match audio::play_audio(&play_target) {
-                                Ok(()) => self.set_status(trf!("試聴再生中: {}", v.name)),
-                                Err(e) => self.set_error(e),
+                ui.push_id(&v.id, |ui| {
+                    ui.horizontal(|ui| {
+                        if let Some(tex) = self.avatar_texture(ui.ctx(), &v.avatar) {
+                            ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                                tex.id(),
+                                egui::vec2(36.0, 36.0),
+                            )));
+                        }
+                        let label = trf!("{} 【{}】", v.name, model_short(&v.model));
+                        if ui.selectable_label(selected, label).clicked() {
+                            select_id = Some(v.id.clone());
+                        }
+                        if !v.style().trim().is_empty() {
+                            ui.small(shorten(v.style(), 26)).on_hover_text(v.style());
+                        }
+                        if ui.button(t("▶ 試聴")).clicked() {
+                            let preview_p = if !v.preview_audio.is_empty() {
+                                Some(self.root.join(&v.preview_audio))
+                            } else {
+                                None
+                            };
+                            let p = self.root.join(&v.audio);
+                            let play_target = preview_p.filter(|pp| pp.is_file()).unwrap_or(p);
+                            if engine::is_gguf_file(&play_target) {
+                                self.set_status(t("事前エンコード済み音声（.gguf）は試聴再生できません。"));
+                            } else {
+                                match audio::play_audio(&play_target) {
+                                    Ok(()) => self.set_status(trf!("試聴再生中: {}", v.name)),
+                                    Err(e) => self.set_error(e),
+                                }
                             }
                         }
-                    }
-                    if ui.button(t("削除")).clicked() {
-                        delete_id = Some(v.id.clone());
-                    }
+                        if ui.button(t("削除")).clicked() {
+                            delete_id = Some(v.id.clone());
+                        }
+                    });
                 });
             }
             if let Some(id) = select_id {
