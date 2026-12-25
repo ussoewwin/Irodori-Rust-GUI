@@ -1,6 +1,11 @@
-//! Latent encoders (`speaker.*` and `prefix.*`): forward-only port of the official
-//! `LatentEncoder` (`irodori_tts/encoders.py`): Linear in_proj, /6.0, 8 gated-attention
-//! SwiGLU blocks with full-head interleaved RoPE, RMSNorm output.
+//! Latent encoders (`speaker.*` and `prefix.*` of the GGUF): the official `LatentEncoder`
+//! (`irodori_tts/encoders.py`) followed by the encoder's output norm (`speaker.norm` /
+//! `prefix.norm`: the model's `speaker_norm` / `prefix_norm`): Linear in_proj, /6.0,
+//! gated-attention SwiGLU blocks with full-head interleaved RoPE, RMSNorm output.
+//!
+//! LoRA targets (`<enc>.in_proj.weight`, `<enc>.blk.N.attention.{wq,wk,wv,wo,gate}`,
+//! `<enc>.blk.N.mlp.{w1,w2,w3}`) are read through a `LoraBank`; the forward stays
+//! differentiable when one is given.
 
 use candle_core::{Device, Result, Tensor, D};
 use candle_nn::ops::{sigmoid, silu};
@@ -21,10 +26,18 @@ struct LatentBlock {
     ffn_gate_t: Tensor,
     ffn_up_t: Tensor,
     ffn_down_t: Tensor,
+    nq: String,
+    nk: String,
+    nv: String,
+    no: String,
+    ngate: String,
+    ng1: String,
+    ng3: String,
+    ng2: String,
 }
 
 pub struct LatentEncoder {
-    kind: String,
+    in_name: String,
     in_proj_w_t: Tensor,
     in_proj_b: Tensor,
     blocks: Vec<LatentBlock>,
@@ -40,12 +53,16 @@ pub struct LatentEncoder {
 
 pub type SpeakerEncoder = LatentEncoder;
 
-impl LatentEncoder {
-    pub fn load(m: &mut GgufModel, device: &Device) -> Result<Self> {
-        Self::load_kind(m, "speaker", device)
+fn lin(lora: Option<&LoraBank>, x: &Tensor, name: &str, w_t: &Tensor) -> Result<Tensor> {
+    match lora {
+        Some(bank) => bank.apply(x, name, w_t),
+        None => x.broadcast_matmul(w_t),
     }
+}
 
-    pub fn load_kind(m: &mut GgufModel, kind: &str, device: &Device) -> Result<Self> {
+impl LatentEncoder {
+    /// `kind` is `speaker` or `prefix`.
+    pub fn load(m: &mut GgufModel, kind: &str, device: &Device) -> Result<Self> {
         let dim = m.meta_u32(&format!("irodori-tts.{kind}.dim"))? as usize;
         let heads = m.meta_u32(&format!("irodori-tts.{kind}.num_heads"))? as usize;
         let layers = m.meta_u32(&format!("irodori-tts.{kind}.num_layers"))? as usize;
@@ -53,31 +70,41 @@ impl LatentEncoder {
         let eps = m.meta_f32("irodori-tts.norm_eps")? as f64;
         let rope_theta = m.meta_f32("irodori-tts.rope_theta")? as f64;
 
-        let in_proj_w_t = m.load_f32(&format!("{kind}.in_proj.weight"), device)?.t()?.contiguous()?;
+        let in_proj_w_t =
+            m.load_f32(&format!("{kind}.in_proj.weight"), device)?.t()?.contiguous()?;
         let in_proj_b = m.load_f32(&format!("{kind}.in_proj.bias"), device)?;
         let out_norm = m.load_f32(&format!("{kind}.norm"), device)?;
 
         let mut blocks = Vec::with_capacity(layers);
         for i in 0..layers {
             let p = format!("{kind}.blk.{i}.");
+            let n = |s: &str| format!("{p}{s}");
             blocks.push(LatentBlock {
-                attn_norm: m.load_f32(&format!("{p}attn_norm"), device)?,
-                wq_t: m.load_f32(&format!("{p}attn_q"), device)?.t()?.contiguous()?,
-                wk_t: m.load_f32(&format!("{p}attn_k"), device)?.t()?.contiguous()?,
-                wv_t: m.load_f32(&format!("{p}attn_v"), device)?.t()?.contiguous()?,
-                wo_t: m.load_f32(&format!("{p}attn_o"), device)?.t()?.contiguous()?,
-                gate_t: m.load_f32(&format!("{p}attn_gate"), device)?.t()?.contiguous()?,
-                q_norm: m.load_f32(&format!("{p}q_norm"), device)?,
-                k_norm: m.load_f32(&format!("{p}k_norm"), device)?,
-                ffn_norm: m.load_f32(&format!("{p}ffn_norm"), device)?,
-                ffn_gate_t: m.load_f32(&format!("{p}ffn_gate"), device)?.t()?.contiguous()?,
-                ffn_up_t: m.load_f32(&format!("{p}ffn_up"), device)?.t()?.contiguous()?,
-                ffn_down_t: m.load_f32(&format!("{p}ffn_down"), device)?.t()?.contiguous()?,
+                attn_norm: m.load_f32(&n("attn_norm"), device)?,
+                wq_t: m.load_f32(&n("attn_q"), device)?.t()?.contiguous()?,
+                wk_t: m.load_f32(&n("attn_k"), device)?.t()?.contiguous()?,
+                wv_t: m.load_f32(&n("attn_v"), device)?.t()?.contiguous()?,
+                wo_t: m.load_f32(&n("attn_o"), device)?.t()?.contiguous()?,
+                gate_t: m.load_f32(&n("attn_gate"), device)?.t()?.contiguous()?,
+                q_norm: m.load_f32(&n("q_norm"), device)?,
+                k_norm: m.load_f32(&n("k_norm"), device)?,
+                ffn_norm: m.load_f32(&n("ffn_norm"), device)?,
+                ffn_gate_t: m.load_f32(&n("ffn_gate"), device)?.t()?.contiguous()?,
+                ffn_up_t: m.load_f32(&n("ffn_up"), device)?.t()?.contiguous()?,
+                ffn_down_t: m.load_f32(&n("ffn_down"), device)?.t()?.contiguous()?,
+                nq: n("attn_q"),
+                nk: n("attn_k"),
+                nv: n("attn_v"),
+                no: n("attn_o"),
+                ngate: n("attn_gate"),
+                ng1: n("ffn_gate"),
+                ng3: n("ffn_up"),
+                ng2: n("ffn_down"),
             });
         }
 
         Ok(Self {
-            kind: kind.to_string(),
+            in_name: format!("{kind}.in_proj.weight"),
             in_proj_w_t,
             in_proj_b,
             blocks,
@@ -92,13 +119,14 @@ impl LatentEncoder {
         })
     }
 
-    /// Encode one contiguous latent sequence `[T, latent_dim]` into `[P, speaker_dim]` on CPU.
-    pub fn encode_latent(&self, latent_cpu: &Tensor) -> Result<Tensor> {
-        self.encode_latent_ctx(latent_cpu, None)
-    }
-
-    pub fn encode_latent_ctx(&self, latent_cpu: &Tensor, lora: Option<&LoraBank>) -> Result<Tensor> {
+    /// Patch states `[P, dim]` (on the encoder's device) of one contiguous latent
+    /// sequence `[T, latent_dim]` (CPU). Every patch is valid: an incomplete last patch is
+    /// zero-padded, as in the official `patch_sequence_with_mask`.
+    pub fn encode_latent_dev(&self, latent_cpu: &Tensor, lora: Option<&LoraBank>) -> Result<Tensor> {
         let (t_len, latent_dim) = latent_cpu.dims2()?;
+        if t_len == 0 {
+            return Err(candle_core::Error::Msg("LatentEncoder: empty latent sequence".to_string()));
+        }
         let pad = (self.patch_size - (t_len % self.patch_size)) % self.patch_size;
         let x0 = if pad > 0 {
             let zeros = Tensor::zeros((pad, latent_dim), latent_cpu.dtype(), &self.device)?;
@@ -107,78 +135,66 @@ impl LatentEncoder {
             latent_cpu.to_device(&self.device)?
         };
         let p_len = (t_len + pad) / self.patch_size;
-        let patched = x0.reshape((1, p_len, latent_dim * self.patch_size))?;
-        let in_name = format!("{}.in_proj.weight", self.kind);
-        let mut x = match lora.and_then(|b| b.get(&in_name)) {
-            Some(slot) => slot.apply(&patched, &self.in_proj_w_t)?,
-            None => patched.broadcast_matmul(&self.in_proj_w_t)?,
-        };
+        let patched = x0.reshape((1, p_len, self.patch_size * latent_dim))?;
+        let mut x = lin(lora, &patched, &self.in_name, &self.in_proj_w_t)?;
         x = (x.broadcast_add(&self.in_proj_b)? / 6.0)?;
 
-        let (cos, sin) = interleaved_rope_cos_sin(p_len, self.head_dim, self.rope_theta, &self.device)?;
+        let (cos, sin) =
+            interleaved_rope_cos_sin(p_len, self.head_dim, self.rope_theta, &self.device)?;
         let scale = 1.0 / (self.head_dim as f64).sqrt();
+        let head_shape = (1, p_len, self.heads, self.head_dim);
 
-        for (bi, blk) in self.blocks.iter().enumerate() {
-            let p = format!("{}.blk.{bi}.", self.kind);
+        for blk in &self.blocks {
             let h = rms_norm(&x, &blk.attn_norm, self.eps)?;
-            let q = apply_interleaved_rope(
-                &rms_norm(
-                    &apply(lora, &h, &format!("{p}attn_q"), &blk.wq_t)?
-                        .reshape((1, p_len, self.heads, self.head_dim))?,
-                    &blk.q_norm,
-                    self.eps,
-                )?,
-                &cos,
-                &sin,
+            let q = rms_norm_headwise(
+                &lin(lora, &h, &blk.nq, &blk.wq_t)?.reshape(head_shape)?,
+                &blk.q_norm,
+                self.eps,
             )?;
-            let k = apply_interleaved_rope(
-                &rms_norm(
-                    &apply(lora, &h, &format!("{p}attn_k"), &blk.wk_t)?
-                        .reshape((1, p_len, self.heads, self.head_dim))?,
-                    &blk.k_norm,
-                    self.eps,
-                )?,
-                &cos,
-                &sin,
+            let k = rms_norm_headwise(
+                &lin(lora, &h, &blk.nk, &blk.wk_t)?.reshape(head_shape)?,
+                &blk.k_norm,
+                self.eps,
             )?;
-            let v = apply(lora, &h, &format!("{p}attn_v"), &blk.wv_t)?
-                .reshape((1, p_len, self.heads, self.head_dim))?;
-            let g = sigmoid(&apply(lora, &h, &format!("{p}attn_gate"), &blk.gate_t)?)?;
+            let v = lin(lora, &h, &blk.nv, &blk.wv_t)?.reshape(head_shape)?;
+            let g = sigmoid(&lin(lora, &h, &blk.ngate, &blk.gate_t)?)?;
+
+            let q = apply_full_interleaved_rope(&q, &cos, &sin)?;
+            let k = apply_full_interleaved_rope(&k, &cos, &sin)?;
 
             let qh = q.transpose(1, 2)?.contiguous()?;
             let kh = k.transpose(1, 2)?.contiguous()?;
             let vh = v.transpose(1, 2)?.contiguous()?;
             let scores = (qh.matmul(&kh.transpose(2, 3)?.contiguous()?)? * scale)?;
-            let probs = softmax_stable(&scores)?;
+            // Every key is valid here; this softmax keeps a backward.
+            let probs = softmax_last_dim_diff(&scores)?;
             let y = probs
                 .matmul(&vh)?
                 .transpose(1, 2)?
                 .contiguous()?
                 .reshape((1, p_len, self.dim))?;
-            let y = (y * g)?;
-            x = (&x + apply(lora, &y, &format!("{p}attn_o"), &blk.wo_t)?)?;
+            x = (&x + lin(lora, &(y * g)?, &blk.no, &blk.wo_t)?)?;
 
             let hm = rms_norm(&x, &blk.ffn_norm, self.eps)?;
-            let m = (silu(&apply(lora, &hm, &format!("{p}ffn_gate"), &blk.ffn_gate_t)?)?
-                * apply(lora, &hm, &format!("{p}ffn_up"), &blk.ffn_up_t)?)?;
-            x = (&x + apply(lora, &m, &format!("{p}ffn_down"), &blk.ffn_down_t)?)?;
+            let m = (silu(&lin(lora, &hm, &blk.ng1, &blk.ffn_gate_t)?)?
+                * lin(lora, &hm, &blk.ng3, &blk.ffn_up_t)?)?;
+            x = (&x + lin(lora, &m, &blk.ng2, &blk.ffn_down_t)?)?;
         }
 
-        let out = rms_norm(&x, &self.out_norm, self.eps)?.squeeze(0)?;
-        out.to_device(&Device::Cpu)
+        rms_norm(&x, &self.out_norm, self.eps)?.squeeze(0)
     }
 
-    /// Encode a reference latent sequence and prepend the masked-mean summary token,
-    /// matching the official `_prepend_masked_mean_token` around the speaker encoder.
-    pub fn encode_reference(&self, latent_cpu: &Tensor) -> Result<Tensor> {
-        self.encode_reference_ctx(latent_cpu, None)
+    /// `encode_latent_dev` without adapters, on CPU (Speaker Inversion).
+    pub fn encode_latent(&self, latent_cpu: &Tensor) -> Result<Tensor> {
+        Ok(self.encode_latent_dev(latent_cpu, None)?.to_device(&Device::Cpu)?)
     }
 
-    pub fn encode_reference_ctx(&self, latent_cpu: &Tensor, lora: Option<&LoraBank>) -> Result<Tensor> {
-        let states = self.encode_latent_ctx(latent_cpu, lora)?; // [P, dim] on CPU
-        let mean = states.mean_keepdim(0)?; // [1, dim]
-        let out = Tensor::cat(&[&mean, &states], 0)?;
-        Ok(out)
+    /// Official `_encode_speaker`: the normed patch states with one summary token in
+    /// front, the mean over all valid patches (`_prepend_masked_mean_token`); `[1, 1+P, dim]`.
+    pub fn encode_reference_dev(&self, latent_cpu: &Tensor, lora: Option<&LoraBank>) -> Result<Tensor> {
+        let states = self.encode_latent_dev(latent_cpu, lora)?;
+        let mean = states.mean_keepdim(0)?;
+        Ok(Tensor::cat(&[&mean, &states], 0)?.unsqueeze(0)?)
     }
 
     /// Encode concatenated dataset latent windows (up to `window_frames` per window)
@@ -247,21 +263,22 @@ impl LatentEncoder {
     }
 }
 
-fn apply(lora: Option<&LoraBank>, x: &Tensor, name: &str, w_t: &Tensor) -> Result<Tensor> {
-    match lora {
-        Some(bank) if bank.get(name).is_some() => bank.apply(x, name, w_t),
-        _ => x.broadcast_matmul(w_t),
-    }
-}
-
 fn rms_norm(x: &Tensor, weight: &Tensor, eps: f64) -> Result<Tensor> {
     let sq = x.sqr()?.mean_keepdim(D::Minus1)?;
     let inv = (sq + eps)?.sqrt()?.recip()?;
     x.broadcast_mul(&inv)?.broadcast_mul(weight)
 }
 
-fn softmax_stable(xs: &Tensor) -> Result<Tensor> {
-    let max = xs.max_keepdim(D::Minus1)?;
+/// `RMSNorm((heads, head_dim))` over the last dimension of `[.., heads, head_dim]`.
+fn rms_norm_headwise(x: &Tensor, weight: &Tensor, eps: f64) -> Result<Tensor> {
+    let sq = x.sqr()?.mean_keepdim(D::Minus1)?;
+    let inv = (sq + eps)?.sqrt()?.recip()?;
+    x.broadcast_mul(&inv)?.broadcast_mul(weight)
+}
+
+/// exp(x - max) / sum with a backward (the detached max only shifts the values).
+fn softmax_last_dim_diff(xs: &Tensor) -> Result<Tensor> {
+    let max = xs.max_keepdim(D::Minus1)?.detach();
     let exp = xs.broadcast_sub(&max)?.exp()?;
     exp.broadcast_div(&exp.sum_keepdim(D::Minus1)?)
 }
@@ -288,7 +305,8 @@ pub fn interleaved_rope_cos_sin(
     Ok((cos, sin))
 }
 
-pub fn apply_interleaved_rope(x: &Tensor, cos: &Tensor, sin: &Tensor) -> Result<Tensor> {
+/// Official `rotary`: every head, interleaved pairs (even = a, odd = b).
+pub fn apply_full_interleaved_rope(x: &Tensor, cos: &Tensor, sin: &Tensor) -> Result<Tensor> {
     let (_, t_len, heads, dh) = x.dims4()?;
     let half_dh = dh / 2;
     let pairs = x.contiguous()?.reshape((1, t_len, heads, half_dh, 2))?;
@@ -296,7 +314,7 @@ pub fn apply_interleaved_rope(x: &Tensor, cos: &Tensor, sin: &Tensor) -> Result<
     let b = pairs.narrow(4, 1, 1)?.squeeze(4)?;
     let r0 = (a.broadcast_mul(cos)? - b.broadcast_mul(sin)?)?;
     let r1 = (a.broadcast_mul(sin)? + b.broadcast_mul(cos)?)?;
-    Tensor::stack(&[&r0, &r1], 4)?.reshape((1, t_len, heads, dh))
+    Ok(Tensor::stack(&[&r0, &r1], 4)?.reshape((1, t_len, heads, dh))?)
 }
 
 #[cfg(test)]
@@ -308,7 +326,7 @@ mod tests {
         let dev = Device::Cpu;
         let x = Tensor::ones((1, 12, 12, 64), candle_core::DType::F32, &dev).unwrap();
         let (c, s) = interleaved_rope_cos_sin(12, 64, 10000.0, &dev).unwrap();
-        let y = apply_interleaved_rope(&x, &c, &s).unwrap();
+        let y = apply_full_interleaved_rope(&x, &c, &s).unwrap();
         let n_in = x.sqr().unwrap().sum_all().unwrap().to_scalar::<f32>().unwrap();
         let n_out = y.sqr().unwrap().sum_all().unwrap().to_scalar::<f32>().unwrap();
         assert!((n_in - n_out).abs() < 1e-2, "in={n_in} out={n_out}");

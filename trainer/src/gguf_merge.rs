@@ -1,11 +1,15 @@
-//! GGUF merge writer and PEFT-style adapter export for LoRA fine-tuning.
+//! GGUF merge writer and PEFT-format adapter export for LoRA fine-tuning.
 //!
 //! The merged model keeps every metadata entry / tokenizer / codec tensor of the base
-//! GGUF untouched; adapted tensors are rewritten in place (`W' = W + alpha/r * B @ A`
-//! in FP32, converted back to the original ggml dtype) and the fully trained
-//! `duration.*` tensors are replaced.  Because all replacements keep the same shape and
-//! dtype, the base file is copied and the tensor bytes are patched at their existing
-//! offsets (no header rewrite needed).
+//! GGUF untouched; every adapted tensor is rewritten in place
+//! (`W' = W + alpha/r * B @ A` in FP32, converted back to the original ggml dtype) and
+//! the fully trained `duration.*` tensors are replaced.  All replacements keep the same
+//! shape and dtype, so the base file is copied and the tensor bytes are patched at their
+//! existing offsets (no header rewrite needed).
+//!
+//! Adapter keys follow PEFT's `save_pretrained`: `base_model.model.<module>.lora_A.weight`
+//! / `...lora_B.weight`, and the fully trained Duration Predictor under
+//! `base_model.model.duration_predictor.modules_to_save.default.<official parameter name>`.
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
@@ -13,7 +17,7 @@ use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 
 use candle_core::quantized::GgmlDType;
-use candle_core::{Device, Result, Tensor};
+use candle_core::{Device, Result};
 use half::f16;
 
 use crate::gguf_loader::GgufModel;
@@ -53,8 +57,7 @@ fn encode_f32(vals: &[f32], dtype: GgmlDType) -> Result<Vec<u8>> {
         GgmlDType::F16 => {
             let mut b = Vec::with_capacity(vals.len() * 2);
             for v in vals {
-                let h = f16::from_f32(*v);
-                b.extend_from_slice(&h.to_bits().to_le_bytes());
+                b.extend_from_slice(&f16::from_f32(*v).to_bits().to_le_bytes());
             }
             Ok(b)
         }
@@ -85,16 +88,17 @@ fn write_at(f: &mut File, loc: &TensorLoc, name: &str, vals: &[f32]) -> Result<(
     Ok(())
 }
 
-fn f32_vec(t: &Tensor) -> Result<Vec<f32>> {
+fn f32_vec(t: &candle_core::Tensor) -> Result<Vec<f32>> {
     t.to_device(&Device::Cpu)?.flatten_all()?.to_vec1::<f32>()
 }
 
 /// Patch a copy of `src` GGUF with the LoRA deltas and the full-trained `duration.*`
 /// tensors, writing the merged model to `out`.
+/// `duration_tensors`: `(GGUF tensor name, FP32 values in the tensor's own layout)`.
 pub fn merge_lora_to_gguf(
     src: &Path,
     out: &Path,
-    lora: &LoraBank,
+    bank: &LoraBank,
     duration_tensors: &[(String, Vec<f32>)],
 ) -> Result<()> {
     if let Some(parent) = out.parent() {
@@ -105,25 +109,37 @@ pub fn merge_lora_to_gguf(
     let mut gguf = GgufModel::open(src)?;
     let locs = tensor_locations(&gguf);
 
+    // Every adapted GGUF tensor: base tensor + scale * B[row_offset..+row_len] @ A.
+    let mut patched: HashMap<String, Vec<f32>> = HashMap::new();
+    for slot in &bank.slots {
+        for t in &slot.targets {
+            let entry = patched
+                .entry(t.gguf.clone())
+                .or_insert_with(|| Vec::new());
+            if !entry.is_empty() {
+                // A GGUF tensor is the target of at most one module (asserted by tests).
+                return Err(candle_core::Error::Msg(format!(
+                    "merge: GGUF tensor {} is targeted twice",
+                    t.gguf
+                )));
+            }
+            let base = gguf.load_f32(&t.gguf, &Device::Cpu)?;
+            let merged = slot.merged_rows(&base, t.row_offset, t.row_len)?;
+            *entry = f32_vec(&merged)?;
+        }
+    }
+
     let mut f = OpenOptions::new().write(true).open(&tmp)?;
-    let cpu = Device::Cpu;
-    for name in &lora.order {
-        let slot = &lora.slots[name];
-        let Some(loc) = locs.get(name) else { continue };
-        let base = gguf.load_f32(name, &cpu)?; // [out, in] (GGUF / PyTorch orientation)
-        let a_cpu = slot.a.as_tensor().to_device(&cpu)?;
-        let b_cpu = slot.b.as_tensor().to_device(&cpu)?;
-        let delta = (b_cpu.matmul(&a_cpu)? * slot.scale)?;
-        let merged = (&base + delta)?;
-        let vals = f32_vec(&merged)?;
-        write_at(&mut f, loc, name, &vals)?;
+    for (name, vals) in &patched {
+        let loc = locs.get(name).ok_or_else(|| {
+            candle_core::Error::Msg(format!("merge: unknown adapted tensor {name}"))
+        })?;
+        write_at(&mut f, loc, name, vals)?;
     }
     for (name, vals) in duration_tensors {
-        let Some(loc) = locs.get(name) else {
-            return Err(candle_core::Error::Msg(format!(
-                "merge: unknown duration tensor {name}"
-            )));
-        };
+        let loc = locs.get(name).ok_or_else(|| {
+            candle_core::Error::Msg(format!("merge: unknown duration tensor {name}"))
+        })?;
         write_at(&mut f, loc, name, vals)?;
     }
     f.flush()?;
@@ -135,131 +151,65 @@ pub fn merge_lora_to_gguf(
     Ok(())
 }
 
-/// Map a GGUF tensor name to the official PEFT module name (best effort, for the
-/// PEFT-compatible adapter export).
-fn peft_module_name(gguf_name: &str) -> Option<String> {
-    if let Some(rest) = gguf_name.strip_prefix("dit.blk.") {
-        let (idx, suffix) = rest.split_once('.')?;
-        let module = match suffix {
-            "attn_q" => "attention.wq",
-            "attn_k" => "attention.wk",
-            "attn_v" => "attention.wv",
-            "attn_o" => "attention.wo",
-            "attn_gate" => "attention.gate",
-            "attn_k_text" => "attention.wk_text",
-            "attn_v_text" => "attention.wv_text",
-            "attn_k_speaker" => "attention.wk_speaker",
-            "attn_v_speaker" => "attention.wv_speaker",
-            "attn_k_caption" => "attention.wk_voice",
-            "attn_v_caption" => "attention.wv_voice",
-            "attn_k_style" => "attention.wk_style",
-            "attn_v_style" => "attention.wv_style",
-            "attn_k_prefix" => "attention.wk_latent",
-            "attn_v_prefix" => "attention.wv_latent",
-            "ffn_gate" => "mlp.w1",
-            "ffn_up" => "mlp.w3",
-            "ffn_down" => "mlp.w2",
-            "attn_ada.shift.down" => "attention_adaln.shift_down",
-            "attn_ada.shift.up.weight" => "attention_adaln.shift_up",
-            "attn_ada.scale.down" => "attention_adaln.scale_down",
-            "attn_ada.scale.up.weight" => "attention_adaln.scale_up",
-            "attn_ada.gate.down" => "attention_adaln.gate_down",
-            "attn_ada.gate.up.weight" => "attention_adaln.gate_up",
-            "ffn_ada.shift.down" => "mlp_adaln.shift_down",
-            "ffn_ada.shift.up.weight" => "mlp_adaln.shift_up",
-            "ffn_ada.scale.down" => "mlp_adaln.scale_down",
-            "ffn_ada.scale.up.weight" => "mlp_adaln.scale_up",
-            "ffn_ada.gate.down" => "mlp_adaln.gate_down",
-            "ffn_ada.gate.up.weight" => "mlp_adaln.gate_up",
-            _ => return None,
-        };
-        return Some(format!("base_model.model.blocks.{idx}.{module}"));
-    }
-    if gguf_name == "dit.in_proj.weight" || gguf_name == "dit.out_proj.weight" {
-        return Some(format!(
-            "base_model.model.{}",
-            gguf_name.replace("dit.", "").replace(".weight", "")
-        ));
-    }
-    if let Some(rest) = gguf_name.strip_prefix("dit.cond.") {
-        return Some(format!("base_model.model.cond_module.{rest}"));
-    }
-    if let Some(rest) = gguf_name.strip_prefix("speaker.blk.") {
-        let (idx, suffix) = rest.split_once('.')?;
-        let module = match suffix {
-            "attn_q" => "attention.wq",
-            "attn_k" => "attention.wk",
-            "attn_v" => "attention.wv",
-            "attn_o" => "attention.wo",
-            "attn_gate" => "attention.gate",
-            _ => return None,
-        };
-        return Some(format!("base_model.model.speaker_encoder.blocks.{idx}.{module}"));
-    }
-    if let Some(rest) = gguf_name.strip_prefix("prefix.blk.") {
-        let (idx, suffix) = rest.split_once('.')?;
-        let module = match suffix {
-            "attn_q" => "attention.wq",
-            "attn_k" => "attention.wk",
-            "attn_v" => "attention.wv",
-            "attn_o" => "attention.wo",
-            "attn_gate" => "attention.gate",
-            _ => return None,
-        };
-        return Some(format!("base_model.model.prefix_encoder.blocks.{idx}.{module}"));
-    }
-    None
-}
-
-/// Write `adapter_model.safetensors` + `adapter_config.json` next to the merged model.
+/// Write `adapter_model.safetensors` + `adapter_config.json` (PEFT layout) to `dir`.
+/// `duration_params`: `(official parameter name, FP32 values)` for all 36 tensors.
+#[allow(clippy::too_many_arguments)]
 pub fn write_adapter_dir(
     dir: &Path,
-    lora: &LoraBank,
+    bank: &LoraBank,
     r: usize,
     alpha: f64,
-    preset: &str,
-    duration_tensors: &[(String, Vec<f32>)],
+    target_modules: &str,
+    preset_name: Option<&str>,
+    duration_params: &[(String, Vec<f32>)],
 ) -> Result<()> {
     fs::create_dir_all(dir)?;
-    // Collect owned buffers first, then build TensorViews borrowing them.
     let mut names: Vec<String> = Vec::new();
     let mut shapes: Vec<Vec<usize>> = Vec::new();
     let mut buffers: Vec<Vec<u8>> = Vec::new();
 
-    for name in &lora.order {
-        let slot = &lora.slots[name];
-        let Some(modname) = peft_module_name(name) else { continue };
-        for (suffix, var, dims) in [
-            ("lora_A.weight", &slot.a, vec![slot.r, slot.in_dim]),
-            ("lora_B.weight", &slot.b, vec![slot.out_dim, slot.r]),
-        ] {
-            let vals = f32_vec(var.as_tensor())?;
-            let mut bytes = Vec::with_capacity(vals.len() * 4);
-            for v in &vals {
-                bytes.extend_from_slice(&v.to_le_bytes());
-            }
-            names.push(format!("{modname}.{suffix}"));
-            shapes.push(dims);
-            buffers.push(bytes);
-        }
-    }
-    for (name, vals) in duration_tensors {
-        let pname = format!("base_model.model.{name}");
+    let mut push_f32 = |name: String, dims: Vec<usize>, vals: &[f32]| {
         let mut bytes = Vec::with_capacity(vals.len() * 4);
         for v in vals {
             bytes.extend_from_slice(&v.to_le_bytes());
         }
-        names.push(pname);
-        shapes.push(vec![vals.len()]);
+        names.push(name);
+        shapes.push(dims);
         buffers.push(bytes);
+    };
+
+    for slot in &bank.slots {
+        // PEFT saves the adapter weights under the wrapped module path.
+        let a_vals = f32_vec(slot.a.as_tensor())?;
+        let b_vals = f32_vec(slot.b.as_tensor())?;
+        push_f32(
+            format!("{}.lora_A.weight", slot.base_path),
+            vec![slot.r, slot.in_dim],
+            &a_vals,
+        );
+        push_f32(
+            format!("{}.lora_B.weight", slot.base_path),
+            vec![slot.out_dim, slot.r],
+            &b_vals,
+        );
+    }
+    for (name, vals) in duration_params {
+        let pname = format!(
+            "base_model.model.duration_predictor.modules_to_save.default.{}",
+            name.strip_prefix("duration_predictor.").unwrap_or(name)
+        );
+        push_f32(pname, vec![vals.len()], vals);
     }
 
     let views: Vec<(String, safetensors::tensor::TensorView)> = names
         .iter()
         .zip(shapes.iter().zip(buffers.iter()))
         .map(|(n, (sh, buf))| {
-            let view = safetensors::tensor::TensorView::new(safetensors::Dtype::F32, sh.clone(), buf)
-                .map_err(|e| candle_core::Error::Msg(format!("adapter view error: {e}")))?;
+            let view =
+                safetensors::tensor::TensorView::new(safetensors::Dtype::F32, sh.clone(), buf)
+                    .map_err(|e| {
+                        candle_core::Error::Msg(format!("adapter view error: {e}"))
+                    })?;
             Ok::<_, candle_core::Error>((n.clone(), view))
         })
         .collect::<Result<Vec<_>>>()?;
@@ -267,18 +217,23 @@ pub fn write_adapter_dir(
         .map_err(|e| candle_core::Error::Msg(format!("adapter serialize error: {e}")))?;
     fs::write(dir.join("adapter_model.safetensors"), serialized)?;
 
-    let cfg = serde_json::json!({
+    let mut cfg = serde_json::json!({
         "peft_type": "LORA",
         "task_type": null,
         "r": r,
         "lora_alpha": alpha,
         "lora_dropout": 0.0,
         "bias": "none",
-        "target_modules": preset,
+        "fan_in_fan_out": false,
+        "inference_mode": true,
+        "target_modules": target_modules,
         "modules_to_save": ["duration_predictor"],
         "base_model_name_or_path": "",
         "irodori_tts_adapter": true,
     });
+    if let Some(p) = preset_name {
+        cfg["irodori_tts_preset"] = serde_json::Value::String(p.to_string());
+    }
     fs::write(
         dir.join("adapter_config.json"),
         serde_json::to_string_pretty(&cfg).map_err(|e| candle_core::Error::Msg(e.to_string()))?,
@@ -291,24 +246,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn peft_name_mapping() {
-        assert_eq!(
-            peft_module_name("dit.blk.3.attn_k_caption").as_deref(),
-            Some("base_model.model.blocks.3.attention.wk_voice")
-        );
-        assert_eq!(
-            peft_module_name("dit.blk.11.attn_q").as_deref(),
-            Some("base_model.model.blocks.11.attention.wq")
-        );
-    }
-
-    #[test]
-    fn f16_encode_roundtrip() {
-        let vals = [0.5_f32, -1.25, 3.0];
-        let b = encode_f32(&vals, GgmlDType::F16).unwrap();
-        assert_eq!(b.len(), 6);
+    fn merged_rows_add_the_scaled_product_and_f16_roundtrips() {
+        use crate::lora::{LoraSlot, Target};
+        let dev = Device::Cpu;
+        let base = candle_core::Tensor::from_vec(
+            vec![1.0_f32, 2.0, 3.0, 4.0, 5.0, 6.0],
+            (3, 2),
+            &dev,
+        )
+        .unwrap();
+        // r = 2: A = I, B has every row [1, 0] -> delta = [[1, 0], [1, 0], [1, 0]] * scale.
+        let a = candle_core::Var::from_tensor(
+            &candle_core::Tensor::from_vec(vec![1.0_f32, 0.0, 0.0, 1.0], (2, 2), &dev).unwrap(),
+        )
+        .unwrap();
+        let b = candle_core::Var::from_tensor(
+            &candle_core::Tensor::from_vec(vec![1.0_f32, 0.0, 1.0, 0.0, 1.0, 0.0], (3, 2), &dev)
+                .unwrap(),
+        )
+        .unwrap();
+        let slot = LoraSlot {
+            base_path: "base_model.model.x".into(),
+            module: "x".into(),
+            a,
+            b,
+            scale: 2.0,
+            r: 2,
+            in_dim: 2,
+            out_dim: 3,
+            targets: vec![Target { gguf: "t".into(), row_offset: 0, row_len: 3 }],
+        };
+        let merged = slot.merged_rows(&base, 0, 3).unwrap();
+        let vals = super::f32_vec(&merged).unwrap();
+        assert_eq!(vals, vec![3.0, 2.0, 5.0, 4.0, 7.0, 6.0]);
+        let enc = encode_f32(&vals, GgmlDType::F16).unwrap();
+        assert_eq!(enc.len(), 12);
         for (i, v) in vals.iter().enumerate() {
-            let bits = u16::from_le_bytes([b[i * 2], b[i * 2 + 1]]);
+            let bits = u16::from_le_bytes([enc[i * 2], enc[i * 2 + 1]]);
             assert_eq!(f16::from_bits(bits).to_f32(), *v);
         }
     }

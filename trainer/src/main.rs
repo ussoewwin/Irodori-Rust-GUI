@@ -97,6 +97,7 @@ struct TrainJob {
     #[serde(default = "default_drop")]
     speaker_condition_dropout: f64,
     #[serde(default = "default_drop")]
+    #[allow(dead_code)]
     voice_condition_dropout: f64,
     #[serde(default = "default_drop")]
     style_condition_dropout: f64,
@@ -114,6 +115,12 @@ struct TrainJob {
     valid_every: usize,
     #[serde(default = "default_max_clip_frames")]
     max_clip_frames: usize,
+    #[serde(default = "default_max_prefix_frames")]
+    max_prefix_frames: usize,
+    #[serde(default = "default_pretrained_lr")]
+    pretrained_text_encoder_lr: f64,
+    #[serde(default = "default_drop")]
+    duration_dropout: f64,
     #[serde(default = "default_full_prob")]
     full_probability: f64,
     #[serde(default = "default_start_prob")]
@@ -144,6 +151,8 @@ fn default_style_tagged() -> f64 { 0.3 }
 fn default_valid_ratio() -> f64 { 0.01 }
 fn default_valid_every() -> usize { 100 }
 fn default_max_clip_frames() -> usize { 1500 }
+fn default_max_prefix_frames() -> usize { 1500 }
+fn default_pretrained_lr() -> f64 { 1e-5 }
 fn default_full_prob() -> f64 { 0.9 }
 fn default_start_prob() -> f64 { 0.1 }
 fn default_target_max() -> f64 { 0.5 }
@@ -397,7 +406,7 @@ fn run_job(job_path: &Path) -> Result<()> {
         Tensor::from_vec(v, (tokens, speaker_dim), &device)?
     } else {
         emit("train-stage:Warm-starting embedding from pretrained speaker encoder...");
-        let spk_enc = SpeakerEncoder::load(&mut gguf, &device)?;
+        let spk_enc = SpeakerEncoder::load(&mut gguf, "speaker", &device)?;
         let latents: Vec<Tensor> = dataset.iter().map(|c| c.x0_cpu.clone()).collect();
         let warm_cpu = spk_enc.build_warm_start(&latents, tokens, WARM_START_WINDOW_FRAMES)?;
         drop(spk_enc);

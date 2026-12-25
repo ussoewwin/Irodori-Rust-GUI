@@ -1242,9 +1242,8 @@ fn train_lora_inner(
     let trainer_exe = find_trainer_exe(root).ok_or_else(|| {
         t("irodori-trainer.exe が見つかりません（アプリと同じフォルダに配置してください）。").to_string()
     })?;
-    if !["diffusion_attn", "diffusion_attn_mlp", "diffusion_full", "all_attn"]
-        .contains(&cfg.preset.as_str())
-    {
+    const LORA_PRESETS: [&str; 11] = ["speaker_attn_mlp", "diffusion_attn", "diffusion_attn_mlp", "all_attn", "diffusion_full", "adaln", "conditioning", "all_attn_mlp", "all_linear", "pretrained_backbone_attn", "pretrained_backbone_attn_mlp"];
+    if !LORA_PRESETS.contains(&cfg.preset.as_str()) {
         return Err(format!("Unknown LoRA preset: {}", cfg.preset));
     }
     let enabled_clips: Vec<TrainClip> = cfg
@@ -1349,6 +1348,9 @@ fn train_lora_inner(
         "duration_voice_dropout": 0.1,
         "duration_style_dropout": 0.1,
         "max_clip_frames": 1500,
+        "max_prefix_frames": 1500,
+        "pretrained_text_encoder_lr": 1e-5,
+        "duration_dropout": 0.1,
         "full_probability": 0.9,
         "start_probability": 0.1,
         "target_max_probability": 0.5,

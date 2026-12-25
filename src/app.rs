@@ -2243,7 +2243,7 @@ impl App {
                     .selected_text(self.lora_preset.clone())
                     .width(240.0)
                     .show_ui(ui, |ui| {
-                        for p in ["diffusion_attn", "diffusion_attn_mlp", "diffusion_full", "all_attn"] {
+                        for p in ["speaker_attn_mlp", "diffusion_attn", "diffusion_attn_mlp", "all_attn", "diffusion_full", "adaln", "conditioning", "all_attn_mlp", "all_linear", "pretrained_backbone_attn", "pretrained_backbone_attn_mlp"] {
                             ui.selectable_value(&mut self.lora_preset, p.to_string(), p);
                         }
                     });

@@ -744,6 +744,7 @@ dependencies = [
  "candle-nn",
  "half",
  "rand 0.8.8",
+ "regex",
  "safetensors 0.5.3",
  "serde",
  "serde_json",
