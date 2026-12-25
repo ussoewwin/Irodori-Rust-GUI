@@ -359,6 +359,7 @@ impl App {
                     self.refresh_models();
                 }
                 JobMsg::TrainDatasetReady { dataset } => {
+                    self.error_message.clear();
                     if !dataset.name.is_empty() {
                         self.train_speaker_name = dataset.name.clone();
                     }
@@ -397,6 +398,7 @@ impl App {
                     safetensors_path,
                     registered_voice_id: _,
                 } => {
+                    self.error_message.clear();
                     self.train_last_output = safetensors_path.to_string_lossy().into_owned();
                     if let Some(ds) = self.train_dataset.as_mut() {
                         ds.output_safetensors = Some(self.train_last_output.clone());
@@ -1882,29 +1884,44 @@ impl App {
                                 c.enabled = false;
                             }
                         }
+                        if ui.button("■").on_hover_text(t("停止")).clicked() {
+                            audio::stop_playback();
+                        }
                     });
                     let mut remove_idx: Option<usize> = None;
-                    egui::ScrollArea::vertical()
-                        .id_salt("train_clips_scroll")
-                        .max_height(260.0)
-                        .show(ui, |ui| {
-                            for (idx, clip) in ds.clips.iter_mut().enumerate() {
-                                ui.horizontal(|ui| {
-                                    ui.checkbox(&mut clip.enabled, "");
-                                    if ui.small_button("▶").clicked() {
-                                        preview_path = Some(PathBuf::from(&clip.wav_path));
-                                    }
-                                    ui.small(format!("{:.1}s", clip.duration));
-                                    ui.add(
-                                        egui::TextEdit::singleline(&mut clip.text)
-                                            .desired_width((ui.available_width() - 36.0).max(160.0)),
-                                    );
-                                    if ui.small_button("×").clicked() {
-                                        remove_idx = Some(idx);
-                                    }
-                                });
-                            }
-                        });
+                    ui.add_space(4.0);
+                    ui.allocate_ui(egui::vec2(ui.available_width(), 480.0), |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("train_clips_scroll")
+                            .min_scrolled_height(460.0)
+                            .max_height(480.0)
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                for (idx, clip) in ds.clips.iter_mut().enumerate() {
+                                    ui.group(|ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.checkbox(&mut clip.enabled, "");
+                                            ui.strong(format!("#{}", idx + 1));
+                                            if ui.small_button("▶").clicked() {
+                                                preview_path = Some(PathBuf::from(&clip.wav_path));
+                                            }
+                                            ui.small(format!("{:.1}s", clip.duration));
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                if ui.small_button("×").clicked() {
+                                                    remove_idx = Some(idx);
+                                                }
+                                            });
+                                        });
+                                        ui.add(
+                                            egui::TextEdit::multiline(&mut clip.text)
+                                                .desired_rows(2)
+                                                .desired_width(ui.available_width()),
+                                        );
+                                    });
+                                    ui.add_space(2.0);
+                                }
+                            });
+                    });
                     if let Some(ri) = remove_idx {
                         ds.clips.remove(ri);
                     }
