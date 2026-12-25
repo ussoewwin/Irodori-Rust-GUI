@@ -1650,35 +1650,12 @@ impl App {
 
     // ------------------------------------------------------------------ train tab (Speaker Inversion)
 
-    fn train_tab(&mut self, ui: &mut egui::Ui) {
-        let dropped: Vec<PathBuf> = ui.ctx().input(|i| {
-            i.raw
-                .dropped_files
-                .iter()
-                .map(|f| f.path().to_path_buf())
-                .filter(|p| {
-                    let ext = p
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .map(|e| e.to_ascii_lowercase())
-                        .unwrap_or_default();
-                    audio::REFERENCE_AUDIO_EXTS.contains(&ext.as_str())
-                        || audio::REFERENCE_VIDEO_EXTS.contains(&ext.as_str())
-                })
-                .collect()
-        });
-        if !dropped.is_empty() {
-            let added = append_unique_paths(&mut self.train_sources, &dropped);
-            if added > 0 {
-                self.set_status(trf!("{} 件のファイルを追加しました。", added));
-            }
-        }
-
+    fn train_clips_panel(&mut self, ui: &mut egui::Ui) {
         egui::Panel::right("train_clips_panel")
             .resizable(true)
-            .default_size(540.0)
-            .min_size(360.0)
-            .max_size(860.0)
+            .default_size(480.0)
+            .min_size(340.0)
+            .max_size(760.0)
             .show(ui, |ui| {
                 ui.add_space(4.0);
                 ui.strong(t("2. クリップ＆文字起こし確認・編集"));
@@ -1714,7 +1691,7 @@ impl App {
                     };
                     ui.colored_label(color, summary);
                     ui.small(t("文字起こしが空または誤っている箇所はここで修正すると学習精度が上がります（合計 1〜2 分以上推奨）。"));
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if ui.button(t("データセット保存")).clicked() {
                             save_clicked = true;
                         }
@@ -1788,6 +1765,31 @@ impl App {
                     self.set_error(e);
                 }
             });
+    }
+
+    fn train_tab(&mut self, ui: &mut egui::Ui) {
+        let dropped: Vec<PathBuf> = ui.ctx().input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .filter(|p| {
+                    let ext = p
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .map(|e| e.to_ascii_lowercase())
+                        .unwrap_or_default();
+                    audio::REFERENCE_AUDIO_EXTS.contains(&ext.as_str())
+                        || audio::REFERENCE_VIDEO_EXTS.contains(&ext.as_str())
+                })
+                .collect()
+        });
+        if !dropped.is_empty() {
+            let added = append_unique_paths(&mut self.train_sources, &dropped);
+            if added > 0 {
+                self.set_status(trf!("{} 件のファイルを追加しました。", added));
+            }
+        }
 
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.heading(t("Speaker Inversion 学習（.speaker.safetensors 生成）"));
@@ -1802,7 +1804,7 @@ impl App {
                     ui.label(t("名前"));
                     ui.add(
                         egui::TextEdit::singleline(&mut self.train_speaker_name)
-                            .desired_width(280.0)
+                            .desired_width((ui.available_width() - 80.0).clamp(160.0, 280.0))
                             .hint_text(t("例: 話者A")),
                     );
                     ui.end_row();
@@ -1954,13 +1956,18 @@ impl App {
             ui.group(|ui| {
                 ui.strong(t("3. Speaker Inversion 学習（.speaker.safetensors 生成）"));
                 ui.add_space(4.0);
-                egui::Grid::new("train_step3_grid").num_columns(2).show(ui, |ui| {
-                    ui.label(t("モデル"));
+                ui.label(t("モデル"));
+                ui.horizontal_wrapped(|ui| {
                     model_combo(ui, "train_base_model", &mut self.train_model);
-                    ui.end_row();
-                    ui.label(t("話し方（Style Caption・任意）"));
-                    ui.add(egui::TextEdit::singleline(&mut self.train_style).desired_width(320.0));
-                    ui.end_row();
+                });
+                ui.add_space(2.0);
+                ui.label(t("話し方（Style Caption・任意）"));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.train_style)
+                        .desired_width(ui.available_width()),
+                );
+                ui.add_space(4.0);
+                egui::Grid::new("train_step3_grid").num_columns(2).show(ui, |ui| {
                     ui.label(t("トークン数:"));
                     ui.add(egui::DragValue::new(&mut self.train_tokens).range(4..=64));
                     ui.end_row();
@@ -1976,19 +1983,20 @@ impl App {
                     ui.label(t("シード:"));
                     ui.add(egui::DragValue::new(&mut self.train_seed).range(0..=999999));
                     ui.end_row();
-                    ui.label(t("継続学習用の初期 .speaker.safetensors（任意）:"));
-                    ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut self.train_init_embed).desired_width(240.0));
-                        if ui.button(t("選ぶ…")).clicked() {
-                            if let Some(p) = rfd::FileDialog::new()
-                                .add_filter("Speaker Inversion", &["safetensors"])
-                                .pick_file()
-                            {
-                                self.train_init_embed = p.to_string_lossy().into_owned();
-                            }
+                });
+                ui.add_space(4.0);
+                ui.label(t("継続学習用の初期 .speaker.safetensors（任意）:"));
+                ui.horizontal(|ui| {
+                    let w = (ui.available_width() - 90.0).max(120.0);
+                    ui.add(egui::TextEdit::singleline(&mut self.train_init_embed).desired_width(w));
+                    if ui.button(t("選ぶ…")).clicked() {
+                        if let Some(p) = rfd::FileDialog::new()
+                            .add_filter("Speaker Inversion", &["safetensors"])
+                            .pick_file()
+                        {
+                            self.train_init_embed = p.to_string_lossy().into_owned();
                         }
-                    });
-                    ui.end_row();
+                    }
                 });
                 ui.checkbox(&mut self.train_auto_register, t("学習完了後に自動で話者登録する"));
 
@@ -4001,6 +4009,8 @@ impl eframe::App for App {
         self.nav_panel(ui);
         if self.tab == Tab::Editor {
             self.editor_tools_panel(ui);
+        } else if self.tab == Tab::Train {
+            self.train_clips_panel(ui);
         }
         egui::CentralPanel::default().show(ui, |ui| match self.tab {
             Tab::Editor => self.editor_tab(ui),
