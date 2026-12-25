@@ -5,6 +5,7 @@ mod gguf_merge;
 mod lora;
 mod lora_job;
 mod optimizer;
+mod pyrandom;
 mod modernbert;
 mod speaker_enc;
 mod tokenizer;
@@ -140,7 +141,7 @@ struct TrainJob {
     muon_nesterov: bool,
     #[serde(default = "default_muon_ns_steps")]
     muon_ns_steps: usize,
-    #[serde(default)]
+    #[serde(default = "default_muon_adjust_lr_fn")]
     muon_adjust_lr_fn: Option<String>,
     #[serde(default = "default_save_every")]
     save_every: usize,
@@ -197,6 +198,7 @@ fn default_lora_dropout() -> f64 { 0.0 }
 fn default_lora_bias() -> String { "none".to_string() }
 fn default_optimizer() -> String { "adamw".to_string() }
 fn default_muon_momentum() -> f64 { 0.95 }
+fn default_muon_adjust_lr_fn() -> Option<String> { Some("match_rms_adamw".to_string()) }
 fn default_muon_ns_steps() -> usize { 5 }
 fn default_save_every() -> usize { 1000 }
 fn default_checkpoint_best_n() -> usize { 5 }

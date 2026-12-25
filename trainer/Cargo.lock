@@ -748,6 +748,7 @@ dependencies = [
  "safetensors 0.5.3",
  "serde",
  "serde_json",
+ "sha2",
  "unicode-normalization",
 ]
 
